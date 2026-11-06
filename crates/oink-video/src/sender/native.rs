@@ -1,6 +1,7 @@
 use crate::capture::{self, CaptureSession, EncodedFrame};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use oink_foundation::window_share::{MAX_SDP_BYTES, WindowGeometry, WindowInfo};
+use rtc::ice::mdns::MulticastDnsMode;
 use rtc::interceptor::{Attribute, Interceptor, Packet, Registry, Slot, StreamInfo, TaggedPacket};
 use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
@@ -14,6 +15,7 @@ use rtc::rtp_transceiver::rtp_sender::{
 use rtc::sansio::Protocol;
 use std::collections::VecDeque;
 use std::fmt;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -22,8 +24,9 @@ use tokio::task::JoinHandle;
 use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
 use webrtc::media_stream::track_local::{TrackLocal, TrackLocalEvent};
 use webrtc::peer_connection::{
-    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCIceGatheringState, RTCPeerConnectionState,
-    RTCSessionDescription,
+    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCIceConnectionState, RTCIceGatheringState,
+    RTCPeerConnectionIceErrorEvent, RTCPeerConnectionIceEvent, RTCPeerConnectionState, RTCSessionDescription,
+    RTCStatsReportEntry, SettingEngine, SettingEngineBuilder, StatsSelector,
 };
 use webrtc::rtp_transceiver::RtpSender;
 
@@ -59,8 +62,10 @@ impl State {
 
     fn fail(&self, error: impl Into<String>) {
         if !self.closed.swap(true, Ordering::AcqRel) {
+            let error = error.into();
+            tracing::warn!(reason = %error, "window video sender failed");
             self.connection.send_replace(ConnectionState::Closed);
-            (self.on_error)(error.into());
+            (self.on_error)(error);
         }
     }
 
@@ -86,13 +91,30 @@ struct Handler(Arc<State>);
 
 #[async_trait::async_trait]
 impl PeerConnectionEventHandler for Handler {
+    async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+        if let Ok(address) = event.candidate.address.parse::<IpAddr>() {
+            tracing::info!(%address, port = event.candidate.port, kind = ?event.candidate.typ,
+                "window video local candidate bound");
+        }
+    }
+
+    async fn on_ice_candidate_error(&self, event: RTCPeerConnectionIceErrorEvent) {
+        tracing::warn!(code = event.error_code, "window video candidate gathering error");
+    }
+
+    async fn on_ice_connection_state_change(&self, state: RTCIceConnectionState) {
+        tracing::info!(?state, "window video ICE state");
+    }
+
     async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        tracing::info!(?state, "window video gathering state");
         if state == RTCIceGatheringState::Complete {
             self.0.gathering.send_replace(true);
         }
     }
 
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        tracing::info!(?state, "window video connection state");
         match state {
             RTCPeerConnectionState::Connected if !self.0.closed.load(Ordering::Acquire) => {
                 self.0.connection.send_replace(ConnectionState::Connected);
@@ -135,8 +157,15 @@ struct Signaling {
 }
 
 impl Sender {
-    pub async fn start(window: WindowInfo, on_geometry: GeometryCallback, on_error: ErrorCallback) -> Result<Self> {
-        let sender = Self::new(on_geometry, on_error).await?;
+    pub async fn start(
+        window: WindowInfo,
+        peer_address: SocketAddr,
+        on_geometry: GeometryCallback,
+        on_error: ErrorCallback,
+    ) -> Result<Self> {
+        let bind = super::route::media_bind_address(peer_address).context("cannot select a route for window video")?;
+        tracing::info!(%peer_address, requested_bind = %bind, "window video route selected");
+        let sender = Self::new(bind, on_geometry, on_error).await?;
         let frames = Arc::clone(&sender.frames);
         let state = Arc::clone(&sender.state);
         let capture_state = Arc::clone(&state);
@@ -179,7 +208,7 @@ impl Sender {
         }
     }
 
-    async fn new(on_geometry: GeometryCallback, on_error: ErrorCallback) -> Result<Self> {
+    async fn new(bind: SocketAddr, on_geometry: GeometryCallback, on_error: ErrorCallback) -> Result<Self> {
         let runtime = tokio::runtime::Handle::try_current().context("window video needs the agent runtime")?;
         let (connection_state, _) = watch::channel(ConnectionState::Pending);
         let (gathering, _) = watch::channel(false);
@@ -226,8 +255,10 @@ impl Sender {
                 .with_media_engine(media_engine)
                 .with_interceptor_registry(registry)
                 .with_handler(Arc::new(Handler(Arc::clone(&state))))
-                // Host candidates only; discovery and pairing belong to Oink.
-                .with_udp_addrs(vec!["0.0.0.0:0"])
+                .with_setting_engine(media_settings())
+                // One kernel-selected route to the authenticated peer; never expand
+                // wildcard binds across unrelated VPN or virtual interfaces.
+                .with_udp_addrs(vec![bind])
                 .build()
                 .await?,
         );
@@ -318,6 +349,7 @@ impl Sender {
             offer.len() <= MAX_SDP_BYTES,
             "window video offer exceeds the signaling limit"
         );
+        tracing::info!(candidates = ?candidate_summary(&offer), "window video offer gathered");
         signaling.offer = Some(offer.clone());
         Ok(offer)
     }
@@ -337,6 +369,7 @@ impl Sender {
         }
         let answer = RTCSessionDescription::answer(sdp.clone()).context("invalid window video answer")?;
         self.connection.set_remote_description(answer).await?;
+        tracing::info!(candidates = ?candidate_summary(&sdp), "window video answer applied");
         signaling.answer = Some(sdp);
         Ok(())
     }
@@ -357,13 +390,86 @@ impl Sender {
     /// screen capture. Available only to explicitly enabled verification tools.
     #[cfg(feature = "test-support")]
     pub async fn from_encoded(on_geometry: GeometryCallback, on_error: ErrorCallback) -> Result<(Self, EncodedInput)> {
-        let sender = Self::new(on_geometry, on_error).await?;
+        let sender = Self::new(SocketAddr::from(([127, 0, 0, 1], 0)), on_geometry, on_error).await?;
         let input = EncodedInput {
             frames: Arc::clone(&sender.frames),
             state: Arc::clone(&sender.state),
         };
         Ok((sender, input))
     }
+}
+
+fn media_settings() -> SettingEngine {
+    // The browser receives our concrete, routed host candidate and initiates
+    // authenticated checks. Learn its actual source as a peer-reflexive candidate
+    // rather than trusting this dependency's incomplete A/AAAA mDNS resolver.
+    SettingEngineBuilder::new()
+        .with_multicast_dns_mode(MulticastDnsMode::Disabled)
+        .build()
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CandidateSummary {
+    total: usize,
+    host: usize,
+    srflx: usize,
+    prflx: usize,
+    relay: usize,
+    ipv4: usize,
+    ipv6: usize,
+    mdns: usize,
+}
+
+fn candidate_summary(sdp: &str) -> CandidateSummary {
+    let mut result = CandidateSummary::default();
+    for line in sdp.lines().filter_map(|line| line.strip_prefix("a=candidate:")) {
+        let fields: Vec<_> = line.split_whitespace().take(8).collect();
+        if fields.len() != 8 || fields[6] != "typ" {
+            continue;
+        }
+        result.total += 1;
+        match fields[7] {
+            "host" => result.host += 1,
+            "srflx" => result.srflx += 1,
+            "prflx" => result.prflx += 1,
+            "relay" => result.relay += 1,
+            _ => {}
+        }
+        match fields[4].parse::<IpAddr>() {
+            Ok(IpAddr::V4(_)) => result.ipv4 += 1,
+            Ok(IpAddr::V6(_)) => result.ipv6 += 1,
+            Err(_) if fields[4].trim_end_matches('.').to_ascii_lowercase().ends_with(".local") => result.mdns += 1,
+            Err(_) => {}
+        }
+    }
+    result
+}
+
+async fn log_selected_pair_summary(connection: &dyn PeerConnection) {
+    let Ok(report) = tokio::time::timeout(
+        Duration::from_millis(500),
+        connection.get_stats(Instant::now(), StatsSelector::None),
+    )
+    .await
+    else {
+        tracing::info!("window video final statistics unavailable");
+        return;
+    };
+    let mut selected_pairs = 0;
+    for entry in report.iter() {
+        if let RTCStatsReportEntry::IceCandidatePair(pair) = entry {
+            selected_pairs += 1;
+            if selected_pairs <= 4 {
+                tracing::info!(state = ?pair.state, nominated = pair.nominated,
+                    requests_sent = pair.requests_sent, responses_received = pair.responses_received,
+                    bytes_sent = pair.bytes_sent, bytes_received = pair.bytes_received,
+                    "window video selected ICE pair statistics");
+            }
+        }
+    }
+    // rtc 0.21.1 exposes pair statistics only after selection. Zero entries do
+    // not imply that no connectivity checks were sent during Checking.
+    tracing::info!(selected_pairs, "window video terminal selected-pair summary");
 }
 
 impl Drop for Sender {
@@ -430,6 +536,7 @@ async fn run_media(task: MediaTask) {
     if let Err(error) = send_frames(&state, &capture, &frames, &track, &rtp_sender, ssrc, &markers).await {
         state.fail(error.to_string());
     }
+    log_selected_pair_summary(connection.as_ref()).await;
     frames.close();
     stop_capture(&capture).await;
     let _ = connection.close().await;
@@ -783,6 +890,132 @@ impl FrameMarkers {
 mod tests {
     use super::*;
     use oink_foundation::window_share::WindowRect;
+
+    #[test]
+    fn candidate_summary_counts_types_without_retaining_signaling_secrets() {
+        let summary = candidate_summary(concat!(
+            "a=ice-ufrag:private-ufrag\r\n",
+            "a=ice-pwd:private-password\r\n",
+            "a=candidate:1 1 udp 1 192.0.2.1 5000 typ host ufrag private-ufrag\r\n",
+            "a=candidate:2 1 udp 1 hidden-name.local 5001 typ host\r\n",
+            "a=candidate:3 1 udp 1 2001:db8::1 5002 typ srflx\r\n",
+            "a=candidate:4 1 udp 1 192.0.2.2 5003 typ relay\r\n",
+        ));
+        assert_eq!(
+            (summary.total, summary.host, summary.srflx, summary.relay),
+            (4, 2, 1, 1)
+        );
+        assert_eq!((summary.ipv4, summary.ipv6, summary.mdns), (2, 1, 1));
+        let logged = format!("{summary:?}");
+        for secret in ["private-ufrag", "private-password", "hidden-name.local", "192.0.2.1"] {
+            assert!(!logged.contains(secret));
+        }
+    }
+
+    #[test]
+    fn malformed_candidate_lines_do_not_enter_the_summary() {
+        let summary = candidate_summary("a=candidate:short\na=candidate:1 1 udp 1 192.0.2.1 5000 invalid host\n");
+        assert_eq!(summary, CandidateSummary::default());
+    }
+
+    async fn loopback_peer() -> Result<(Arc<dyn PeerConnection>, Arc<State>)> {
+        let state = Arc::new(State {
+            closed: AtomicBool::new(false),
+            connection: watch::channel(ConnectionState::Pending).0,
+            gathering: watch::channel(false).0,
+            on_error: Arc::new(|_| {}),
+        });
+        let connection: Arc<dyn PeerConnection> = Arc::new(
+            PeerConnectionBuilder::new()
+                .with_setting_engine(media_settings())
+                .with_handler(Arc::new(Handler(Arc::clone(&state))))
+                .with_udp_addrs(vec![SocketAddr::from(([127, 0, 0, 1], 0))])
+                .build()
+                .await?,
+        );
+        Ok((connection, state))
+    }
+
+    async fn gathered(connection: &dyn PeerConnection, state: &State) -> Result<RTCSessionDescription> {
+        let mut changed = state.gathering.subscribe();
+        while !*changed.borrow_and_update() {
+            changed.changed().await?;
+        }
+        connection
+            .local_description()
+            .await
+            .context("local test description unavailable")
+    }
+
+    async fn wait_connected(state: &State) -> Result<()> {
+        let mut changed = state.connection.subscribe();
+        loop {
+            match *changed.borrow_and_update() {
+                ConnectionState::Connected => return Ok(()),
+                ConnectionState::Closed => bail!("loopback connection closed before connecting"),
+                ConnectionState::Pending => {}
+            }
+            changed.changed().await?;
+        }
+    }
+
+    #[tokio::test]
+    async fn mdns_only_answer_connects_through_authenticated_peer_reflexive_checks() -> Result<()> {
+        // Real loopback ICE/DTLS, without screen capture, external hosts, mDNS,
+        // or any pre-signaled numeric remote candidate on the offerer.
+        let (offerer, offer_state) = loopback_peer().await?;
+        let (answerer, answer_state) = loopback_peer().await?;
+        let result = tokio::time::timeout(Duration::from_secs(10), async {
+            let _channel = offerer.create_data_channel("route-test", None).await?;
+            offerer.set_local_description(offerer.create_offer(None).await?).await?;
+            answerer
+                .set_remote_description(gathered(offerer.as_ref(), &offer_state).await?)
+                .await?;
+            answerer
+                .set_local_description(answerer.create_answer(None).await?)
+                .await?;
+            let answer = gathered(answerer.as_ref(), &answer_state).await?;
+            let masked = answer
+                .sdp
+                .lines()
+                .map(|line| {
+                    if line.starts_with("a=candidate:") {
+                        let mut fields: Vec<_> = line.split_whitespace().collect();
+                        if fields.len() >= 8 {
+                            fields[4] = "browser-window.local";
+                        }
+                        fields.join(" ")
+                    } else {
+                        line.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\r\n")
+                + "\r\n";
+            let summary = candidate_summary(&masked);
+            ensure!(
+                summary.total > 0 && summary.mdns == summary.total,
+                "test answer must contain only mDNS candidates"
+            );
+            offerer
+                .set_remote_description(RTCSessionDescription::answer(masked)?)
+                .await?;
+            tokio::try_join!(wait_connected(&offer_state), wait_connected(&answer_state))?;
+            let stats = offerer.get_stats(Instant::now(), StatsSelector::None).await;
+            ensure!(
+                stats
+                    .iter()
+                    .any(|entry| matches!(entry, RTCStatsReportEntry::IceCandidatePair(pair) if pair.nominated)),
+                "controlling offerer must nominate the learned pair"
+            );
+            Ok::<(), anyhow::Error>(())
+        })
+        .await;
+        let _ = offerer.close().await;
+        let _ = answerer.close().await;
+        result.context("peer-reflexive loopback connection timed out")??;
+        Ok(())
+    }
 
     fn frame(idr: bool) -> EncodedFrame {
         EncodedFrame {

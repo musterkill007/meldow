@@ -64,9 +64,9 @@ mod appkit_host {
     /// the probe's blocking capture preparation remains on its worker runtime.
     pub fn run(work: impl FnOnce() -> anyhow::Result<()> + Send + 'static) -> anyhow::Result<()> {
         let _outer_pool = Pool::new();
-        // SAFETY: Rust main calls this before creating workers. NSApplicationLoad
-        // is the public AppKit initializer for non-Cocoa entry points and is idempotent.
         anyhow::ensure!(
+            // SAFETY: Rust main calls this before creating workers. NSApplicationLoad
+            // is the public AppKit initializer for non-Cocoa entry points and is idempotent.
             unsafe { NSApplicationLoad() },
             "could not initialize the AppKit capture host"
         );
@@ -136,7 +136,16 @@ mod probe {
                 .into_iter()
                 .find(|window| window.id == id)
                 .context("selected window is unavailable")?;
-            (Sender::start(window, on_geometry, on_error).await?, None)
+            (
+                Sender::start(
+                    window,
+                    std::net::SocketAddr::from(([127, 0, 0, 1], 9)),
+                    on_geometry,
+                    on_error,
+                )
+                .await?,
+                None,
+            )
         } else {
             ensure!(
                 std::fs::metadata(&source)?.len() <= MAX_FIXTURE_BYTES,

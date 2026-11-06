@@ -156,10 +156,15 @@ impl Node {
             let Some((origin, scale)) = layout.device_transform(member.device) else {
                 continue;
             };
-            let owners = applied
-                .owners
-                .get(&member.device)
-                .ok_or_else(|| unavailable("Owner screen preferences are unavailable"))?;
+            let owners = match applied.owners.get(&member.device) {
+                Some(owners) => owners,
+                // A newly joined member can inherit offline drawing geometry
+                // without ever receiving that owner's preferences. Keep the
+                // member and its retained layout, but do not invent editable
+                // visibility/sharing state for this observation.
+                None if !member.online => continue,
+                None => return Err(unavailable("Owner screen preferences are unavailable")),
+            };
             snapshot.placements.push(Placement { device, origin, scale });
             snapshot.screen_shared.push(DeviceSharing {
                 device,

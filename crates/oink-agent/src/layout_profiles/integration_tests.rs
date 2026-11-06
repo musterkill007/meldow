@@ -2845,5 +2845,167 @@ fn remote_hotplug_profile_return(delay_manual_layout: bool) {
     });
 }
 
+#[test]
+fn offline_owner_without_cached_preferences_does_not_block_online_layout_edits() {
+    crate::test_watchdog::run(module_path!(), "uncached offline owner layout edit", Some(6), async {
+        let dirs = [
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        ];
+        let displays = [Displays::new(), Displays::new(), Displays::new()];
+        let old = start(dirs[0].path(), displays[0].clone()).await;
+        let known = start(dirs[1].path(), displays[1].clone()).await;
+        query(&old).await;
+        let target_default = query(&known).await.active_profile_id.unwrap();
+        common::pair(&old, &known).await;
+        common::profile_handoff(&[&old, &known], &target_default).await;
+        let old_id = old.id();
+        old.shutdown().await;
+        common::converge(&[&known], "old owner is offline but remains a member", || {
+            known
+                .link_config()
+                .unwrap()
+                .members()
+                .members
+                .iter()
+                .any(|member| member.device == old_id && !member.online)
+        })
+        .await;
+
+        // This new member inherits the group's retained geometry, but has never
+        // connected to the offline owner and cannot know its screen preferences.
+        let fresh = start(dirs[2].path(), displays[2].clone()).await;
+        query(&fresh).await;
+        common::pair(&fresh, &known).await;
+        common::converge(
+            &[&fresh, &known],
+            "new member receives retained offline geometry",
+            || {
+                let config = fresh.link_config().unwrap();
+                config.members().members.len() == 3
+                    && config
+                        .members()
+                        .members
+                        .iter()
+                        .any(|member| member.device == old_id && !member.online && member.facts.is_none())
+                    && config.applied().layout.screens.len() == 6
+            },
+        )
+        .await;
+        assert!(known.link_config().unwrap().applied().owners.contains_key(&old_id));
+        assert!(!fresh.link_config().unwrap().applied().owners.contains_key(&old_id));
+
+        let initial: serde_json::Value = call(&fresh, Request::LayoutProfiles).await;
+        assert_ne!(
+            initial["type"], "profile_error",
+            "an offline owner without historical preferences must not reject the whole layout query: {initial}"
+        );
+        common::profile_handoff(&[&fresh, &known], &target_default).await;
+        let current = query(&fresh).await;
+        assert!(current.devices.iter().any(|device| {
+            device.device.0 == old_id && device.availability == Availability::Offline && !device.can_edit_screens
+        }));
+        let before: crate::api::Layout = call(&fresh, Request::Layout).await;
+        let retained = before
+            .geometry
+            .screens
+            .iter()
+            .filter(|screen| screen.key.device.0 == old_id)
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(retained.len(), 2);
+        let group = fresh.group_id().unwrap().into();
+        let saved = super::store::load(dirs[2].path(), group).unwrap().unwrap();
+        let old_content = |snapshot: &ArrangementSnapshot| {
+            (
+                snapshot
+                    .placements
+                    .iter()
+                    .filter(|p| p.device.0 == old_id)
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                snapshot
+                    .native
+                    .iter()
+                    .filter(|n| n.device.0 == old_id)
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                snapshot
+                    .disabled
+                    .iter()
+                    .filter(|d| d.screen.device.0 == old_id)
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                snapshot
+                    .screen_shared
+                    .iter()
+                    .filter(|d| d.device.0 == old_id)
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let mut placements = current.snapshot.unwrap().placements;
+        placements.iter_mut().find(|p| p.device.0 == fresh.id()).unwrap().origin = Point::new(4.0, -2.0);
+        let reply: OperationReply = call(
+            &fresh,
+            Request::CommitArrangement(CommitRequest {
+                request_id: "move-online-with-uncached-offline-owner".into(),
+                expected_token: current.token,
+                placements,
+                native_plan_tokens: vec![],
+                disabled: vec![],
+                screen_shared: vec![],
+            }),
+        )
+        .await;
+        assert_eq!(reply.state.operation.unwrap().status, OperationStatus::Applied);
+        assert_eq!(
+            reply
+                .state
+                .snapshot
+                .unwrap()
+                .placements
+                .iter()
+                .find(|p| p.device.0 == fresh.id())
+                .unwrap()
+                .origin,
+            Point::new(4.0, -2.0)
+        );
+        let after: crate::api::Layout = call(&fresh, Request::Layout).await;
+        assert_eq!(
+            after
+                .geometry
+                .screens
+                .iter()
+                .filter(|screen| screen.key.device.0 == old_id)
+                .cloned()
+                .collect::<Vec<_>>(),
+            retained,
+            "editing an online device must preserve the offline device's drawing geometry"
+        );
+        let members: crate::api::GroupView = call(&fresh, Request::Group).await;
+        let offline = members
+            .members
+            .iter()
+            .find(|member| member.device.id.0 == old_id)
+            .unwrap();
+        assert!(!offline.reachable);
+        assert_eq!(
+            offline.screen_disabled, None,
+            "unknown owner preferences must stay unknown"
+        );
+        assert!(!fresh.link_config().unwrap().applied().owners.contains_key(&old_id));
+        let updated = super::store::load(dirs[2].path(), group).unwrap().unwrap();
+        assert_eq!(
+            old_content(&updated.active().content),
+            old_content(&saved.active().content)
+        );
+        assert!(displays.iter().all(|display| display.calls.load(Ordering::SeqCst) == 0));
+        fresh.shutdown().await;
+        known.shutdown().await;
+    });
+}
+
 #[path = "join_order_tests.rs"]
 mod join_order_tests;

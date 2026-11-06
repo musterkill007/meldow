@@ -4,6 +4,8 @@
 #[cfg(target_os = "macos")]
 mod native;
 #[cfg(target_os = "macos")]
+mod route;
+#[cfg(target_os = "macos")]
 pub use native::Sender;
 
 #[cfg(all(target_os = "macos", feature = "test-support"))]
@@ -23,6 +25,7 @@ mod unavailable {
     impl Sender {
         pub async fn start(
             _window: WindowInfo,
+            _peer_address: std::net::SocketAddr,
             _on_geometry: Arc<dyn Fn(WindowGeometry) + Send + Sync>,
             _on_error: Arc<dyn Fn(String) + Send + Sync>,
         ) -> Result<Self> {

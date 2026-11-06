@@ -275,6 +275,16 @@ impl Owner {
         if !self.streams.supported(peer) || !self.streams.peers().contains(&peer) {
             return Err(unsupported());
         }
+        let media_peer_address = self
+            .node
+            .links()?
+            .links()
+            .by_peer(peer)
+            .filter(|link| {
+                link.path == oink_network::link::LinkPath::Direct && link.state == oink_network::link::LinkState::Ready
+            })
+            .and_then(|link| link.remote_address)
+            .ok_or_else(|| unavailable("Window video requires a direct Oink connection"))?;
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|e| unavailable(e.to_string()))?;
         let id = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -314,7 +324,7 @@ impl Owner {
         let task = tokio::spawn(async move {
             let result = tokio::time::timeout(Duration::from_secs(20), async {
                 let sender = Arc::new(
-                    oink_video::Sender::start(window, on_geometry, on_error)
+                    oink_video::Sender::start(window, media_peer_address, on_geometry, on_error)
                         .await
                         .map_err(|e| e.to_string())?,
                 );
