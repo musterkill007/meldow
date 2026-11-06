@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ViewerApp } from './ViewerApp';
+import type { WindowSession } from './types';
+
+const native = vi.hoisted(() => ({
+  attach: vi.fn(), answer: vi.fn(), bounds: vi.fn(), stop: vi.fn(),
+  ready: vi.fn(), close: vi.fn(), unlisten: vi.fn(),
+  session: null as null | ((event: { payload: WindowSession }) => void),
+}));
+vi.mock('./api', () => ({ viewer: native }));
+vi.mock('../api/client', () => ({ shell: { ready: native.ready, close: native.close } }));
+vi.mock('../window/ready', () => ({ revealWhenReady: () => () => {} }));
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn(async (_name: string, callback: (event: { payload: WindowSession }) => void) => {
+    native.session = callback;
+    return native.unlisten;
+  }),
+}));
+vi.mock('oink-ui', () => ({
+  OinkProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Button: ({ children, onClick }: { children: ReactNode; onClick: () => void }) =>
+    <button onClick={onClick}>{children}</button>,
+}));
+
+class Peer extends EventTarget {
+  static instances: Peer[] = [];
+  iceGatheringState = 'complete';
+  connectionState = 'new';
+  localDescription: RTCSessionDescriptionInit | null = null;
+  ontrack: ((event: { track: Pick<MediaStreamTrack, 'kind'>; streams: MediaStream[] }) => void) | null = null;
+  onconnectionstatechange: (() => void) | null = null;
+  close = vi.fn(() => { this.connectionState = 'closed'; });
+  setRemoteDescription = vi.fn(async (_description: RTCSessionDescriptionInit) => {});
+  constructor() { super(); Peer.instances.push(this); }
+  async createAnswer(): Promise<RTCSessionDescriptionInit> { return { type: 'answer', sdp: 'receiver-answer' }; }
+  async setLocalDescription(description: RTCSessionDescriptionInit) { this.localDescription = description; }
+}
+
+function session(id = 'a'.repeat(32), offer: string | null = 'source-offer'): WindowSession {
+  return {
+    id, peer: 'b'.repeat(64), direction: 'viewer', state: 'connecting', offer_sdp: offer, error: null,
+    source_window: { id: 1, pid: 2, app_name: 'Editor', title: 'Notes', rect: { x: 0, y: 0, width: 800, height: 600 } },
+    geometry: { revision: 1, rect: { x: 0, y: 0, width: 800, height: 600 }, width: 800, height: 600, rtp_timestamp: 1 },
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  Peer.instances = [];
+  native.session = null;
+  native.attach.mockResolvedValue({ session: session(), language: 'en' });
+  native.answer.mockImplementation(async () => {
+    native.session?.({ payload: { ...session(), state: 'ready', offer_sdp: null } });
+  });
+  native.bounds.mockResolvedValue(undefined);
+  native.stop.mockResolvedValue(undefined);
+  vi.stubGlobal('RTCPeerConnection', Peer);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+async function openViewer() {
+  let view: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(<ViewerApp />);
+    await import('@tauri-apps/api/event');
+  });
+  return view!;
+}
+
+async function publishSession(next: WindowSession) {
+  await act(async () => { native.session?.({ payload: next }); });
+}
+
+it('keeps the answered receiver and its deadline alive when the native session clears the offer', async () => {
+  const view = await openViewer();
+  expect(native.answer).toHaveBeenCalledExactlyOnceWith('receiver-answer');
+  expect(Peer.instances).toHaveLength(1);
+  const peer = Peer.instances[0];
+  expect(peer.close).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(29_999); });
+  expect(native.stop).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(native.stop).toHaveBeenCalledExactlyOnceWith(false);
+  expect(peer.close).toHaveBeenCalledOnce();
+  const failure = view.getByRole('alert').textContent;
+  await publishSession({ ...session(), state: 'closed', offer_sdp: null });
+  expect(view.getByRole('alert').textContent).toBe(failure);
+});
+
+it('can receive and play video after the answer acknowledgement removes the offer', async () => {
+  const view = await openViewer();
+  const peer = Peer.instances[0];
+  expect(peer.ontrack).not.toBeNull();
+  const stream = { id: 'window-video' } as MediaStream;
+  const element = view.container.querySelector('video')!;
+  await act(async () => {
+    peer.ontrack?.({ track: { kind: 'video' }, streams: [stream] });
+  });
+  expect(element.srcObject).toBe(stream);
+  fireEvent.playing(element);
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(native.stop).not.toHaveBeenCalled();
+  expect(peer.close).not.toHaveBeenCalled();
+  view.unmount();
+  expect(peer.close).toHaveBeenCalledOnce();
+  expect(element.srcObject).toBeNull();
+});
+
+it('replaces the receiver only for a new session and waits for that session to provide its own offer', async () => {
+  native.answer.mockResolvedValue(undefined);
+  const view = await openViewer();
+  const first = Peer.instances[0];
+  const element = view.container.querySelector('video')!;
+  fireEvent.playing(element);
+  await publishSession({ ...session(undefined, 'replacement-offer'), state: 'ready' });
+  expect(Peer.instances).toHaveLength(1);
+  expect(first.setRemoteDescription).toHaveBeenCalledExactlyOnceWith({ type: 'offer', sdp: 'source-offer' });
+  expect(first.close).not.toHaveBeenCalled();
+
+  const next = session('c'.repeat(32), null);
+  await publishSession(next);
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(Peer.instances).toHaveLength(1);
+  expect(element.srcObject).toBeNull();
+  expect(view.container.querySelector('.window-viewer__status')).not.toBeNull();
+  await publishSession({ ...next, offer_sdp: 'next-session-offer' });
+  expect(Peer.instances).toHaveLength(2);
+  expect(Peer.instances[1].setRemoteDescription).toHaveBeenCalledExactlyOnceWith({ type: 'offer', sdp: 'next-session-offer' });
+  view.unmount();
+  expect(Peer.instances[1].close).toHaveBeenCalledOnce();
+});
+
+it.each(['closed', 'failed'] as const)('closes the receiver and its deadline when the session becomes %s', async state => {
+  await openViewer();
+  const peer = Peer.instances[0];
+  await publishSession({ ...session(), state, offer_sdp: null });
+  expect(peer.close).toHaveBeenCalledOnce();
+  await publishSession({ ...session(), state, offer_sdp: 'late-offer' });
+  expect(Peer.instances).toHaveLength(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(native.stop).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('uses an attach offer only when the newer pending session has the same identity (%s)', async sameSession => {
+  let attached!: (value: { session: WindowSession; language: string }) => void;
+  native.attach.mockReturnValue(new Promise(resolve => { attached = resolve; }));
+  native.answer.mockResolvedValue(undefined);
+  await openViewer();
+  const pending = session(sameSession ? 'a'.repeat(32) : 'c'.repeat(32), null);
+  await publishSession({ ...pending, state: 'ready' });
+  expect(Peer.instances).toHaveLength(0);
+  await act(async () => { attached({ session: session(), language: 'en' }); });
+  expect(Peer.instances).toHaveLength(sameSession ? 1 : 0);
+  if (sameSession) {
+    expect(Peer.instances[0].setRemoteDescription).toHaveBeenCalledExactlyOnceWith({ type: 'offer', sdp: 'source-offer' });
+  }
+});

@@ -8,6 +8,14 @@ import { receiveWindow } from './receiver';
 import { frameMatchesGeometry, pictureRect, type WindowSession } from './types';
 import './window-share.css';
 
+function retainInitialOffer(previous: WindowSession | null, next: WindowSession): WindowSession {
+  if (next.state === 'closed' || next.state === 'failed') return { ...next, offer_sdp: null };
+  // The backend clears SDP after accepting the answer; that acknowledgement
+  // must not retire the receiver which is still connecting or playing.
+  return previous?.id === next.id && previous.offer_sdp
+    ? { ...next, offer_sdp: previous.offer_sdp } : next;
+}
+
 export function ViewerApp() {
   const language = useLanguage();
   const [session, setSession] = useState<WindowSession | null>(null);
@@ -46,14 +54,15 @@ export function ViewerApp() {
     void (async () => {
       const { listen } = await import('@tauri-apps/api/event');
       unlisten = await listen<WindowSession>('viewer-session', event => {
-        pending = event.payload;
-        if (!stopped) setSession(event.payload);
+        pending = retainInitialOffer(pending, event.payload);
+        if (!stopped) setSession(current => retainInitialOffer(current, event.payload));
       });
       if (stopped) { unlisten(); return; }
       const attached = await viewer.attach();
       if (stopped) return;
       setLanguage(attached.language);
-      setSession(pending ?? attached.session);
+      setSession(current => retainInitialOffer(current,
+        pending ? retainInitialOffer(attached.session, pending) : attached.session));
     })().catch(() => { if (!stopped) setError(tr('无法打开共享窗口')); });
     return () => { stopped = true; stopReveal(); unlisten?.(); };
   }, []);
@@ -89,6 +98,10 @@ export function ViewerApp() {
     setPresentedRevision(lastFrame.current && frameMatchesGeometry(session.geometry, lastFrame.current)
       ? session.geometry.revision : 0);
   }, [session?.geometry.revision, session?.geometry.rtp_timestamp, session?.geometry.width, session?.geometry.height]);
+  useEffect(() => {
+    setError(null);
+    setPlaying(false);
+  }, [session?.id]);
   useEffect(() => {
     if (!session?.offer_sdp || ended) return;
     const controller = new AbortController();

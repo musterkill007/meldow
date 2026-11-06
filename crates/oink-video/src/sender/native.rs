@@ -961,6 +961,32 @@ mod tests {
 
     #[tokio::test]
     async fn mdns_only_answer_connects_through_authenticated_peer_reflexive_checks() -> Result<()> {
+        mdns_only_answer_roundtrip(Duration::ZERO).await
+    }
+
+    #[tokio::test]
+    async fn early_peer_reflexive_checks_survive_delayed_remote_answer() -> Result<()> {
+        mdns_only_answer_roundtrip(Duration::from_millis(500)).await
+    }
+
+    async fn print_test_transport(label: &str, connection: &dyn PeerConnection) {
+        let stats = connection.get_stats(Instant::now(), StatsSelector::None).await;
+        if let Some(transport) = stats.transport() {
+            eprintln!(
+                "{label}: received_packets={} received_bytes={} sent_packets={} sent_bytes={} role={:?} ice={:?} dtls={:?} selected_pair_changes={}",
+                transport.packets_received,
+                transport.bytes_received,
+                transport.packets_sent,
+                transport.bytes_sent,
+                transport.ice_role,
+                transport.ice_state,
+                transport.dtls_state,
+                transport.selected_candidate_pair_changes,
+            );
+        }
+    }
+
+    async fn mdns_only_answer_roundtrip(answer_delay: Duration) -> Result<()> {
         // Real loopback ICE/DTLS, without screen capture, external hosts, mDNS,
         // or any pre-signaled numeric remote candidate on the offerer.
         let (offerer, offer_state) = loopback_peer().await?;
@@ -997,6 +1023,18 @@ mod tests {
                 summary.total > 0 && summary.mdns == summary.total,
                 "test answer must contain only mDNS candidates"
             );
+            if !answer_delay.is_zero() {
+                // Match WebView2's full-gathering/signaling gap: checks reach
+                // the sender before it has the answer's remote credentials.
+                tokio::time::sleep(answer_delay).await;
+                let stats = offerer.get_stats(Instant::now(), StatsSelector::None).await;
+                let early_packets = stats.transport().map_or(0, |transport| transport.packets_received);
+                ensure!(
+                    early_packets > 0,
+                    "test did not exercise checks arriving before the answer"
+                );
+                eprintln!("early packets received before applying answer: {early_packets}");
+            }
             offerer
                 .set_remote_description(RTCSessionDescription::answer(masked)?)
                 .await?;
@@ -1011,6 +1049,10 @@ mod tests {
             Ok::<(), anyhow::Error>(())
         })
         .await;
+        if !matches!(&result, Ok(Ok(()))) {
+            print_test_transport("offerer", offerer.as_ref()).await;
+            print_test_transport("answerer", answerer.as_ref()).await;
+        }
         let _ = offerer.close().await;
         let _ = answerer.close().await;
         result.context("peer-reflexive loopback connection timed out")??;
