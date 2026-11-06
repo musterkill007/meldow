@@ -666,7 +666,8 @@ export function App() {
         onPause: (id, paused) => { void invoke(id, 'pause', paused); }, onLeave: setLeaveId,
         onEditAddress: id => { const device=devices.find(d=>d.id===id); if(device)void address.open(device); },
         onWindowShare: platform === 'mac' && view === 'main' ? setShareWindowTo : undefined,
-        onStopWindowShare: id => { void Promise.all(activeSourceWindows.filter(session => session.peer === id).map(session => windowShare.stop(session.id))).catch(fail); },
+        onStopWindowShare: id => { void Promise.all(activeSourceWindows.filter(session => session.peer === id).map(session => windowShare.stop(session.id)))
+            .catch(error => toast.danger({ title: tr('停止共享窗口'), description: failureText(error) })); },
         activeWindowShares: new Set(activeSourceWindows.map(session => session.peer)),
         windowShareStatus,
         onShowWindow: () => { void shell.open('main').catch(fail); }, onAbout: () => { void shell.open('about').catch(fail); },

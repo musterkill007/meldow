@@ -13,7 +13,7 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBitmapImageRep, NSEvent, NSEventMask,
     NSEventModifierFlags, NSEventType, NSImage, NSSquareStatusItemLength, NSStatusBar, NSStatusItem,
 };
-use objc2_foundation::{NSData, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
+use objc2_foundation::{NSBundle, NSData, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
 
 fn status_icon(look: crate::tray::TrayLook) -> Retained<NSImage> {
     let logical_size = NSSize::new(16.0, 16.0);
@@ -73,6 +73,23 @@ struct LaunchState {
 static EXIT: AtomicU8 = AtomicU8::new(0);
 static SHOW_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+fn ui_helper_identifier(entry: &std::path::Path) -> std::io::Result<Retained<NSString>> {
+    let contents = entry
+        .parent()
+        .and_then(std::path::Path::parent)
+        .ok_or_else(|| std::io::Error::other("application Contents unavailable"))?;
+    let helper = contents.join("Helpers/Oink.app");
+    let path = helper
+        .to_str()
+        .ok_or_else(|| std::io::Error::other("UI helper path is not UTF-8"))?;
+    let bundle = NSBundle::bundleWithPath(&NSString::from_str(path))
+        .ok_or_else(|| std::io::Error::other("UI helper bundle unavailable"))?;
+    bundle
+        .bundleIdentifier()
+        .filter(|identifier| !identifier.to_string().trim().is_empty())
+        .ok_or_else(|| std::io::Error::other("UI helper bundle identifier unavailable"))
+}
+
 fn request_window() {
     let mtm = MainThreadMarker::new().expect("launch request on AppKit thread");
     let app = NSApplication::sharedApplication(mtm);
@@ -81,12 +98,18 @@ fn request_window() {
     // helper asks to activate, including when it is already running. A plain
     // IPC ShowWindow does not transfer that permission. The bundle-id form also
     // covers a helper that has not been started yet (public AppKit contract).
-    let identifier = NSString::from_str("com.hachiwii.oink.ui");
-    let running = objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier);
-    if let Some(helper) = running.firstObject() {
-        app.yieldActivationToApplication(&helper);
-    } else {
-        app.yieldActivationToApplicationWithBundleIdentifier(&identifier);
+    // Read the helper shipped beside this backend, so an isolated development
+    // bundle never gives activation to an unrelated installed UI.
+    match std::env::current_exe().and_then(|entry| ui_helper_identifier(&entry)) {
+        Ok(identifier) => {
+            let running = objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier);
+            if let Some(helper) = running.firstObject() {
+                app.yieldActivationToApplication(&helper);
+            } else {
+                app.yieldActivationToApplicationWithBundleIdentifier(&identifier);
+            }
+        }
+        Err(error) => tracing::warn!(%error, "could not resolve UI helper activation identity"),
     }
     if let Err(error) = super::show_ui() {
         // A reopen event can arrive while the startup worker is still preparing
@@ -418,6 +441,50 @@ pub(super) fn set_status_icon_visible(visible: bool) {
 
 #[cfg(all(test, debug_assertions))]
 mod tests {
+    fn helper_bundle(identifier: Option<&str>) -> (tempfile::TempDir, std::path::PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let contents = root.path().join("Host.app/Contents");
+        let helper = contents.join("Helpers/Oink.app/Contents");
+        std::fs::create_dir_all(helper.join("MacOS")).unwrap();
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        std::fs::write(helper.join("MacOS/oink"), b"").unwrap();
+        let identifier = identifier
+            .map(|value| format!("<key>CFBundleIdentifier</key><string>{value}</string>"))
+            .unwrap_or_default();
+        std::fs::write(
+            helper.join("Info.plist"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>CFBundleExecutable</key><string>oink</string>\
+                 <key>CFBundlePackageType</key><string>APPL</string>{identifier}</dict></plist>"
+            ),
+        )
+        .unwrap();
+        (root, contents.join("MacOS/oink-backend"))
+    }
+
+    #[test]
+    fn activation_identity_comes_from_the_shipped_ui_helper() {
+        objc2::rc::autoreleasepool(|_| {
+            for expected in ["com.hachiwii.oink.ui", "com.musterkill007.oinkv.test.ui"] {
+                let (_root, entry) = helper_bundle(Some(expected));
+                assert_eq!(super::ui_helper_identifier(&entry).unwrap().to_string(), expected);
+            }
+        });
+    }
+
+    #[test]
+    fn missing_helper_identity_does_not_fall_back_to_the_installed_ui() {
+        objc2::rc::autoreleasepool(|_| {
+            for identifier in [None, Some("")] {
+                let (_root, entry) = helper_bundle(identifier);
+                assert!(super::ui_helper_identifier(&entry).is_err());
+            }
+            let root = tempfile::tempdir().unwrap();
+            assert!(super::ui_helper_identifier(&root.path().join("Host.app/Contents/MacOS/oink-backend")).is_err());
+        });
+    }
+
     #[test]
     fn embedded_status_icon_loads_as_accessible_template() {
         // NSImage can be created independently of NSApplication: this test never
