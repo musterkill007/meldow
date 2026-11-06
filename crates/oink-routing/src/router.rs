@@ -53,6 +53,7 @@ mod input_pair;
 pub(crate) mod keyboard;
 mod local_click;
 mod local_modes;
+mod window_share;
 mod windows_lock;
 pub use windows_lock::WindowsLockPermit;
 mod screen;
@@ -227,6 +228,11 @@ pub enum Output {
         to: DeviceId,
         msg: Message,
         delivery: Delivery,
+    },
+    /// Window-scoped input to the authenticated source owner; never ordinary I0.
+    WindowInput {
+        peer: DeviceId,
+        input: oink_foundation::window_share::WindowInput,
     },
     /// 注入到本机。
     Inject(InjectEvent),
@@ -493,6 +499,7 @@ pub struct Router {
     capture_available: bool,
     keyboard: keyboard::Keyboard,
     windows_lock: windows_lock::State,
+    window_share: window_share::State,
     screen_local: bool,
     native_constraint: Option<Rect>,
     last_enabled_focus: Option<DeviceId>,
@@ -700,6 +707,7 @@ impl Router {
             trail_probe: None,
             hotkeys: Hotkeys::default(),
             windows_lock: Default::default(),
+            window_share: Default::default(),
             keys: HashMap::new(),
             buttons: HashMap::new(),
             button_diagnostics: Default::default(),
@@ -1095,6 +1103,9 @@ impl Router {
     /// 暂停共享：本机自成一岛——焦点留在本机、不接受其他设备的焦点与输入（抬起除外），并通告
     /// 其他设备（session admission），它们把本机当作离线。
     pub fn set_paused(&mut self, paused: bool) {
+        if paused {
+            self.clear_window_share();
+        }
         if paused {
             self.local_click_cancel();
         }
@@ -1705,6 +1716,11 @@ impl Router {
         if !source_local {
             self.enter_due = None;
         }
+        if self.window_local_event(ev) {
+            self.keyboard.record_pass(ev, Disposition::Swallow);
+            self.source_decision(&ev.event, Disposition::Swallow, decision_start);
+            return Disposition::Swallow;
+        }
         let disposition = match ev.event {
             InputEvent::TouchpadSample(_) | InputEvent::TouchpadBoundary => Disposition::Pass,
             InputEvent::RawPointerDelta { dx, dy } => self.raw_motion(dx, dy),
@@ -1712,7 +1728,9 @@ impl Router {
                 if !self.mouse_local() {
                     self.trail_motion(dx, dy, now);
                 }
-                self.local_motion(dx, dy, if local_mouse_woke { None } else { ev.cursor }, now)
+                let disposition = self.local_motion(dx, dy, if local_mouse_woke { None } else { ev.cursor }, now);
+                self.window_pointer(self.me());
+                disposition
             }
             InputEvent::Button { button, pressed } => {
                 let result = self.local_button(button, pressed);
@@ -2166,7 +2184,7 @@ impl Router {
             }
             if let Some(action) = self
                 .hotkeys
-                .matching(code, Mods::held(self.keys.keys().copied()))
+                .matching(code, self.window_local_hotkey_mods())
                 .filter(|action| *action != "pause_all")
                 .filter(|action| {
                     *action != "lock_remote_windows"
@@ -2358,8 +2376,27 @@ impl Router {
             }
             Target::LocalInjected | Target::Dropped => return Disposition::Swallow,
         };
+        let message = self.normalized_scroll(d, source, dx, dy, unit, phase, wheel_steps);
+        self.send(d, Message::Input(message));
+        Disposition::Swallow
+    }
+
+    /// One source-owned normalization shared by ordinary I0 and window targets.
+    #[allow(clippy::too_many_arguments)]
+    fn normalized_scroll(
+        &self,
+        target: DeviceId,
+        source: SourceKind,
+        dx: f64,
+        dy: f64,
+        unit: ScrollUnit,
+        phase: ScrollPhase,
+        wheel_steps: Option<Point>,
+    ) -> InputMsg {
         let (k, amount) = match unit {
-            ScrollUnit::Pixel if self.peers.get(&d).is_some_and(|p| p.scroll_pixels) => (1.0, ScrollAmount::Pixels),
+            ScrollUnit::Pixel if self.peers.get(&target).is_some_and(|p| p.scroll_pixels) => {
+                (1.0, ScrollAmount::Pixels)
+            }
             ScrollUnit::Pixel => (LEGACY_SCROLL_REFERENCE_PER_PIXEL, ScrollAmount::Reference),
             ScrollUnit::Line => (self.feel.wheel_lines_per_notch.unwrap_or(1.0), ScrollAmount::Lines),
         };
@@ -2368,18 +2405,14 @@ impl Router {
             && phase == ScrollPhase::None
             && unit == ScrollUnit::Line)
             .then(|| wheel_steps.unwrap_or(Point::new(dx, dy)));
-        self.send(
-            d,
-            Message::Input(InputMsg::Scroll {
-                source,
-                dx: dx * k,
-                dy: dy * k,
-                unit: amount,
-                phase,
-                wheel_steps,
-            }),
-        );
-        Disposition::Swallow
+        InputMsg::Scroll {
+            source,
+            dx: dx * k,
+            dy: dy * k,
+            unit: amount,
+            phase,
+            wheel_steps,
+        }
     }
 
     /// 本机触摸板手势：一次手势从开始到结束发往开始时的目标（独立于滚动的焦点离开丢弃规则）。
@@ -2847,7 +2880,9 @@ impl Router {
             ..
         } = &msg
             && self.retired_scroll(origin, *phase)
+            && !self.window_owns_scroll(origin, *phase)
         {
+            self.window_finish_retired_scroll(origin, *phase);
             self.filter_multifinger(origin, contacts::MultiEvent::Scroll(*phase));
             return;
         }
@@ -2880,6 +2915,9 @@ impl Router {
                 );
                 return;
             }
+        }
+        if self.window_remote_event(origin, &msg) {
+            return;
         }
         match msg {
             InputMsg::VolumeKeyOrigin {
@@ -2942,6 +2980,7 @@ impl Router {
                     tracing::debug!(?origin, "island: ignoring remote motion");
                 } else if self.holder == me {
                     self.remote_motion(origin, dx, dy, now);
+                    self.window_pointer(origin);
                 } else {
                     self.forward(origin, hops, msg);
                 }
@@ -3632,6 +3671,7 @@ impl Router {
 
     /// 释放为某个源按下的所有键和按钮（断线、心跳超时）。
     fn release_origin(&mut self, origin: DeviceId) {
+        self.window_release_origin(origin);
         self.button_diagnostics.release_origin(origin);
         self.multifinger.remove(&origin);
         if self.pending_contacts.origin == Some(origin) {
@@ -4358,6 +4398,7 @@ impl Router {
             || self.system_clip_blocks_exit()
             || self.paused
             || self.handoff_blocked()
+            || self.window_viewer_dragging()
     }
 
     fn send(&mut self, to: DeviceId, msg: Message) {

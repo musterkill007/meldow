@@ -10,7 +10,7 @@ use std::sync::{
 };
 
 const ACTION_CAPACITY: usize = 1024;
-const LOCAL_STATE_CAPACITY: usize = 24;
+const LOCAL_STATE_CAPACITY: usize = 28;
 const STATE_CAPACITY: usize = LOCAL_STATE_CAPACITY + 2 * oink_protocol::v1::limits::MEMBERS;
 
 type StateKey = (u8, Option<oink_foundation::DeviceId>);
@@ -18,6 +18,11 @@ type StateKey = (u8, Option<oink_foundation::DeviceId>);
 fn state_key(command: &InputCommand) -> Option<StateKey> {
     use InputCommand::*;
     let kind = match command {
+        WindowShareRelease { .. } => 24,
+        WindowShareSource { .. } => 25,
+        WindowShareSurface { .. } => 26,
+        WindowShareOutput(_) => 27,
+        WindowShareInput(_) => return None,
         DndPrepared(_) => return None,
         #[cfg(debug_assertions)]
         DndWatchdogSnapshotForTest(_) => return None,
@@ -74,6 +79,23 @@ impl Clone for StateCommand {
         use InputCommand::*;
         // Stream handles and drag actions are never put in the replacement batch.
         let command = match &self.0 {
+            WindowShareRelease { session_id } => WindowShareRelease {
+                session_id: session_id.clone(),
+            },
+            WindowShareSource {
+                session_id,
+                peer,
+                geometry,
+            } => WindowShareSource {
+                session_id: session_id.clone(),
+                peer: *peer,
+                geometry: *geometry,
+            },
+            WindowShareSurface { peer, surface } => WindowShareSurface {
+                peer: *peer,
+                surface: surface.clone(),
+            },
+            WindowShareOutput(sender) => WindowShareOutput(sender.clone()),
             Paused(v) => Paused(*v),
             Controllable(v) => Controllable(*v),
             InjectionAvailable(v) => InjectionAvailable(*v),
@@ -150,7 +172,7 @@ impl Commands {
         }
     }
 
-    pub(super) fn push(&self, command: InputCommand) {
+    pub(super) fn push(&self, command: InputCommand) -> bool {
         if let Some(key) = state_key(&command) {
             let command = StateCommand(command);
             let mut old = self.state.load_full();
@@ -164,7 +186,7 @@ impl Commands {
                         >= STATE_CAPACITY - LOCAL_STATE_CAPACITY
                 {
                     self.rejected.fetch_add(1, Ordering::Relaxed);
-                    return;
+                    return false;
                 }
                 next.push(command.clone());
                 let previous = self.state.compare_and_swap(&old, Some(Arc::new(next)));
@@ -178,7 +200,7 @@ impl Commands {
                         // Action admission cannot consume this reserved position.
                         assert!(self.queue.push(Batch::State).is_ok());
                     }
-                    return;
+                    return true;
                 }
                 old = arc_swap::Guard::into_inner(previous);
             }
@@ -191,9 +213,10 @@ impl Commands {
             .is_err()
         {
             self.rejected.fetch_add(1, Ordering::Relaxed);
-            return;
+            return false;
         }
         assert!(self.queue.push(Batch::Action(Queued::prepare(command))).is_ok());
+        true
     }
     pub(super) fn pop(&self) -> Option<Batch> {
         let batch = self.queue.pop()?;

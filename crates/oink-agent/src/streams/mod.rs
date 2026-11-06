@@ -13,6 +13,7 @@ pub mod input;
 pub mod machine;
 pub mod projection;
 pub mod wallpaper;
+pub mod window_share;
 pub(crate) mod wire;
 
 use oink_foundation::DeviceId;
@@ -41,7 +42,12 @@ pub struct StreamRule {
     pub opens: OpenWhen,
 }
 
-pub const RULES: [StreamRule; 8] = [
+pub const RULES: [StreamRule; 9] = [
+    StreamRule {
+        kind: StreamKind::WindowShare,
+        obeys_pause: true,
+        opens: OpenWhen::FirstUse,
+    },
     StreamRule {
         kind: StreamKind::LayoutProfilesV3,
         obeys_pause: false,

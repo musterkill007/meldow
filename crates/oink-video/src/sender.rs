@@ -1,0 +1,45 @@
+//! A single window's video track. Oink's authenticated link carries the SDP;
+//! only encrypted WebRTC media uses the peer connection's UDP sockets.
+
+#[cfg(target_os = "macos")]
+mod native;
+#[cfg(target_os = "macos")]
+pub use native::Sender;
+
+#[cfg(all(target_os = "macos", feature = "test-support"))]
+pub use native::EncodedInput;
+
+#[cfg(not(target_os = "macos"))]
+mod unavailable {
+    use anyhow::{Result, bail};
+    use oink_foundation::window_share::{WindowGeometry, WindowInfo};
+    use std::sync::Arc;
+
+    /// This platform can receive window video in its WebView, but cannot capture
+    /// a source window through the macOS sender.
+    #[derive(Debug)]
+    pub struct Sender;
+
+    impl Sender {
+        pub async fn start(
+            _window: WindowInfo,
+            _on_geometry: Arc<dyn Fn(WindowGeometry) + Send + Sync>,
+            _on_error: Arc<dyn Fn(String) + Send + Sync>,
+        ) -> Result<Self> {
+            bail!("window video capture is supported only on macOS")
+        }
+
+        pub async fn offer(&self) -> Result<String> {
+            bail!("window video capture is supported only on macOS")
+        }
+
+        pub async fn answer(&self, _sdp: String) -> Result<()> {
+            bail!("window video capture is supported only on macOS")
+        }
+
+        pub async fn close(&self) {}
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub use unavailable::Sender;

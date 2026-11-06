@@ -214,6 +214,7 @@ pub(crate) struct Inner {
     platform_clock_held: AtomicBool,
     pub rt: tokio::runtime::Handle,
     pub(crate) projection: crate::projection::State,
+    pub(crate) window_share: OnceLock<crate::window_share::Handle>,
     /// 桌面壁纸缩略图。
     pub(crate) wallpaper: crate::wallpaper::State,
     tasks: Mutex<Vec<JoinHandle<()>>>,
@@ -463,6 +464,7 @@ impl Node {
                 platform_clock_held: AtomicBool::new(false),
                 rt: tokio::runtime::Handle::current(),
                 projection: crate::projection::State::default(),
+                window_share: OnceLock::new(),
                 wallpaper: crate::wallpaper::State::new(opts.display_backend),
                 tasks: Mutex::new(Vec::new()),
                 log_listener: Mutex::new(None),

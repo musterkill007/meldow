@@ -423,6 +423,32 @@ impl RemoteApi {
 }
 
 impl AgentApi for RemoteApi {
+    fn window_share_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
+        self.call(Request::WindowShareWindows)
+    }
+    fn window_share_peers(&self) -> ApiResult<Vec<DeviceKey>> {
+        self.call(Request::WindowSharePeers)
+    }
+    fn window_share_start(
+        &self,
+        peer: DeviceKey,
+        window_id: u32,
+    ) -> ApiResult<oink_foundation::window_share::WindowSession> {
+        self.call(Request::WindowShareStart { peer, window_id })
+    }
+    fn window_share_sessions(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowSession>> {
+        self.call(Request::WindowShareSessions)
+    }
+    fn window_share_answer(&self, session_id: String, sdp: String) -> ApiResult<()> {
+        self.call(Request::WindowShareAnswer { session_id, sdp })
+    }
+    fn window_share_surface(&self, surface: oink_foundation::window_share::WindowSurface) -> ApiResult<()> {
+        self.call(Request::WindowShareSurface { surface })
+    }
+    fn window_share_stop(&self, session_id: String) -> ApiResult<()> {
+        self.call(Request::WindowShareStop { session_id })
+    }
+
     fn layout_profile_command(&self, command: crate::layout_profiles::types::Command) -> ApiResult<serde_json::Value> {
         use crate::layout_profiles::types::Command;
         self.call(match command {

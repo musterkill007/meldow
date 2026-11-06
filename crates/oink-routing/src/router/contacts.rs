@@ -821,6 +821,24 @@ impl Router {
         }
     }
 
+    /// A window viewer forwards semantic gestures to its source. Retire native
+    /// Windows contacts and remember their origins until the old touch ends.
+    pub(super) fn retire_window_contacts(&mut self) -> Vec<DeviceId> {
+        let mut origins: BTreeSet<DeviceId> = self
+            .multifinger
+            .iter()
+            .filter_map(|(origin, state)| state.contacts.then_some(*origin))
+            .collect();
+        if let Some((origin, _)) = self.contacts_received {
+            origins.insert(origin);
+        }
+        if let Some(origin) = self.pending_contacts.origin {
+            origins.insert(origin);
+        }
+        self.retire_received_multifinger();
+        origins.into_iter().collect()
+    }
+
     pub(super) fn retire_received_multifinger(&mut self) {
         self.cancel_received_contacts();
         self.pending_contacts.clear();

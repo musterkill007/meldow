@@ -6,6 +6,24 @@ import type { Message } from '../catalog';
  * uses each message.
  */
 export const en = {
+  "无法共享窗口": "Could not share the window",
+  "请更新系统浏览器组件以启用窗口控制": "Update the system browser component to enable window control",
+  "共享窗口": "Share window",
+  "共享窗口（对端不支持）": "Share window (peer unsupported)",
+  "共享窗口暂不可用": "Window sharing unavailable",
+  "正在检查窗口共享…": "Checking window sharing…",
+  "无法打开共享窗口": "Could not open the shared window",
+  "窗口连接已中断": "The window connection was lost",
+  "窗口共享已结束": "Window sharing has ended",
+  "正在连接共享窗口…": "Connecting to the shared window…",
+  "停止共享窗口": "Stop sharing window",
+  "无法读取可共享窗口，请检查屏幕录制权限。": "Could not list windows. Check Screen Recording permission.",
+  "无法共享窗口，请确认两台设备均已连接并支持窗口共享。": "Could not share this window. Make sure both devices are connected and support window sharing.",
+  "共享窗口到 {0}": "Share a window with {0}",
+  "选择此 Mac 上的窗口": "Choose a window on this Mac",
+  "正在读取窗口…": "Loading windows…",
+  "没有可共享的窗口": "No windows available to share",
+
   "打开 Oink 窗口": "Open the Oink window",
   "打开或切换到本机的 Oink 窗口": "Open or bring up the Oink window on this device",
   "窗口 打开 主界面 显示": "window open show main",

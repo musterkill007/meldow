@@ -55,6 +55,7 @@ struct PendingOwnerApply {
     reply: super::OwnerApplyReply,
 }
 pub(super) struct Driver {
+    window_share_output: Option<tokio::sync::mpsc::Sender<(DeviceId, oink_foundation::window_share::WindowInput)>>,
     backlog_sequence: u64,
     backlog_check: Instant,
     resume_hotkey: Option<oink_input::capture_loop::ResumeHotkey>,
@@ -225,6 +226,7 @@ impl Driver {
             router.set_input_suspended(true);
         }
         Self {
+            window_share_output: None,
             backlog_sequence: 0,
             backlog_check: now,
             resume_hotkey: None,
@@ -750,6 +752,31 @@ impl Driver {
                 | InputCommand::SendMessage { .. }
         );
         match command {
+            InputCommand::WindowShareOutput(sender) => self.window_share_output = Some(sender),
+            InputCommand::WindowShareSurface { peer, surface } => {
+                self.adapter.router_mut().set_window_share_surface(peer, surface)
+            }
+            InputCommand::WindowShareSource {
+                session_id,
+                peer,
+                geometry,
+            } => self
+                .adapter
+                .router_mut()
+                .set_window_share_source(session_id, peer, geometry),
+            InputCommand::WindowShareInput(input) => {
+                if self.adapter.router().dnd_pointer_active() && !window_input_cleanup(&input.event) {
+                    self.adapter.router_mut().release_window_share(&input.session_id);
+                    // Retire the owner too; it must not keep input_active after
+                    // the native drag raced its ordinary-thread preflight.
+                    self.window_share_output = None;
+                } else {
+                    self.adapter.router_mut().window_share_input(input);
+                }
+            }
+            InputCommand::WindowShareRelease { session_id } => {
+                self.adapter.router_mut().release_window_share(&session_id)
+            }
             InputCommand::ReceiveEmergency { reply } => {
                 let failures = Arc::new(std::sync::atomic::AtomicU64::new(0));
                 self.inject
@@ -1282,6 +1309,8 @@ impl Driver {
             InputCommand::Stop => {
                 if !self.stopping {
                     self.stopping = true;
+                    self.adapter.router_mut().clear_window_share();
+                    self.window_share_output = None;
                     self.declarations.clear();
                     for peer in self.pairs.keys().copied().collect::<Vec<_>>() {
                         self.detach(peer);
@@ -1799,6 +1828,18 @@ impl Driver {
             }
             self.status_dirty |= matches!(output, Output::Status(_));
             match output {
+                Output::WindowInput { peer, input } => {
+                    let delivered = self
+                        .window_share_output
+                        .as_ref()
+                        .is_some_and(|sender| sender.try_send((peer, input)).is_ok());
+                    if !delivered {
+                        // Closing the sole sender notifies the owner to stop the
+                        // session; no input is retried or delivered out of order.
+                        self.window_share_output = None;
+                        self.adapter.router_mut().clear_window_share();
+                    }
+                }
                 Output::ExitVolumeKey {
                     source,
                     route,
@@ -2721,4 +2762,21 @@ fn clip_decision(message: &Message) -> bool {
             message,
             Message::Control(ControlMsg::FocusEnter { .. } | ControlMsg::MovePointerEnter { .. })
         )
+}
+
+/// Releases still flow while native drag ownership refuses new window input.
+fn window_input_cleanup(event: &oink_foundation::window_share::WindowInputEvent) -> bool {
+    use oink_foundation::{input::ScrollPhase, window_share::WindowInputEvent};
+    match event {
+        WindowInputEvent::Key { pressed: false, .. }
+        | WindowInputEvent::ResolvedKey { pressed: false, .. }
+        | WindowInputEvent::Button { pressed: false, .. }
+        | WindowInputEvent::Release => true,
+        WindowInputEvent::Scroll { phase, .. } => matches!(
+            phase,
+            ScrollPhase::Ended | ScrollPhase::Cancelled | ScrollPhase::MomentumEnded
+        ),
+        WindowInputEvent::Gesture { gesture, .. } => gesture.phase().is_some_and(|phase| phase.is_end()),
+        _ => false,
+    }
 }

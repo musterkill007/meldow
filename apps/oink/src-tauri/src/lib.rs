@@ -58,6 +58,8 @@ mod app;
 #[cfg(any(target_os = "macos", windows))]
 mod live_views;
 #[cfg(any(target_os = "macos", windows))]
+mod viewer;
+#[cfg(any(target_os = "macos", windows))]
 pub use app::run;
 
 #[cfg(test)]

@@ -1,3 +1,11 @@
+# oink-v
+
+基于 [Oink](https://github.com/oinkvm/oink) 维护的修改版，新增 Mac 应用窗口到 Windows 的画面共享。
+
+窗口共享实现包含 Mac 原生采集、硬件 H.264 编码、WebRTC 视频传输、独立接收窗口，以及沿用 Oink 的窗口内输入路由。当前每台设备允许一个共享会话，采集分辨率上限为 1280×720，帧率配置为 30 fps。Mac 采集与浏览器接收链路已验证，Windows 原生构建及双机交互仍待验收。新增能力需要两端使用本仓库构建的版本。
+
+本仓库独立维护修改内容，保留原 Oink 项目的署名、提交历史、许可证及第三方声明。以下为上游项目说明。
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-zh-CN-dark.png">
@@ -5,7 +13,7 @@
   </picture>
 </p>
 
-# Oink — Oink Is Not only a KVM
+## 上游 Oink — Oink Is Not only a KVM
 
 [English](README.md) | **简体中文** | [日本語](README.ja.md) | [한국어](README.ko.md)
 

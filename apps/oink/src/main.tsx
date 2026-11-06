@@ -6,7 +6,9 @@ import { App } from './App';
 import { agent, start } from './api/store';
 import { setLanguage } from './i18n';
 const preview=import.meta.env.DEV && new URLSearchParams(location.search).get('fixture')==='screen-groups';
-if(preview) {
+if (new URLSearchParams(location.search).get('view') === 'viewer') {
+ void import('./window-share/ViewerApp').then(({ViewerApp}) => createRoot(document.getElementById('root')!).render(<ViewerApp/>));
+} else if(preview) {
  void import('./arrange/GroupPreview').then(({GroupPreview})=>createRoot(document.getElementById('root')!).render(<StrictMode><GroupPreview/></StrictMode>));
 } else {
  // Resolve the route, platform and preferences before React's first render.

@@ -1,0 +1,451 @@
+//! A native viewer owns exactly one remote session and a narrow IPC surface.
+use oink_agent::api::{AgentApi, ApiError};
+use oink_foundation::window_share::{WindowDirection, WindowRect, WindowSession, WindowState, WindowSurface};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewWindow};
+
+#[derive(Default)]
+pub(crate) struct Viewers {
+    next: AtomicU64,
+    entries: Mutex<HashMap<String, Entry>>,
+    retired: Mutex<VecDeque<(oink_foundation::DeviceId, String)>>,
+}
+
+struct Entry {
+    session: WindowSession,
+    generation: u32,
+    bounds: Option<ContentBounds>,
+    last_rect: Option<WindowRect>,
+    closing: bool,
+    surface_sequence: u64,
+    sending: Arc<Mutex<()>>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContentBounds {
+    rect: WindowRect,
+    viewport_width: f64,
+    viewport_height: f64,
+    geometry_revision: u64,
+    media_ready: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Attached {
+    session: WindowSession,
+    language: oink_agent::config::UiLanguage,
+}
+
+fn invalid(message: &str) -> ApiError {
+    ApiError::InvalidState {
+        message: message.into(),
+    }
+}
+fn api(app: &AppHandle) -> Result<Arc<dyn AgentApi>, ApiError> {
+    app.state::<crate::app::Backend>()
+        .api
+        .clone()
+        .ok_or_else(|| ApiError::Unavailable {
+            message: "backend unavailable".into(),
+        })
+}
+
+pub(crate) fn registered(app: &AppHandle, label: &str) -> bool {
+    app.state::<Viewers>().entries.lock().unwrap().contains_key(label)
+}
+
+pub(crate) fn allows_command(command: &str) -> bool {
+    matches!(
+        command,
+        "viewer_attach"
+            | "viewer_answer"
+            | "viewer_bounds"
+            | "viewer_stop"
+            | "shell_ready"
+            | "shell_close"
+            | "frontend_error"
+    )
+}
+
+fn session(app: &AppHandle, window: &WebviewWindow, generation: u32) -> Result<WindowSession, ApiError> {
+    let registry = app.state::<Viewers>();
+    let entries = registry.entries.lock().unwrap();
+    let entry = entries
+        .get(window.label())
+        .ok_or_else(|| invalid("unknown viewer window"))?;
+    if generation == 0 || entry.generation != generation {
+        return Err(invalid("stale viewer generation"));
+    }
+    Ok(entry.session.clone())
+}
+
+pub(crate) fn preparing(app: &AppHandle, label: &str, generation: u32) -> Option<WindowSession> {
+    let registry = app.state::<Viewers>();
+    let mut entries = registry.entries.lock().unwrap();
+    let entry = entries.get_mut(label)?;
+    if matches!(entry.session.state, WindowState::Closed | WindowState::Failed) {
+        return None;
+    }
+    entry.generation = generation;
+    Some(entry.session.clone())
+}
+
+pub(crate) fn creation_failed(app: &AppHandle, label: &str) {
+    let entry = app.state::<Viewers>().entries.lock().unwrap().remove(label);
+    if let Some(entry) = entry
+        && let Ok(api) = api(app)
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = api.window_share_stop(entry.session.id);
+        });
+    }
+}
+
+pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
+    if value.direction != WindowDirection::Viewer || !oink_foundation::window_share::valid_session_id(&value.id) {
+        return;
+    }
+    let (label, create) = {
+        let registry = app.state::<Viewers>();
+        if registry
+            .retired
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(peer, id)| *peer == value.peer && id == &value.id)
+        {
+            return;
+        }
+        let mut entries = registry.entries.lock().unwrap();
+        if let Some((label, entry)) = entries
+            .iter_mut()
+            .find(|(_, e)| e.session.id == value.id && e.session.peer == value.peer)
+        {
+            entry.session = value.clone();
+            (label.clone(), false)
+        } else {
+            if matches!(value.state, WindowState::Closed | WindowState::Failed) {
+                return;
+            }
+            let label = format!("viewer-{}", registry.next.fetch_add(1, Ordering::Relaxed) + 1);
+            entries.insert(
+                label.clone(),
+                Entry {
+                    session: value.clone(),
+                    generation: 0,
+                    bounds: None,
+                    last_rect: None,
+                    closing: false,
+                    surface_sequence: 0,
+                    sending: Arc::new(Mutex::new(())),
+                },
+            );
+            (label, true)
+        }
+    };
+    if create {
+        crate::shell::open_viewer(app, label.clone());
+    }
+    let _ = app.emit_to(EventTarget::webview_window(label.clone()), "viewer-session", value);
+    crate::app::on_main(app, move |app| refresh_surface(app, &label));
+}
+
+#[tauri::command]
+pub(crate) async fn viewer_attach(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u32,
+) -> Result<Attached, ApiError> {
+    let current = session(&app, &window, generation)?;
+    let api = api(&app)?;
+    let language = tauri::async_runtime::spawn_blocking(move || api.ui_preferences().map(|p| p.ui_language))
+        .await
+        .map_err(|e| ApiError::Internal { message: e.to_string() })??;
+    Ok(Attached {
+        session: current,
+        language,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn viewer_answer(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u32,
+    sdp: String,
+) -> Result<(), ApiError> {
+    let current = session(&app, &window, generation)?;
+    if matches!(current.state, WindowState::Closed | WindowState::Failed) {
+        return Err(invalid("window sharing has ended"));
+    }
+    if sdp.len() > oink_foundation::window_share::MAX_SDP_BYTES {
+        return Err(invalid("answer exceeds the session limit"));
+    }
+    let api = api(&app)?;
+    tauri::async_runtime::spawn_blocking(move || api.window_share_answer(current.id, sdp))
+        .await
+        .map_err(|e| ApiError::Internal { message: e.to_string() })?
+}
+
+#[tauri::command]
+pub(crate) fn viewer_bounds(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u32,
+    bounds: ContentBounds,
+) -> Result<(), ApiError> {
+    session(&app, &window, generation)?;
+    if !valid_bounds(bounds) {
+        return Err(invalid("invalid viewer content rectangle"));
+    }
+    {
+        let registry = app.state::<Viewers>();
+        let mut entries = registry.entries.lock().unwrap();
+        let entry = entries
+            .get_mut(window.label())
+            .ok_or_else(|| invalid("viewer was closed"))?;
+        if entry.generation != generation {
+            return Err(invalid("stale viewer generation"));
+        }
+        entry.bounds = Some(bounds);
+    }
+    let label = window.label().to_owned();
+    crate::app::on_main(&app, move |app| refresh_surface(app, &label));
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn viewer_stop(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u32,
+    close_window: bool,
+) -> Result<(), ApiError> {
+    let current = session(&app, &window, generation)?;
+    if let Some(entry) = app.state::<Viewers>().entries.lock().unwrap().get_mut(window.label()) {
+        entry.closing = true;
+        entry.surface_sequence = entry.surface_sequence.wrapping_add(1);
+    }
+    let label = window.label().to_owned();
+    crate::app::on_main(&app, move |app| refresh_surface(app, &label));
+    let api = api(&app)?;
+    let result = tauri::async_runtime::spawn_blocking(move || api.window_share_stop(current.id))
+        .await
+        .map_err(|e| ApiError::Internal { message: e.to_string() })?;
+    if close_window {
+        crate::app::on_main(&app, move |_| {
+            let _ = window.destroy();
+        });
+    }
+    result
+}
+
+fn valid_bounds(bounds: ContentBounds) -> bool {
+    let r = bounds.rect;
+    r.valid()
+        && bounds.geometry_revision > 0
+        && bounds.viewport_width.is_finite()
+        && bounds.viewport_height.is_finite()
+        && bounds.viewport_width > 0.0
+        && bounds.viewport_height > 0.0
+        && bounds.viewport_width <= 32768.0
+        && bounds.viewport_height <= 32768.0
+        && r.x >= 0.0
+        && r.y >= 0.0
+        && r.x + r.width <= bounds.viewport_width + 1.0
+        && r.y + r.height <= bounds.viewport_height + 1.0
+}
+
+fn screen_rect(bounds: ContentBounds, origin: (f64, f64), size: (f64, f64)) -> Option<WindowRect> {
+    if !valid_bounds(bounds) || size.0 <= 0.0 || size.1 <= 0.0 {
+        return None;
+    }
+    let sx = size.0 / bounds.viewport_width;
+    let sy = size.1 / bounds.viewport_height;
+    let rect = WindowRect {
+        x: origin.0 + bounds.rect.x * sx,
+        y: origin.1 + bounds.rect.y * sy,
+        width: bounds.rect.width * sx,
+        height: bounds.rect.height * sy,
+    };
+    rect.valid().then_some(rect)
+}
+
+/// Called on the native event loop: browser geometry is never trusted as a screen coordinate.
+pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
+    let Some(window) = app.get_webview_window(label) else {
+        return;
+    };
+    let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true);
+    let focused = visible && window.is_focused().unwrap_or(false);
+    let native_geometry = window
+        .inner_position()
+        .ok()
+        .zip(window.inner_size().ok())
+        .map(|(position, size)| {
+            let scale = if cfg!(target_os = "macos") {
+                window.scale_factor().unwrap_or(1.0)
+            } else {
+                1.0
+            };
+            (
+                (position.x as f64 / scale, position.y as f64 / scale),
+                (size.width as f64 / scale, size.height as f64 / scale),
+            )
+        });
+    let (surface, sequence, sending) = {
+        let registry = app.state::<Viewers>();
+        let mut entries = registry.entries.lock().unwrap();
+        let Some(entry) = entries.get_mut(label) else {
+            return;
+        };
+        let Some(bounds) = entry.bounds else {
+            return;
+        };
+        let measured = native_geometry.and_then(|(origin, size)| screen_rect(bounds, origin, size));
+        let Some(rect) = measured.or(entry.last_rect) else {
+            return;
+        };
+        entry.last_rect = Some(rect);
+        let ready = measured.is_some()
+            && !entry.closing
+            && entry.session.state == WindowState::Ready
+            && entry.session.geometry.rtp_timestamp.is_some()
+            && bounds.geometry_revision == entry.session.geometry.revision
+            && bounds.media_ready;
+        entry.surface_sequence = entry.surface_sequence.wrapping_add(1);
+        (
+            WindowSurface {
+                session_id: entry.session.id.clone(),
+                content_rect: rect,
+                geometry_revision: entry.session.geometry.revision,
+                focused,
+                visible,
+                media_ready: ready,
+            },
+            entry.surface_sequence,
+            entry.sending.clone(),
+        )
+    };
+    let Ok(api) = api(app) else {
+        return;
+    };
+    let app = app.clone();
+    let label = label.to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _serial = sending.lock().unwrap();
+        let current = app
+            .state::<Viewers>()
+            .entries
+            .lock()
+            .unwrap()
+            .get(&label)
+            .is_some_and(|entry| entry.surface_sequence == sequence);
+        if current && let Err(error) = api.window_share_surface(surface) {
+            tracing::debug!(%error, "viewer surface was not accepted");
+        }
+    });
+}
+
+pub(crate) fn window_event(app: &AppHandle, label: &str, event: &tauri::WindowEvent) {
+    if !registered(app, label) {
+        return;
+    }
+    if matches!(event, tauri::WindowEvent::Destroyed) {
+        let entry = app.state::<Viewers>().entries.lock().unwrap().remove(label);
+        if let Some(entry) = entry
+            && let Ok(api) = api(app)
+        {
+            // A queued Ready/Geometry event must not reopen a window the user
+            // already closed while its backend stop is still in flight.
+            let registry = app.state::<Viewers>();
+            let mut retired = registry.retired.lock().unwrap();
+            retired.push_back((entry.session.peer, entry.session.id.clone()));
+            if retired.len() > 128 {
+                retired.pop_front();
+            }
+            drop(retired);
+            tauri::async_runtime::spawn_blocking(move || {
+                let _serial = entry.sending.lock().unwrap();
+                let _ = api.window_share_stop(entry.session.id);
+            });
+        }
+        return;
+    }
+    if matches!(event, tauri::WindowEvent::CloseRequested { .. })
+        && let Some(entry) = app.state::<Viewers>().entries.lock().unwrap().get_mut(label)
+    {
+        entry.closing = true;
+    }
+    let label = label.to_owned();
+    crate::app::on_main(app, move |app| refresh_surface(app, &label));
+}
+
+pub(crate) fn shutdown(app: &AppHandle) {
+    let entries = std::mem::take(&mut *app.state::<Viewers>().entries.lock().unwrap());
+    if let Ok(api) = api(app) {
+        for entry in entries.into_values() {
+            let _ = api.window_share_stop(entry.session.id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn bounds() -> ContentBounds {
+        ContentBounds {
+            rect: WindowRect {
+                x: 20.,
+                y: 50.,
+                width: 600.,
+                height: 400.,
+            },
+            viewport_width: 640.,
+            viewport_height: 480.,
+            geometry_revision: 1,
+            media_ready: true,
+        }
+    }
+    #[test]
+    fn dpi_and_negative_monitor_origin_apply_to_content_only() {
+        assert_eq!(
+            screen_rect(bounds(), (-1920., 100.), (1280., 960.)),
+            Some(WindowRect {
+                x: -1880.,
+                y: 200.,
+                width: 1200.,
+                height: 800.
+            })
+        );
+    }
+    #[test]
+    fn client_cannot_publish_content_outside_its_native_viewport() {
+        let mut value = bounds();
+        value.rect.x = -1.;
+        assert!(!valid_bounds(value));
+        value = bounds();
+        value.rect.width = 700.;
+        assert!(!valid_bounds(value));
+        value = bounds();
+        value.viewport_width = f64::NAN;
+        assert!(!valid_bounds(value));
+    }
+    #[test]
+    fn viewer_cannot_invoke_general_device_or_shell_commands() {
+        assert!(allows_command("viewer_answer"));
+        assert!(allows_command("viewer_bounds"));
+        assert!(!allows_command("api_call"));
+        assert!(!allows_command("shell_quit"));
+        assert!(!allows_command("shell_uninstall"));
+        assert!(!allows_command("shell_open_url"));
+    }
+}

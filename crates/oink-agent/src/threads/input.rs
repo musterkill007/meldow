@@ -23,6 +23,22 @@ use std::sync::Arc;
 /// the queue is bounded and `InputThread::send` never blocks.
 #[derive(Debug)]
 pub enum InputCommand {
+    /// A bounded, single-consumer output route owned by the window-share task.
+    WindowShareOutput(tokio::sync::mpsc::Sender<(DeviceId, oink_foundation::window_share::WindowInput)>),
+    WindowShareSurface {
+        peer: DeviceId,
+        surface: oink_foundation::window_share::WindowSurface,
+    },
+    /// Installed only after the ordinary owner activated the authenticated source window.
+    WindowShareSource {
+        session_id: String,
+        peer: DeviceId,
+        geometry: oink_foundation::window_share::WindowGeometry,
+    },
+    WindowShareInput(oink_foundation::window_share::WindowInput),
+    WindowShareRelease {
+        session_id: String,
+    },
     #[cfg(debug_assertions)]
     DndWatchdogSnapshotForTest(std::sync::mpsc::SyncSender<String>),
     PrepareUpdate {
@@ -435,7 +451,18 @@ impl InputThread {
         if self.shared.stopped.load(std::sync::atomic::Ordering::Acquire) {
             return;
         }
-        self.shared.commands.push(command);
+        let window_session = match &command {
+            InputCommand::WindowShareInput(input) => Some(input.session_id.clone()),
+            _ => None,
+        };
+        if !self.shared.commands.push(command)
+            && let Some(session_id) = window_session
+        {
+            // A rejected UP must not leave the source application dragging or typing.
+            self.shared
+                .commands
+                .push(InputCommand::WindowShareRelease { session_id });
+        }
         self.wake()();
     }
     pub(crate) fn source_start(&self) -> oink_clipboard::dnd::SourceStart {

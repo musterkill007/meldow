@@ -44,3 +44,6 @@ pub const STATE_DIGEST: &str = "sha256";
 
 mod presentation;
 pub use presentation::*;
+
+mod window_share;
+pub use window_share::*;

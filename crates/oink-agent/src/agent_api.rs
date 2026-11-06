@@ -800,6 +800,56 @@ fn check_size(s: Size) -> ApiResult<()> {
 }
 
 impl AgentApi for Node {
+    fn window_share_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
+        if self.inner.window_share.get().is_none() {
+            return Err(unavailable("Window sharing is not running"));
+        }
+        oink_video::capture::windows().map_err(|e| unavailable(e.to_string()))
+    }
+    fn window_share_peers(&self) -> ApiResult<Vec<DeviceKey>> {
+        Ok(self
+            .inner
+            .window_share
+            .get()
+            .map(|h| h.peers().into_iter().map(DeviceKey::from).collect())
+            .unwrap_or_default())
+    }
+    fn window_share_start(
+        &self,
+        peer: DeviceKey,
+        window_id: u32,
+    ) -> ApiResult<oink_foundation::window_share::WindowSession> {
+        self.inner
+            .window_share
+            .get()
+            .ok_or_else(|| unavailable("Window sharing is not running"))?
+            .start(peer.0, window_id)
+    }
+    fn window_share_sessions(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowSession>> {
+        Ok(self.inner.window_share.get().map(|h| h.sessions()).unwrap_or_default())
+    }
+    fn window_share_answer(&self, session_id: String, sdp: String) -> ApiResult<()> {
+        self.inner
+            .window_share
+            .get()
+            .ok_or_else(|| unavailable("Window sharing is not running"))?
+            .answer(session_id, sdp)
+    }
+    fn window_share_surface(&self, surface: oink_foundation::window_share::WindowSurface) -> ApiResult<()> {
+        self.inner
+            .window_share
+            .get()
+            .ok_or_else(|| unavailable("Window sharing is not running"))?
+            .surface(surface)
+    }
+    fn window_share_stop(&self, session_id: String) -> ApiResult<()> {
+        self.inner
+            .window_share
+            .get()
+            .ok_or_else(|| unavailable("Window sharing is not running"))?
+            .stop(session_id)
+    }
+
     fn layout_profile_command(&self, command: crate::layout_profiles::types::Command) -> ApiResult<serde_json::Value> {
         Ok(Node::layout_profile_command(self, command))
     }

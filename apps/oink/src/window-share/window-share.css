@@ -1,0 +1,19 @@
+.window-picker { display: grid; gap: 14px; }
+.window-picker__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.window-picker__list { display: grid; gap: 6px; max-height: 340px; overflow-y: auto; }
+.window-picker__item { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
+.window-picker__item:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.window-picker__item[data-selected] { background: color-mix(in srgb, currentColor 7%, transparent); border-color: color-mix(in srgb, currentColor 18%, transparent); }
+.window-picker__item span { display: grid; gap: 4px; min-width: 0; }
+.window-picker__item strong { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.window-picker__item small { font-size: 11px; opacity: .6; }
+.window-picker__error { color: #b94444; overflow-wrap: anywhere; }
+html[data-view="viewer"], html[data-view="viewer"] body, html[data-view="viewer"] #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+.window-viewer { width: 100%; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) 44px; background: #151515; color: #e9e9e9; user-select: none; }
+.window-viewer__stage { min-height: 0; min-width: 0; position: relative; overflow: hidden; background: #080808; }
+.window-viewer__stage video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.window-viewer__status { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 24px; background: #151515; text-align: center; }
+.window-viewer__status p { margin: 0; font-size: 13px; }
+.window-viewer__status .window-viewer__detail { max-width: 560px; font-size: 12px; opacity: .6; overflow-wrap: anywhere; }
+.window-viewer__toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 0 12px; font-size: 12px; }
+.window-viewer__toolbar > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }

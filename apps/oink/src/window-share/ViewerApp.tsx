@@ -1,0 +1,158 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, OinkProvider } from 'oink-ui';
+import { setLanguage, tr, useLanguage } from '../i18n';
+import { shell } from '../api/client';
+import { revealWhenReady } from '../window/ready';
+import { viewer } from './api';
+import { receiveWindow } from './receiver';
+import { frameMatchesGeometry, pictureRect, type WindowSession } from './types';
+import './window-share.css';
+
+export function ViewerApp() {
+  const language = useLanguage();
+  const [session, setSession] = useState<WindowSession | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [presentedRevision, setPresentedRevision] = useState(0);
+  const [inputCompatible, setInputCompatible] = useState(true);
+  const video = useRef<HTMLVideoElement>(null);
+  const lastFrame = useRef<{ width: number; height: number; rtpTimestamp?: number } | null>(null);
+  const state = useRef({ session, playing, error, presentedRevision });
+  state.current = { session, playing, error, presentedRevision };
+
+  const publishBounds = useCallback(() => {
+    const element = video.current;
+    const { session: current, playing: ready, error: failure, presentedRevision: revision } = state.current;
+    if (!element || !current) return;
+    const box = element.getBoundingClientRect();
+    const rect = pictureRect({ x: box.x, y: box.y, width: box.width, height: box.height },
+      element.videoWidth || current.geometry.width, element.videoHeight || current.geometry.height);
+    if (!rect) return;
+    void viewer.bounds({ rect, viewport_width: window.innerWidth, viewport_height: window.innerHeight,
+      geometry_revision: current.geometry.revision,
+      media_ready: ready && !failure && document.visibilityState === 'visible'
+        && revision === current.geometry.revision
+        && current.state === 'ready' && element.videoWidth === current.geometry.width
+        && element.videoHeight === current.geometry.height,
+    }).catch(() => { /* A closing native window has already released its input. */ });
+  }, []);
+
+  useEffect(() => {
+    let stopped = false;
+    let unlisten: (() => void) | undefined;
+    let pending: WindowSession | null = null;
+    const stopReveal = revealWhenReady(() => { void shell.ready(); });
+    document.documentElement.dataset.view = 'viewer';
+    void (async () => {
+      const { listen } = await import('@tauri-apps/api/event');
+      unlisten = await listen<WindowSession>('viewer-session', event => {
+        pending = event.payload;
+        if (!stopped) setSession(event.payload);
+      });
+      if (stopped) { unlisten(); return; }
+      const attached = await viewer.attach();
+      if (stopped) return;
+      setLanguage(attached.language);
+      setSession(pending ?? attached.session);
+    })().catch(() => { if (!stopped) setError(tr('无法打开共享窗口')); });
+    return () => { stopped = true; stopReveal(); unlisten?.(); };
+  }, []);
+
+  const ended = session?.state === 'closed' || session?.state === 'failed';
+  useEffect(() => {
+    const element = video.current;
+    if (!element || !session?.id || ended) return;
+    setPresentedRevision(0);
+    lastFrame.current = null;
+    if (typeof element.requestVideoFrameCallback !== 'function') {
+      setInputCompatible(false);
+      return;
+    }
+    let stopped = false;
+    let callback = 0;
+    const presented = (_now: number, metadata: VideoFrameCallbackMetadata) => {
+      if (stopped) return;
+      const current = state.current.session;
+      const frame = metadata;
+      lastFrame.current = { width: frame.width, height: frame.height, rtpTimestamp: frame.rtpTimestamp };
+      setInputCompatible(frame.rtpTimestamp !== undefined);
+      if (current && frameMatchesGeometry(current.geometry, frame)) {
+        setPresentedRevision(current.geometry.revision);
+      }
+      callback = element.requestVideoFrameCallback(presented);
+    };
+    callback = element.requestVideoFrameCallback(presented);
+    return () => { stopped = true; element.cancelVideoFrameCallback(callback); };
+  }, [session?.id, ended]);
+  useEffect(() => {
+    if (!session) return;
+    setPresentedRevision(lastFrame.current && frameMatchesGeometry(session.geometry, lastFrame.current)
+      ? session.geometry.revision : 0);
+  }, [session?.geometry.revision, session?.geometry.rtp_timestamp, session?.geometry.width, session?.geometry.height]);
+  useEffect(() => {
+    if (!session?.offer_sdp || ended) return;
+    const controller = new AbortController();
+    const failed = () => {
+      if (controller.signal.aborted) return;
+      setPlaying(false);
+      setError(tr('窗口连接已中断'));
+      void viewer.stop(false).catch(() => {});
+      controller.abort();
+    };
+    setError(null);
+    setPlaying(false);
+    const deadline = setTimeout(failed, 30_000);
+    const element = video.current;
+    const connected = () => clearTimeout(deadline);
+    element?.addEventListener('playing', connected, { once: true });
+    void receiveWindow(session.offer_sdp, controller.signal, stream => {
+      if (!element || controller.signal.aborted) return;
+      element.srcObject = stream;
+      void element.play().catch(failed);
+    }, failed, sdp => viewer.answer(sdp)).catch(error => {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) failed();
+    });
+    return () => {
+      clearTimeout(deadline);
+      element?.removeEventListener('playing', connected);
+      controller.abort();
+      if (element) element.srcObject = null;
+    };
+  }, [session?.id, session?.offer_sdp, ended]);
+
+  useEffect(() => {
+    const observer = new ResizeObserver(publishBounds);
+    if (video.current) observer.observe(video.current);
+    window.addEventListener('resize', publishBounds);
+    document.addEventListener('visibilitychange', publishBounds);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', publishBounds);
+      document.removeEventListener('visibilitychange', publishBounds);
+    };
+  }, [publishBounds]);
+  useEffect(publishBounds, [session, playing, error, presentedRevision, publishBounds]);
+
+  const status = error ?? (session?.state === 'failed' ? tr('窗口连接已中断')
+    : session?.state === 'closed' ? tr('窗口共享已结束') : !playing ? tr('正在连接共享窗口…') : null);
+  return <OinkProvider defaultTheme="dark" locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer">
+    <div className="window-viewer__stage">
+      <video ref={video} autoPlay muted playsInline disablePictureInPicture
+        aria-label={session?.source_window.title || tr('共享窗口')}
+        onPlaying={() => setPlaying(true)} onWaiting={() => setPlaying(false)}
+        onResize={publishBounds} onLoadedMetadata={publishBounds}
+        onContextMenu={event => event.preventDefault()} />
+      {status && <div className="window-viewer__status" role={error || session?.state === 'failed' ? 'alert' : 'status'}>
+        <p>{status}</p>
+        {session?.error && <p className="window-viewer__detail">{session.error}</p>}
+      </div>}
+    </div>
+    <footer className="window-viewer__toolbar">
+      <span title={session?.source_window.title}>{session?.source_window.app_name ?? 'Oink'}</span>
+      {!inputCompatible && <span role="status">{tr('请更新系统浏览器组件以启用窗口控制')}</span>}
+      <Button size="sm" onClick={() => { void viewer.stop().catch(() => { void shell.close(); }); }}>
+        {ended ? tr('关闭') : tr('停止共享窗口')}
+      </Button>
+    </footer>
+  </main></OinkProvider>;
+}

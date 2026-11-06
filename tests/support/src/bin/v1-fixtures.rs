@@ -308,6 +308,40 @@ fn append_compatible() -> Result<(), Box<dyn std::error::Error>> {
             manifest["fixtures"].as_array_mut().unwrap().push(json!({"file":file,"kind":"frame","type_id":entry.id,"schema":entry.schema.name,"capabilities":entry.capabilities,"routes":entry.routes,"expected":support::describe(&RawValue::Map(raw))}));
         }
     }
+    for stream in registry::STREAMS {
+        if previous["streams"]
+            .as_array()
+            .ok_or("missing streams")?
+            .iter()
+            .any(|old| old["kind"] == stream.kind)
+        {
+            continue;
+        }
+        if !stream.capabilities.iter().any(|cap| {
+            !previous["capabilities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|old| old == cap)
+        }) {
+            return Err("new stream requires new optional capability".into());
+        }
+        let header = frame::StreamHeader {
+            kind: stream.kind,
+            priority: stream.priority,
+            route_tag: 1,
+            ordinal: 1,
+            datagram_flow: 0,
+        };
+        let file = format!("stream-{}.hex", stream.kind);
+        use std::io::Write;
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(directory.join(&file))?;
+        writeln!(output, "{}", support::hex(&header.encode()?))?;
+        manifest["fixtures"].as_array_mut().unwrap().push(json!({"file":file,"kind":"stream","expected":{"kind":stream.kind,"priority":stream.priority,"route_tag":1,"ordinal":1,"flow":0}}));
+    }
     for entry in registry::SCHEMAS {
         if previous["schemas"]
             .as_array()

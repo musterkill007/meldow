@@ -1,3 +1,9 @@
+# oink-v
+
+[Oink](https://github.com/oinkvm/oink) を基に、Mac から Windows へのアプリウィンドウ共有を追加した独立した改変版です。元の Oink の著作者表示、コミット履歴、ライセンス、第三者の権利表示を保持しています。
+
+現在は各デバイスにつき 1 セッション、最大 1280×720、30 fps 設定です。Mac のキャプチャとブラウザー受信は検証済みで、Windows ネイティブビルドと 2 台間の操作検証は未完了です。新機能には両端で本リポジトリからのビルドが必要です。以下は上流プロジェクトの説明です。
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-ja-dark.png">
@@ -5,7 +11,7 @@
   </picture>
 </p>
 
-# Oink — Oink Is Not only a KVM
+## 上流 Oink — Oink Is Not only a KVM
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **日本語** | [한국어](README.ko.md)
 

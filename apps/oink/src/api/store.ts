@@ -14,6 +14,7 @@ export type DurablePairingEvent = Extract<PairingEvent,{type:'pairing_failed'|'p
 export type { BlockedDevice, BlockedDevicesSnapshot } from './cards';
 import type { BlockedDevicesSnapshot } from './cards';
 export type ProductEvent = T.ApiEvent | PairingEvent
+  | import('../window-share/types').WindowShareEvent
   | {type:'update_status_changed';data:import('./update').UpdateStatus}
   | {type:'dnd_export_failed';data:'cancelled'|'timeout'|'failed'}
   | {type:'dnd_preparation_failed';data:string}

@@ -77,6 +77,7 @@ pub const BASELINE: &[&str] = &[
     "oink.low/1",
 ];
 pub const CAPABILITIES: &[&str] = &[
+    "oink.window-share/1",
     "oink.core/1",
     "oink.group/1",
     "oink.input/1",
@@ -153,6 +154,7 @@ macro_rules! stream {
     };
 }
 pub const STREAMS: &[Stream] = &[
+    stream!(16, "W0", 0, &["oink.window-share/1"], true, false, false),
     stream!(0, "N0", 0, &["oink.core/1"], true, false, false),
     stream!(1, "N1", 1, &["oink.low/1"], true, false, false),
     stream!(2, "C0", 1, &["oink.group/1"], true, false, false),

@@ -143,6 +143,10 @@ export interface SideContextMenuProps {
     onPause: (id: string, paused: boolean) => void;
     onLeave: (id: string) => void;
     onEditAddress: (id: string) => void;
+    onWindowShare?: (id: string) => void;
+    onStopWindowShare?: (id: string) => void;
+    activeWindowShares?: ReadonlySet<string>;
+    windowShareStatus?: ReadonlyMap<string, 'checking' | 'supported' | 'unsupported' | 'unavailable'>;
     onShowWindow: () => void;
     onAbout: () => void;
     onQuit: () => void;
@@ -155,7 +159,7 @@ export interface SideContextMenuProps {
     children: ReactNode;
     standalone?: boolean;
 }
-export function SideContextMenu({ devices, screens = [], onHideScreen, onScreensHidden, screenEditPending = false, requests, nearby, onShare, onMicrophone, onGrantPermission, onGameMode, onPause, onLeave, onEditAddress, onShowWindow, onAbout, onQuit, onAccept, onReject, onPair, onBlock, onOpenChange, children, standalone = false }: SideContextMenuProps) {
+export function SideContextMenu({ devices, screens = [], onHideScreen, onScreensHidden, screenEditPending = false, requests, nearby, onShare, onMicrophone, onGrantPermission, onGameMode, onPause, onLeave, onEditAddress, onWindowShare, onStopWindowShare, activeWindowShares, windowShareStatus, onShowWindow, onAbout, onQuit, onAccept, onReject, onPair, onBlock, onOpenChange, children, standalone = false }: SideContextMenuProps) {
     const [ctx, setCtx] = useState<Ctx | null>(null);
     const [open, setOpenState] = useState(false);
     const ctxRef = useRef<Ctx | null>(null);
@@ -211,6 +215,14 @@ export function SideContextMenu({ devices, screens = [], onHideScreen, onScreens
           {ro ? <><MenuItem icon="edit" onSelect={() => onEditAddress(d.id)}>{tr('编辑 IP')}</MenuItem><MenuSeparator/>{leaveItem}</> : <>
             <MenuItem icon={locked ? UnlockIcon : 'lock'} disabled={unavailable('screen')} onSelect={() => onShare(d.id, 'screen', locked ? 'shared' : 'locked')}>{locked ? tr('解锁指针') : tr('锁定指针')}</MenuItem>
             <MenuItem icon={anyHidden ? 'eye' : EyeOffIcon} disabled={unavailable('screen') || screenEditPending} onSelect={() => onScreensHidden(d.id, !anyHidden)}>{anyHidden ? tr('显示全部屏幕') : tr('隐藏全部屏幕')}</MenuItem>
+            {!self && activeWindowShares?.has(d.id) && onStopWindowShare
+              ? <MenuItem icon={glyph('screen')} onSelect={() => onStopWindowShare(d.id)}>{tr('停止共享窗口')}</MenuItem>
+              : !self && onWindowShare && <MenuItem icon={glyph('screen')}
+              disabled={d.paused || windowShareStatus?.get(d.id) !== 'supported'} onSelect={() => onWindowShare(d.id)}>
+              {windowShareStatus?.get(d.id) === 'supported' ? tr('共享窗口')
+                : windowShareStatus?.get(d.id) === 'unsupported' ? tr('共享窗口（对端不支持）')
+                : windowShareStatus?.get(d.id) === 'unavailable' ? tr('共享窗口暂不可用') : tr('正在检查窗口共享…')}
+            </MenuItem>}
             <MenuSub label={tr('输入设备')} icon={glyph('keyboard')}>
               <div className="devmenu__inputs" onKeyDownCapture={onKeyDownCapture} onKeyDown={e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation();}}>
               {ROWS.filter(r => r.kind === 'keyboard' || r.kind === 'mouse').sort((a) => a.kind === 'keyboard' ? -1 : 1).map(r => <div className="devmenu__row" data-stop="" key={r.kind}>

@@ -1657,6 +1657,9 @@ impl From<oink_routing::GameModeStatus> for GameModeStatus {
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 #[allow(clippy::large_enum_variant)] // 只用于传递与序列化，装箱没有收益
 pub enum ApiEvent {
+    WindowShare {
+        session: oink_foundation::window_share::WindowSession,
+    },
     LayoutProfiles(crate::layout_profiles::types::LayoutProfilesState),
     LayoutProfileOperation(crate::layout_profiles::types::OperationEvent),
     ConnectionQuality(ConnectionQuality),
@@ -1798,6 +1801,42 @@ pub struct SubscriptionId(pub u64);
 /// 界面调用服务进程的接口。实现必须线程安全；命令可能阻塞（例如 `connect_by_ip` 等待网络），
 /// 界面在后台线程调用。
 pub trait AgentApi: Send + Sync {
+    fn window_share_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
+        Err(ApiError::Unsupported {
+            message: "Window sharing unavailable".into(),
+        })
+    }
+    fn window_share_peers(&self) -> ApiResult<Vec<DeviceKey>> {
+        Ok(Vec::new())
+    }
+    fn window_share_start(
+        &self,
+        _peer: DeviceKey,
+        _window_id: u32,
+    ) -> ApiResult<oink_foundation::window_share::WindowSession> {
+        Err(ApiError::Unsupported {
+            message: "Window sharing unavailable".into(),
+        })
+    }
+    fn window_share_sessions(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowSession>> {
+        Ok(Vec::new())
+    }
+    fn window_share_answer(&self, _session_id: String, _sdp: String) -> ApiResult<()> {
+        Err(ApiError::Unsupported {
+            message: "Window sharing unavailable".into(),
+        })
+    }
+    fn window_share_surface(&self, _surface: oink_foundation::window_share::WindowSurface) -> ApiResult<()> {
+        Err(ApiError::Unsupported {
+            message: "Window sharing unavailable".into(),
+        })
+    }
+    fn window_share_stop(&self, _session_id: String) -> ApiResult<()> {
+        Err(ApiError::Unsupported {
+            message: "Window sharing unavailable".into(),
+        })
+    }
+
     fn layout_profile_command(&self, command: crate::layout_profiles::types::Command) -> ApiResult<serde_json::Value>;
 
     fn device_cards(&self) -> ApiResult<crate::device_cards::DeviceCardsView>;
@@ -2109,6 +2148,23 @@ pub trait AgentApi: Send + Sync {
 #[serde(tag = "method", content = "params", rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
 pub enum Request {
+    WindowShareWindows,
+    WindowSharePeers,
+    WindowShareStart {
+        peer: DeviceKey,
+        window_id: u32,
+    },
+    WindowShareSessions,
+    WindowShareAnswer {
+        session_id: String,
+        sdp: String,
+    },
+    WindowShareSurface {
+        surface: oink_foundation::window_share::WindowSurface,
+    },
+    WindowShareStop {
+        session_id: String,
+    },
     LayoutProfiles,
     CreateLayoutProfile(crate::layout_profiles::types::Create),
     RenameLayoutProfile(crate::layout_profiles::types::Rename),
@@ -2412,6 +2468,10 @@ pub enum Request {
 #[serde(untagged)]
 #[allow(clippy::large_enum_variant)]
 pub enum Reply {
+    WindowShareWindows(Vec<oink_foundation::window_share::WindowInfo>),
+    WindowSharePeers(Vec<DeviceKey>),
+    WindowShareSession(oink_foundation::window_share::WindowSession),
+    WindowShareSessions(Vec<oink_foundation::window_share::WindowSession>),
     LayoutProfile(serde_json::Value),
     ConnectionQuality(ConnectionQuality),
     AudioQuality(AudioQuality),
@@ -2472,6 +2532,15 @@ pub fn dispatch<A: AgentApi + ?Sized>(api: &A, req: Request) -> ApiResult<Reply>
     use Request as R;
     let unit = |r: ApiResult<()>| r.map(|()| Reply::Unit);
     match req {
+        R::WindowShareWindows => api.window_share_windows().map(Reply::WindowShareWindows),
+        R::WindowSharePeers => api.window_share_peers().map(Reply::WindowSharePeers),
+        R::WindowShareStart { peer, window_id } => {
+            api.window_share_start(peer, window_id).map(Reply::WindowShareSession)
+        }
+        R::WindowShareSessions => api.window_share_sessions().map(Reply::WindowShareSessions),
+        R::WindowShareAnswer { session_id, sdp } => unit(api.window_share_answer(session_id, sdp)),
+        R::WindowShareSurface { surface } => unit(api.window_share_surface(surface)),
+        R::WindowShareStop { session_id } => unit(api.window_share_stop(session_id)),
         R::LayoutProfiles => api
             .layout_profile_command(crate::layout_profiles::types::Command::Query)
             .map(Reply::LayoutProfile),

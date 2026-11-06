@@ -75,6 +75,33 @@ it('offers show all once any screen of the device is hidden', async () => {
   expect(handlers.onScreensHidden).toHaveBeenCalledWith('remote', false);
 });
 
+it('starts sharing only for a peer with a negotiated window-sharing capability', async () => {
+  const onWindowShare = vi.fn();
+  menu({ target: 'device:remote', onWindowShare, windowShareStatus: new Map([['remote', 'supported']]) });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Share window' }));
+  expect(onWindowShare).toHaveBeenCalledExactlyOnceWith('remote');
+});
+
+it('keeps old peers usable but disables their unsupported window-sharing action', async () => {
+  const onWindowShare = vi.fn();
+  menu({ target: 'device:remote', onWindowShare, windowShareStatus: new Map([['remote', 'unsupported']]) });
+  const item = await screen.findByRole('menuitem', { name: 'Share window (peer unsupported)' });
+  expect(item.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(item);
+  expect(onWindowShare).not.toHaveBeenCalled();
+  expect(screen.getByRole('menuitem', { name: 'Input devices' })).toBeTruthy();
+});
+
+it('keeps a connecting source cancellable even when input sharing is paused', async () => {
+  const onStopWindowShare = vi.fn();
+  menu({ target: 'device:remote', devices: [{ ...remote, paused: true }], onStopWindowShare,
+    activeWindowShares: new Set(['remote']), windowShareStatus: new Map([['remote', 'supported']]) });
+  const item = await screen.findByRole('menuitem', { name: 'Stop sharing window' });
+  expect(item.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(item);
+  expect(onStopWindowShare).toHaveBeenCalledExactlyOnceWith('remote');
+});
+
 it('hides all screens while none is hidden', async () => {
   const handlers = menu({ target: 'device:remote', screens: [{ id: 'remote:1', device: 'remote', name: 'Display 1', hidden: false }] });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide all screens' }));

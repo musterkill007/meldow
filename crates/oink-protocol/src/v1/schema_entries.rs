@@ -252,6 +252,7 @@ dto_schemas! {
     PathId,
     Point,
     ProjectionPreview,
+    WindowShareRecord,
     ProtocolError,
     ProtocolOffer,
     ProtocolVersion,

@@ -55,6 +55,8 @@ pub enum StreamKind {
     LayoutProfiles = 13,
     LayoutProfilesV2 = 14,
     LayoutProfilesV3 = 15,
+    /// Window sharing signaling and terminal window input.
+    WindowShare = 16,
 }
 
 impl StreamKind {
@@ -74,6 +76,7 @@ impl StreamKind {
             13 => Self::LayoutProfiles,
             14 => Self::LayoutProfilesV2,
             15 => Self::LayoutProfilesV3,
+            16 => Self::WindowShare,
             _ => return None,
         })
     }
@@ -84,7 +87,7 @@ impl StreamKind {
     /// Priority of the reliable stream of this kind.
     pub fn priority(self) -> Priority {
         match self {
-            Self::Internal | Self::Input => Priority::Interactive,
+            Self::Internal | Self::Input | Self::WindowShare => Priority::Interactive,
             _ => Priority::Normal,
         }
     }

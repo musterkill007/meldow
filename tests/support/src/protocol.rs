@@ -71,6 +71,12 @@ pub fn sample(schema: Schema) -> RawMap {
         .collect();
     use RawValue as V;
     match schema.name {
+        "WindowShareRecord" => {
+            raw.insert(
+                1,
+                V::Bytes(br#"{"kind":"close","id":"0123456789abcdef0123456789abcdef","reason":null}"#.to_vec()),
+            );
+        }
         "ArrangementPreview" => {
             raw.insert(1, V::Bool(true));
             raw.insert(3, V::Uint(2000));

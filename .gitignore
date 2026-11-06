@@ -1,4 +1,5 @@
 # build outputs
+/work/
 target/
 node_modules/
 dist/

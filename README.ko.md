@@ -1,3 +1,9 @@
+# oink-v
+
+[Oink](https://github.com/oinkvm/oink)를 기반으로 Mac에서 Windows로 앱 창을 공유하는 기능을 추가한 독립 수정 버전입니다. 원본 Oink의 저작자 표시, 커밋 기록, 라이선스 및 제3자 고지를 유지합니다.
+
+현재 기기당 한 세션을 지원하며, 캡처 해상도는 최대 1280×720, 프레임 속도 설정은 30 fps입니다. Mac 캡처와 브라우저 수신 경로는 검증했으며, Windows 네이티브 빌드와 두 기기 간 조작 검증은 아직 남아 있습니다. 새 기능을 사용하려면 양쪽 기기 모두 이 저장소에서 빌드한 버전이 필요합니다. 아래는 원본 프로젝트의 설명입니다.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-ko-dark.png">
@@ -5,7 +11,7 @@
   </picture>
 </p>
 
-# Oink — Oink Is Not only a KVM
+## 원본 Oink — Oink Is Not only a KVM
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | **한국어**
 

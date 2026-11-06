@@ -51,6 +51,7 @@ enum WindowRequest {
         Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
     ),
     Panel(PanelAnchor),
+    Viewer(String),
 }
 
 fn enqueue(app: &AppHandle, request: WindowRequest) {
@@ -60,9 +61,10 @@ fn enqueue(app: &AppHandle, request: WindowRequest) {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         handle.state::<Shell>().creation.drain(|mut request| {
-            let (view, reply) = match &mut request {
-                WindowRequest::Normal(view, _, reply) => (*view, reply.take()),
-                WindowRequest::Panel(_) => (View::Panel, None),
+            let (label, reply) = match &mut request {
+                WindowRequest::Normal(view, _, reply) => (view.label().to_owned(), reply.take()),
+                WindowRequest::Panel(_) => (View::Panel.label().to_owned(), None),
+                WindowRequest::Viewer(label) => (label.clone(), None),
             };
             #[cfg(windows)]
             let result = execute_request(&handle, request);
@@ -73,7 +75,8 @@ fn enqueue(app: &AppHandle, request: WindowRequest) {
             };
             let result = result.map_err(|error| error.to_string());
             if let Err(error) = &result {
-                tracing::error!(view = view.label(), %error, "could not open product window");
+                tracing::error!(view = label, %error, "could not open product window");
+                crate::viewer::creation_failed(&handle, &label);
             }
             if let Some(reply) = reply {
                 let _ = reply.send(result);
@@ -110,6 +113,7 @@ fn execute_request(app: &AppHandle, request: WindowRequest) -> tauri::Result<()>
             result
         }
         WindowRequest::Panel(anchor) => create_or_close_panel(app, anchor),
+        WindowRequest::Viewer(label) => create_viewer(app, &label),
     }
 }
 
@@ -125,6 +129,10 @@ pub fn open_normal(app: &AppHandle, view: View) {
 
 pub fn open_with_activation(app: &AppHandle, view: View, activation: Activation) {
     enqueue(app, WindowRequest::Normal(view, activation, None));
+}
+
+pub(crate) fn open_viewer(app: &AppHandle, label: String) {
+    enqueue(app, WindowRequest::Viewer(label));
 }
 
 #[tauri::command]
@@ -278,9 +286,65 @@ fn builder(app: &AppHandle, view: View) -> WebviewWindowBuilder<'_, tauri::Wry, 
     builder
 }
 
+fn create_viewer(app: &AppHandle, label: &str) -> tauri::Result<()> {
+    if app.get_webview_window(label).is_some() {
+        return Ok(());
+    }
+    let generation = app.state::<Shell>().window_ready.lock().unwrap().begin_creation(label);
+    let Some(session) = crate::viewer::preparing(app, label, generation) else {
+        return Ok(());
+    };
+    app.state::<Shell>()
+        .activation
+        .lock()
+        .unwrap()
+        .insert(label.to_owned(), Activation::Background);
+    #[cfg(target_os = "macos")]
+    {
+        crate::app_icon::dock(app, true);
+        app.set_activation_policy(tauri::ActivationPolicy::Regular)?;
+    }
+    let title: String = format!(
+        "{} · {} — Oink",
+        session.source_window.title, session.source_window.app_name
+    )
+    .chars()
+    .take(160)
+    .collect();
+    let width = (session.geometry.width as f64).clamp(480.0, 1280.0);
+    let height =
+        (width * session.geometry.height as f64 / session.geometry.width.max(1) as f64 + 44.0).clamp(320.0, 900.0);
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html?view=viewer".into()))
+        .title(title)
+        .inner_size(width, height)
+        .min_inner_size(320.0, 240.0)
+        .center()
+        .visible(false)
+        .focused(false)
+        .decorations(true)
+        .initialization_script(crate::app::ERROR_REPORTER)
+        .initialization_script(crate::system_locale::initialization_script())
+        .initialization_script(format!(
+            "Object.defineProperty(window, '__OINK_WINDOW_GENERATION__', {{value: {generation}}});"
+        ));
+    #[cfg(windows)]
+    let builder = builder.data_directory(oink_foundation::paths::data_dir().join("WebView2"));
+    let window = builder.build()?;
+    #[cfg(windows)]
+    return finish_normal_windows(app, window, true, false);
+    #[cfg(target_os = "macos")]
+    {
+        let reveal = app.state::<Shell>().window_ready.lock().unwrap().created(label);
+        if reveal {
+            show_normal(app, &window)?;
+        }
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub fn shell_ready(app: AppHandle, window: tauri::WebviewWindow, generation: u32) {
-    if !View::from_label(window.label()).is_some_and(View::normal) {
+    if !View::from_label(window.label()).is_some_and(View::normal) && !crate::viewer::registered(&app, window.label()) {
         return;
     }
     crate::app::on_main(&app, move |app| {
@@ -479,6 +543,11 @@ fn show_normal(_app: &AppHandle, window: &tauri::WebviewWindow) -> tauri::Result
     window.show()?;
     #[cfg(target_os = "macos")]
     {
+        if crate::viewer::registered(_app, window.label()) {
+            // Remote sharing creates a visible receiver without stealing focus
+            // from the user's current local application.
+            return Ok(());
+        }
         // AppKit activation and all native preparation stay on its main thread.
         let mtm = objc2::MainThreadMarker::new().expect("normal window on main thread");
         objc2_app_kit::NSApplication::sharedApplication(mtm).activate();
@@ -534,7 +603,7 @@ pub fn sync_activation(app: &AppHandle) {
         let normal = app
             .webview_windows()
             .keys()
-            .any(|label| View::from_label(label).is_some_and(View::normal));
+            .any(|label| View::from_label(label).is_some_and(View::normal) || crate::viewer::registered(app, label));
         let policy = if normal {
             tauri::ActivationPolicy::Regular
         } else {
@@ -568,6 +637,7 @@ pub fn sync_activation(app: &AppHandle) {
 }
 
 pub fn shutdown(app: &AppHandle) {
+    crate::viewer::shutdown(app);
     app.state::<crate::app::Backend>().control.lock().unwrap().take();
     close_panel_on_main(app);
     if let Some(remote) = &app.state::<crate::app::Backend>().remote {

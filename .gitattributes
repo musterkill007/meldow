@@ -1,2 +1,5 @@
 # Preserve exact source bytes on every host; build provenance hashes those bytes.
 * -text
+
+# Content-addressed upstream license texts retain their original whitespace.
+licenses/texts/*.txt -whitespace

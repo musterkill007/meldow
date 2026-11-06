@@ -1,0 +1,1774 @@
+//! Window input is a terminal route. It never changes the device pointer holder.
+use super::*;
+use oink_foundation::session::Boot;
+use oink_foundation::window_share::{WindowGeometry, WindowInput, WindowInputEvent, WindowScrollAmount, WindowSurface};
+
+#[derive(Default)]
+pub(super) struct State {
+    viewer: Option<Viewer>,
+    terminal: Option<Terminal>,
+    // One recent-session tombstone survives blur, queue failure and reattachment.
+    // Session replacement bounds this memory without permitting sequence rollback.
+    viewer_sequence: Option<(String, u64)>,
+    terminal_sequence: Option<(String, u64)>,
+    // Keep consumed DOWNs until their real UP, even after a viewer loses focus.
+    key_debt: HashSet<(DeviceId, KeyCode)>,
+    button_debt: HashSet<(DeviceId, MouseButton)>,
+    contacts_blocked: HashSet<DeviceId>,
+    scrolls: HashMap<DeviceId, ScrollOwners>,
+    gestures: HashMap<DeviceId, SequenceOwner>,
+}
+struct Viewer {
+    peer: DeviceId,
+    surface: WindowSurface,
+    sequence: u64,
+    active: bool,
+    keys: HashMap<(DeviceId, KeyCode), u32>,
+    buttons: HashSet<(DeviceId, MouseButton)>,
+}
+struct Terminal {
+    session: String,
+    peer: DeviceId,
+    geometry: WindowGeometry,
+    sequence: u64,
+    position: Option<Point>,
+    keys: HashMap<(DeviceId, KeyCode), (KeyCode, u32)>,
+    buttons: HashSet<(DeviceId, MouseButton)>,
+    gesture: Option<(DeviceId, Gesture)>,
+    scrolling: HashMap<DeviceId, ScrollActivity>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SequenceOwner {
+    Local,
+    Window,
+    Retired,
+}
+impl SequenceOwner {
+    fn new(capture: bool) -> Self {
+        if capture { Self::Window } else { Self::Local }
+    }
+    fn retire_window(&mut self) {
+        if *self == Self::Window {
+            *self = Self::Retired;
+        }
+    }
+}
+#[derive(Default)]
+struct ScrollOwners {
+    fingers: Option<SequenceOwner>,
+    momentum: Option<SequenceOwner>,
+    // Finger Ended is not the end of the following inertial sequence.
+    pending_momentum: Option<SequenceOwner>,
+}
+impl ScrollOwners {
+    fn owner(&self, phase: ScrollPhase) -> Option<SequenceOwner> {
+        match phase {
+            ScrollPhase::MomentumBegan => self.pending_momentum,
+            ScrollPhase::Momentum | ScrollPhase::MomentumEnded => self.momentum,
+            _ => self.fingers.or(self.pending_momentum),
+        }
+    }
+    fn route(&mut self, phase: ScrollPhase, capture: bool) -> SequenceOwner {
+        match phase {
+            ScrollPhase::None => SequenceOwner::new(capture),
+            ScrollPhase::Began => {
+                let owner = SequenceOwner::new(capture);
+                self.fingers = Some(owner);
+                owner
+            }
+            ScrollPhase::Changed => self.fingers.unwrap_or(SequenceOwner::Local),
+            ScrollPhase::Ended => {
+                let owner = self.fingers.take().unwrap_or(SequenceOwner::Local);
+                self.pending_momentum = Some(owner);
+                owner
+            }
+            ScrollPhase::MomentumBegan => {
+                let owner = self.pending_momentum.take().unwrap_or(SequenceOwner::Local);
+                self.momentum = Some(owner);
+                owner
+            }
+            ScrollPhase::Momentum => self.momentum.unwrap_or(SequenceOwner::Local),
+            ScrollPhase::MomentumEnded => self.momentum.take().unwrap_or(SequenceOwner::Local),
+            ScrollPhase::Cancelled => self
+                .fingers
+                .take()
+                .or_else(|| self.pending_momentum.take())
+                .unwrap_or(SequenceOwner::Local),
+        }
+    }
+    fn retire_window(&mut self) {
+        for owner in [&mut self.fingers, &mut self.momentum, &mut self.pending_momentum]
+            .into_iter()
+            .flatten()
+        {
+            owner.retire_window();
+        }
+    }
+    fn retire_all(&mut self) {
+        for owner in [&mut self.fingers, &mut self.momentum, &mut self.pending_momentum]
+            .into_iter()
+            .flatten()
+        {
+            *owner = SequenceOwner::Retired;
+        }
+    }
+}
+#[derive(Default)]
+struct ScrollActivity {
+    fingers: bool,
+    momentum: bool,
+    pending_momentum: bool,
+}
+impl ScrollActivity {
+    fn accept(&mut self, phase: ScrollPhase) -> bool {
+        match phase {
+            ScrollPhase::None => true,
+            ScrollPhase::Began => {
+                self.fingers = true;
+                true
+            }
+            ScrollPhase::Changed => self.fingers,
+            ScrollPhase::Ended => {
+                let active = std::mem::take(&mut self.fingers);
+                self.pending_momentum |= active;
+                active
+            }
+            ScrollPhase::MomentumBegan if self.pending_momentum => {
+                self.momentum = true;
+                self.pending_momentum = false;
+                true
+            }
+            ScrollPhase::Momentum => self.momentum,
+            ScrollPhase::MomentumEnded => std::mem::take(&mut self.momentum),
+            ScrollPhase::Cancelled => {
+                let active = self.fingers || self.pending_momentum;
+                self.fingers = false;
+                self.pending_momentum = false;
+                active
+            }
+            _ => false,
+        }
+    }
+}
+impl Router {
+    pub fn set_window_share_surface(&mut self, peer: DeviceId, surface: WindowSurface) {
+        if !surface.valid() || self.paused || self.fully_paused || peer == self.me() {
+            self.clear_window_share();
+            return;
+        }
+        let same = self
+            .window_share
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.peer == peer && v.surface.session_id == surface.session_id);
+        if !same {
+            self.retire_window_viewer();
+            let sequence = self
+                .window_share
+                .viewer_sequence
+                .as_ref()
+                .filter(|(id, _)| *id == surface.session_id)
+                .map_or(0, |(_, sequence)| *sequence);
+            self.window_share.viewer = Some(Viewer {
+                peer,
+                surface,
+                sequence,
+                active: false,
+                keys: HashMap::new(),
+                buttons: HashSet::new(),
+            });
+        } else {
+            let previous = &self.window_share.viewer.as_ref().unwrap().surface;
+            if previous.geometry_revision != surface.geometry_revision
+                || !surface.focused
+                || !surface.visible
+                || !surface.media_ready
+            {
+                self.release_window_viewer_input();
+            }
+            self.window_share.viewer.as_mut().unwrap().surface = surface;
+        }
+        self.window_pointer(self.last_pointer_source.unwrap_or(self.me()));
+    }
+
+    /// The ordinary owner installs this only after authenticating the peer and
+    /// activating the exact source window. Repeated geometry updates retain seq.
+    pub fn set_window_share_source(&mut self, session_id: String, peer: DeviceId, geometry: WindowGeometry) {
+        if !oink_foundation::window_share::valid_session_id(&session_id)
+            || !geometry.valid()
+            || self.paused
+            || self.fully_paused
+        {
+            return;
+        }
+        if self
+            .window_share
+            .terminal
+            .as_ref()
+            .is_some_and(|s| s.session == session_id && s.peer == peer)
+        {
+            let previous = self.window_share.terminal.as_ref().unwrap().geometry;
+            if geometry.revision < previous.revision {
+                return;
+            }
+            if previous.revision != geometry.revision
+                || previous.rect != geometry.rect
+                || previous.width != geometry.width
+                || previous.height != geometry.height
+            {
+                self.release_window_terminal_input();
+                let terminal = self.window_share.terminal.as_mut().unwrap();
+                terminal.geometry = geometry;
+                terminal.position = None;
+            }
+            return;
+        }
+        self.release_window_terminal_input();
+        let sequence = self
+            .window_share
+            .terminal_sequence
+            .as_ref()
+            .filter(|(id, _)| *id == session_id)
+            .map_or(0, |(_, sequence)| *sequence);
+        self.window_share.terminal = Some(Terminal {
+            session: session_id,
+            peer,
+            geometry,
+            sequence,
+            position: None,
+            keys: HashMap::new(),
+            buttons: HashSet::new(),
+            gesture: None,
+            scrolling: HashMap::new(),
+        });
+    }
+
+    pub fn release_window_share(&mut self, session_id: &str) {
+        if self
+            .window_share
+            .viewer
+            .as_ref()
+            .is_some_and(|s| s.surface.session_id == session_id)
+        {
+            self.retire_window_viewer();
+        }
+        if self
+            .window_share
+            .terminal
+            .as_ref()
+            .is_some_and(|s| s.session == session_id)
+        {
+            self.release_window_terminal_input();
+            self.window_share.terminal = None;
+        }
+    }
+    pub fn clear_window_share(&mut self) {
+        self.retire_window_viewer();
+        self.release_window_terminal_input();
+        self.window_share.terminal = None;
+    }
+    fn retire_window_viewer(&mut self) {
+        self.release_window_viewer_input();
+        self.window_share.viewer = None;
+    }
+    fn release_window_viewer_input(&mut self) {
+        for scroll in self.window_share.scrolls.values_mut() {
+            scroll.retire_window();
+        }
+        for owner in self.window_share.gestures.values_mut() {
+            owner.retire_window();
+        }
+        let active = self
+            .window_share
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.active || !v.keys.is_empty() || !v.buttons.is_empty());
+        if active {
+            self.emit_window_input(self.cfg.boot, WindowInputEvent::Release);
+        }
+        if let Some(viewer) = &mut self.window_share.viewer {
+            viewer.active = false;
+            viewer.keys.clear();
+            viewer.buttons.clear();
+        }
+    }
+    fn emit_window_input(&mut self, origin: Boot, event: WindowInputEvent) {
+        let Some(viewer) = &mut self.window_share.viewer else {
+            return;
+        };
+        let Some(sequence) = viewer.sequence.checked_add(1) else {
+            return;
+        };
+        viewer.sequence = sequence;
+        self.window_share.viewer_sequence = Some((viewer.surface.session_id.clone(), sequence));
+        self.out.push(Output::WindowInput {
+            peer: viewer.peer,
+            input: WindowInput {
+                session_id: viewer.surface.session_id.clone(),
+                sequence,
+                origin,
+                geometry_revision: viewer.surface.geometry_revision,
+                event,
+            },
+        });
+    }
+    fn window_viewer_ready(&self) -> bool {
+        self.holder == self.me()
+            && !self.paused
+            && !self.fully_paused
+            && !self.game_mode().active
+            && self
+                .window_share
+                .viewer
+                .as_ref()
+                .is_some_and(|v| v.surface.focused && v.surface.visible && v.surface.media_ready)
+    }
+    pub(super) fn window_viewer_dragging(&self) -> bool {
+        self.window_share.viewer.as_ref().is_some_and(|v| !v.buttons.is_empty())
+    }
+    pub(super) fn window_local_hotkey_mods(&self) -> Mods {
+        let local = self.me();
+        Mods::held(
+            self.keys
+                .keys()
+                .copied()
+                .chain(self.window_share.viewer.iter().flat_map(|v| {
+                    v.keys
+                        .keys()
+                        .filter_map(move |(origin, code)| (*origin == local).then_some(*code))
+                })),
+        )
+    }
+    pub(super) fn window_pointer(&mut self, origin: DeviceId) {
+        if !self.window_viewer_ready() {
+            self.release_window_viewer_input();
+            return;
+        }
+        let Some(point) = self.local_pointer() else {
+            return;
+        };
+        let Some(boot) = self.admitted_boots.get(&origin).copied() else {
+            return;
+        };
+        let viewer = self.window_share.viewer.as_mut().unwrap();
+        let r = viewer.surface.content_rect;
+        let inside = point.x >= r.x && point.x < r.x + r.width && point.y >= r.y && point.y < r.y + r.height;
+        if !inside && viewer.buttons.is_empty() {
+            self.release_window_viewer_input();
+            return;
+        }
+        let taking_over = !viewer.active;
+        viewer.active = true;
+        if taking_over {
+            let blocked = self.retire_window_contacts();
+            self.window_share.contacts_blocked.extend(blocked);
+            for scroll in self.window_share.scrolls.values_mut() {
+                scroll.retire_all();
+            }
+            for owner in self.window_share.gestures.values_mut() {
+                *owner = SequenceOwner::Retired;
+            }
+        }
+        let u = ((point.x - r.x) / r.width).clamp(0.0, 1.0);
+        let v = ((point.y - r.y) / r.height).clamp(0.0, 1.0);
+        self.emit_window_input(boot, WindowInputEvent::Pointer { u, v });
+    }
+    fn route_window_event(&mut self, origin: DeviceId, event: WindowInputEvent) -> bool {
+        let Some(boot) = self.admitted_boots.get(&origin).copied() else {
+            return false;
+        };
+        // Retired releases belong to the consumed DOWN, never to Windows.
+        match &event {
+            WindowInputEvent::Key { code, pressed: false }
+            | WindowInputEvent::ResolvedKey {
+                physical: code,
+                pressed: false,
+                ..
+            } => {
+                if !self.window_share.key_debt.remove(&(origin, *code)) {
+                    return false;
+                }
+                let live = self
+                    .window_share
+                    .viewer
+                    .as_mut()
+                    .is_some_and(|v| v.keys.remove(&(origin, *code)).is_some());
+                if live {
+                    self.emit_window_input(boot, event);
+                }
+                return true;
+            }
+            WindowInputEvent::Button { button, pressed: false } => {
+                if !self.window_share.button_debt.remove(&(origin, *button)) {
+                    return false;
+                }
+                let live = self
+                    .window_share
+                    .viewer
+                    .as_mut()
+                    .is_some_and(|v| v.buttons.remove(&(origin, *button)));
+                if live {
+                    self.emit_window_input(boot, event);
+                    self.window_pointer(origin);
+                }
+                return true;
+            }
+            _ => {}
+        }
+        let capture = self.window_viewer_ready() && self.window_share.viewer.as_ref().is_some_and(|v| v.active);
+        if !capture && self.window_share.viewer.as_ref().is_some_and(|v| v.active) {
+            self.release_window_viewer_input();
+        }
+        let sequence_owner = match &event {
+            WindowInputEvent::Scroll { phase, .. } => Some(
+                self.window_share
+                    .scrolls
+                    .entry(origin)
+                    .or_default()
+                    .route(*phase, capture),
+            ),
+            WindowInputEvent::Gesture { gesture, .. } => {
+                if matches!(gesture, Gesture::SmartMagnify) {
+                    Some(SequenceOwner::new(capture))
+                } else {
+                    if gesture.starts() {
+                        self.window_share.gestures.insert(origin, SequenceOwner::new(capture));
+                    }
+                    let owner = self
+                        .window_share
+                        .gestures
+                        .get(&origin)
+                        .copied()
+                        .unwrap_or(SequenceOwner::Local);
+                    if gesture.ends() {
+                        self.window_share.gestures.remove(&origin);
+                    }
+                    Some(owner)
+                }
+            }
+            _ => None,
+        };
+        if let Some(owner) = sequence_owner {
+            return match owner {
+                SequenceOwner::Window => {
+                    self.emit_window_input(boot, event);
+                    true
+                }
+                SequenceOwner::Retired => true,
+                SequenceOwner::Local => false,
+            };
+        }
+        if !capture {
+            return false;
+        }
+        let viewer = self.window_share.viewer.as_mut().unwrap();
+        let event = match event {
+            WindowInputEvent::ResolvedKey {
+                physical,
+                code,
+                pressed: true,
+            } => {
+                if !self.window_share.key_debt.insert((origin, physical)) {
+                    return true;
+                }
+                viewer.keys.insert((origin, physical), 0);
+                WindowInputEvent::ResolvedKey {
+                    physical,
+                    code,
+                    pressed: true,
+                }
+            }
+            WindowInputEvent::Key { code, pressed: true } => {
+                if code.is_volume() || code.is_brightness() {
+                    return false;
+                }
+                // A DOWN retained through blur cannot acquire a new target.
+                if self.window_share.key_debt.contains(&(origin, code)) && !viewer.keys.contains_key(&(origin, code)) {
+                    return true;
+                }
+                self.window_share.key_debt.insert((origin, code));
+                if let Some(n) = viewer.keys.get_mut(&(origin, code)) {
+                    if !repeatable(code) {
+                        return true;
+                    }
+                    *n = n.saturating_add(1);
+                    WindowInputEvent::Repeat { code, n: *n }
+                } else {
+                    viewer.keys.insert((origin, code), 0);
+                    WindowInputEvent::Key { code, pressed: true }
+                }
+            }
+            WindowInputEvent::Button { button, pressed: true } => {
+                if self.window_share.button_debt.contains(&(origin, button)) {
+                    return true;
+                }
+                self.window_share.button_debt.insert((origin, button));
+                viewer.buttons.insert((origin, button));
+                WindowInputEvent::Button { button, pressed: true }
+            }
+            WindowInputEvent::Repeat { code, n } => {
+                let Some(previous) = viewer.keys.get_mut(&(origin, code)) else {
+                    return true;
+                };
+                if n <= *previous || !repeatable(code) {
+                    return true;
+                }
+                *previous = n;
+                WindowInputEvent::Repeat { code, n }
+            }
+            event => event,
+        };
+        self.emit_window_input(boot, event);
+        true
+    }
+    // Alt+Tab belongs to the Windows desktop. Alt DOWN was consumed when
+    // entering the remote content, so pass-through Tab would race the missing
+    // local modifier. Replay the complete local sequence through the existing
+    // ordered injection queue and retain its UP ownership in the source ledger.
+    fn window_local_alt_tab(&mut self, code: KeyCode, pressed: bool) -> bool {
+        if self.cfg.os != Os::Windows || code != KeyCode::keyboard(0x2b) || !pressed {
+            return false;
+        }
+        let origin = self.me();
+        let Some(viewer) = &self.window_share.viewer else {
+            return false;
+        };
+        let modifiers: Vec<_> = viewer
+            .keys
+            .keys()
+            .filter_map(|(o, key)| (*o == origin && key.is_modifier()).then_some(*key))
+            .collect();
+        if !modifiers
+            .iter()
+            .any(|key| matches!(*key, KeyCode::LEFT_ALT | KeyCode::RIGHT_ALT))
+        {
+            return false;
+        }
+        self.release_window_viewer_input();
+        for key in modifiers {
+            self.window_share.key_debt.remove(&(origin, key));
+            self.target_mapped_key(origin, key, key, true);
+            self.keys.insert(key, vec![Target::LocalInjected]);
+        }
+        self.target_mapped_key(origin, code, code, true);
+        self.keys.insert(code, vec![Target::LocalInjected]);
+        true
+    }
+    pub(super) fn window_local_event(&mut self, ev: &CapturedEvent) -> bool {
+        let origin = self.me();
+        match ev.event {
+            InputEvent::Key { code, pressed } => {
+                if !pressed && self.window_share.key_debt.contains(&(origin, code)) {
+                    return self.route_window_event(origin, WindowInputEvent::Key { code, pressed });
+                }
+                if self.window_local_alt_tab(code, pressed) {
+                    return true;
+                }
+                // An Alt pressed outside the viewer remains a Windows chord.
+                if self.cfg.os == Os::Windows
+                    && code == KeyCode::keyboard(0x2b)
+                    && [KeyCode::LEFT_ALT, KeyCode::RIGHT_ALT].iter().any(|alt| {
+                        self.keys.get(alt).is_some_and(|targets| {
+                            targets
+                                .iter()
+                                .any(|target| matches!(target, Target::Local | Target::LocalInjected))
+                        })
+                    })
+                {
+                    return false;
+                }
+                // Original Oink global shortcuts remain source-owned.
+                if self.keys.contains_key(&code)
+                    || (pressed && self.hotkeys.matching(code, self.window_local_hotkey_mods()).is_some())
+                {
+                    return false;
+                }
+                if self.keyboard_local() {
+                    return false;
+                }
+                self.route_window_event(origin, WindowInputEvent::Key { code, pressed })
+            }
+            InputEvent::Button { button, pressed } => {
+                if !pressed && self.window_share.button_debt.contains(&(origin, button)) {
+                    return self.route_window_event(origin, WindowInputEvent::Button { button, pressed });
+                }
+                if self.buttons.contains_key(&button) {
+                    return false;
+                }
+                if self.mouse_local() {
+                    return false;
+                }
+                self.route_window_event(origin, WindowInputEvent::Button { button, pressed })
+            }
+            InputEvent::Scroll {
+                dx,
+                dy,
+                unit,
+                phase,
+                wheel_steps,
+            } if !self.mouse_local() => {
+                let peer = self.window_share.viewer.as_ref().map_or(self.me(), |v| v.peer);
+                let normalized = self.normalized_scroll(peer, ev.source, dx, dy, unit, phase, wheel_steps);
+                self.window_remote_event(origin, &normalized)
+            }
+            InputEvent::Gesture(gesture) if !self.mouse_local() => self.route_window_event(
+                origin,
+                WindowInputEvent::Gesture {
+                    source: ev.source,
+                    gesture,
+                },
+            ),
+            _ => false,
+        }
+    }
+    /// Legacy Windows touch retirement cannot veto a new window-owned sequence.
+    pub(super) fn window_owns_scroll(&self, origin: DeviceId, phase: ScrollPhase) -> bool {
+        self.window_viewer_ready()
+            && self
+                .window_share
+                .scrolls
+                .get(&origin)
+                .is_some_and(|scroll| scroll.owner(phase) == Some(SequenceOwner::Window))
+    }
+    pub(super) fn window_finish_retired_scroll(&mut self, origin: DeviceId, phase: ScrollPhase) {
+        if let Some(scroll) = self.window_share.scrolls.get_mut(&origin)
+            && scroll.owner(phase) == Some(SequenceOwner::Retired)
+        {
+            scroll.route(phase, false);
+        }
+    }
+    pub(super) fn window_remote_event(&mut self, origin: DeviceId, msg: &InputMsg) -> bool {
+        let event = match msg {
+            InputMsg::TouchpadContacts(frame) => {
+                let capture = self.window_viewer_ready() && self.window_share.viewer.as_ref().is_some_and(|v| v.active);
+                if !capture && !self.window_share.contacts_blocked.contains(&origin) {
+                    return false;
+                }
+                if frame.phase.ends() {
+                    self.window_share.contacts_blocked.remove(&origin);
+                    if self.multifinger.get(&origin).is_some_and(|state| state.retired) {
+                        self.filter_multifinger(origin, contacts::MultiEvent::Contacts(frame.phase));
+                    }
+                } else {
+                    self.window_share.contacts_blocked.insert(origin);
+                }
+                return true;
+            }
+            InputMsg::CapsKey { code, pressed } if !self.is_held(origin, HeldItem::Key(KeyCode::CAPS_LOCK)) => {
+                WindowInputEvent::ResolvedKey {
+                    physical: KeyCode::CAPS_LOCK,
+                    code: *code,
+                    pressed: *pressed,
+                }
+            }
+            InputMsg::Key { code, pressed } if !self.is_held(origin, HeldItem::Key(*code)) => WindowInputEvent::Key {
+                code: *code,
+                pressed: *pressed,
+            },
+            InputMsg::Button { button, pressed } if !self.is_held(origin, HeldItem::Button(*button)) => {
+                WindowInputEvent::Button {
+                    button: *button,
+                    pressed: *pressed,
+                }
+            }
+            InputMsg::KeyRepeat { code, n } if !self.is_held(origin, HeldItem::Key(*code)) => {
+                WindowInputEvent::Repeat { code: *code, n: *n }
+            }
+            InputMsg::Scroll {
+                source,
+                dx,
+                dy,
+                unit,
+                phase,
+                wheel_steps,
+            } => WindowInputEvent::Scroll {
+                source: *source,
+                dx: *dx,
+                dy: *dy,
+                phase: *phase,
+                wheel_steps: *wheel_steps,
+                unit: match unit {
+                    ScrollAmount::Pixels => WindowScrollAmount::Pixels,
+                    ScrollAmount::Reference => WindowScrollAmount::Reference,
+                    ScrollAmount::Lines => WindowScrollAmount::Lines,
+                },
+            },
+            InputMsg::Gesture { source, gesture } => WindowInputEvent::Gesture {
+                source: *source,
+                gesture: *gesture,
+            },
+            InputMsg::HeldSync { keys, buttons } => {
+                if let Some(viewer) = &self.window_share.viewer {
+                    let lost_keys: Vec<_> = viewer
+                        .keys
+                        .keys()
+                        .filter_map(|(o, k)| (*o == origin && !keys.contains(k)).then_some(*k))
+                        .collect();
+                    let lost_buttons: Vec<_> = viewer
+                        .buttons
+                        .iter()
+                        .filter_map(|(o, b)| (*o == origin && !buttons.contains(b)).then_some(*b))
+                        .collect();
+                    for code in lost_keys {
+                        self.route_window_event(origin, WindowInputEvent::Key { code, pressed: false });
+                    }
+                    for button in lost_buttons {
+                        self.route_window_event(origin, WindowInputEvent::Button { button, pressed: false });
+                    }
+                }
+                return false;
+            }
+            _ => return false,
+        };
+        self.route_window_event(origin, event)
+    }
+
+    /// Authenticated, source-window-approved input. No focus negotiation or forwarding.
+    pub fn window_share_input(&mut self, input: WindowInput) {
+        if !input.valid()
+            || self.paused
+            || self.fully_paused
+            || self.admitted_boots.get(&input.origin.device_id) != Some(&input.origin)
+        {
+            return;
+        }
+        let Some(terminal) = &mut self.window_share.terminal else {
+            return;
+        };
+        if terminal.session != input.session_id || input.sequence <= terminal.sequence {
+            return;
+        }
+        terminal.sequence = input.sequence;
+        self.window_share.terminal_sequence = Some((terminal.session.clone(), input.sequence));
+        if matches!(input.event, WindowInputEvent::Release) {
+            self.release_window_terminal_input();
+            return;
+        }
+        if input.geometry_revision != terminal.geometry.revision {
+            return;
+        }
+        let origin = input.origin.device_id;
+        match input.event {
+            WindowInputEvent::Pointer { u, v } => {
+                let r = terminal.geometry.rect;
+                let p = Point::new(
+                    r.x + (u * r.width).min((r.width - 0.01).max(0.0)),
+                    r.y + (v * r.height).min((r.height - 0.01).max(0.0)),
+                );
+                terminal.position = Some(p);
+                self.out.push(Output::Inject(InjectEvent::MoveTo { pos: p }));
+            }
+            WindowInputEvent::Key { code, pressed } => {
+                let mapped = self.map_key(origin, code);
+                self.window_terminal_key(origin, code, mapped, pressed);
+            }
+            WindowInputEvent::ResolvedKey {
+                physical,
+                code,
+                pressed,
+            } => {
+                self.window_terminal_key(origin, physical, code, pressed);
+            }
+            WindowInputEvent::Repeat { code, n } => {
+                if let Some((mapped, previous)) = terminal.keys.get_mut(&(origin, code))
+                    && n > *previous
+                    && repeatable(*mapped)
+                {
+                    *previous = n;
+                    let mapped = *mapped;
+                    self.out
+                        .push(Output::Inject(self.native_key_event(origin, mapped, true)));
+                }
+            }
+            WindowInputEvent::Button { button, pressed } => {
+                if pressed {
+                    let Some(pos) = terminal.position else {
+                        return;
+                    };
+                    if !terminal.buttons.insert((origin, button)) {
+                        return;
+                    }
+                    self.out.push(Output::Inject(InjectEvent::MoveTo { pos }));
+                    let refs = self.button_refs.entry(button).or_default();
+                    *refs += 1;
+                    if *refs == 1 {
+                        self.out.push(Output::Inject(InjectEvent::Button { button, pressed }));
+                    }
+                } else if terminal.buttons.remove(&(origin, button)) {
+                    self.release_button_ref(button);
+                }
+            }
+            WindowInputEvent::Scroll {
+                source,
+                dx,
+                dy,
+                unit,
+                phase,
+                wheel_steps,
+            } => {
+                if !terminal.scrolling.entry(origin).or_default().accept(phase) {
+                    return;
+                }
+                let amount = match unit {
+                    WindowScrollAmount::Pixels => ScrollAmount::Pixels,
+                    WindowScrollAmount::Reference => ScrollAmount::Reference,
+                    WindowScrollAmount::Lines => ScrollAmount::Lines,
+                };
+                self.inject_scroll(origin, source, dx, dy, amount, phase, wheel_steps);
+            }
+            WindowInputEvent::Gesture { gesture, .. } => {
+                if !gesture.starts() && !terminal.gesture.is_some_and(|(owner, _)| owner == origin) {
+                    return;
+                }
+                terminal.gesture = (!gesture.ends()).then_some((origin, gesture));
+                self.out.push(Output::Inject(InjectEvent::Gesture(gesture)));
+            }
+            WindowInputEvent::Release => unreachable!(),
+        }
+    }
+    fn window_terminal_key(&mut self, origin: DeviceId, physical: KeyCode, mapped: KeyCode, pressed: bool) {
+        let Some(terminal) = &mut self.window_share.terminal else {
+            return;
+        };
+        if pressed {
+            if terminal.keys.contains_key(&(origin, physical)) {
+                return;
+            }
+            terminal.keys.insert((origin, physical), (mapped, 0));
+            if mapped != KeyCode::NONE {
+                let refs = self.key_refs.entry(mapped).or_default();
+                *refs += 1;
+                if *refs == 1 {
+                    self.out
+                        .push(Output::Inject(self.native_key_event(origin, mapped, true)));
+                }
+            }
+        } else if let Some((mapped, _)) = terminal.keys.remove(&(origin, physical)) {
+            self.release_key_ref(mapped);
+        }
+    }
+    fn release_window_terminal_input(&mut self) {
+        let Some(terminal) = &mut self.window_share.terminal else {
+            return;
+        };
+        let keys: Vec<_> = terminal.keys.drain().map(|(_, (mapped, _))| mapped).collect();
+        let buttons: Vec<_> = terminal.buttons.drain().map(|(_, button)| button).collect();
+        let gesture = terminal.gesture.take();
+        let (scrolling, momentum) = terminal.scrolling.drain().fold((false, false), |(f, m), (_, state)| {
+            (f || state.fingers || state.pending_momentum, m || state.momentum)
+        });
+        for key in keys {
+            self.release_key_ref(key);
+        }
+        for button in buttons {
+            self.release_button_ref(button);
+        }
+        if scrolling {
+            self.out.push(Output::Inject(InjectEvent::Scroll {
+                dx: 0.,
+                dy: 0.,
+                unit: ScrollUnit::Pixel,
+                phase: ScrollPhase::Cancelled,
+            }));
+        }
+        if momentum {
+            self.out.push(Output::Inject(InjectEvent::Scroll {
+                dx: 0.,
+                dy: 0.,
+                unit: ScrollUnit::Pixel,
+                phase: ScrollPhase::MomentumEnded,
+            }));
+        }
+        if let Some((_, gesture)) = gesture {
+            let cancelled = match gesture {
+                Gesture::Magnify { .. } => Gesture::Magnify {
+                    amount: 0.,
+                    phase: GesturePhase::Cancelled,
+                },
+                Gesture::Rotate { .. } => Gesture::Rotate {
+                    degrees: 0.,
+                    phase: GesturePhase::Cancelled,
+                },
+                Gesture::DockSwipe { axis, progress, .. } => Gesture::DockSwipe {
+                    axis,
+                    progress,
+                    velocity: 0.,
+                    phase: GesturePhase::Cancelled,
+                },
+                Gesture::SmartMagnify => return,
+            };
+            self.out.push(Output::Inject(InjectEvent::Gesture(cancelled)));
+        }
+    }
+    pub(super) fn window_release_origin(&mut self, origin: DeviceId) {
+        if self.window_share.viewer.as_ref().is_some_and(|v| {
+            v.peer == origin || v.keys.keys().any(|(o, _)| *o == origin) || v.buttons.iter().any(|(o, _)| *o == origin)
+        }) {
+            self.release_window_viewer_input();
+        }
+        if self.window_share.terminal.as_ref().is_some_and(|v| {
+            v.peer == origin || v.keys.keys().any(|(o, _)| *o == origin) || v.buttons.iter().any(|(o, _)| *o == origin)
+        }) {
+            self.release_window_terminal_input();
+        }
+        self.window_share.key_debt.retain(|(o, _)| *o != origin);
+        self.window_share.button_debt.retain(|(o, _)| *o != origin);
+        self.window_share.contacts_blocked.remove(&origin);
+        self.window_share.scrolls.remove(&origin);
+        self.window_share.gestures.remove(&origin);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const MAC: DeviceId = DeviceId([1; 32]);
+    const WIN: DeviceId = DeviceId([2; 32]);
+    const SESSION: &str = "0123456789abcdef0123456789abcdef";
+    fn boot(device_id: DeviceId) -> Boot {
+        Boot {
+            device_id,
+            nonce: [device_id.0[0]; 16],
+        }
+    }
+    fn router(me: DeviceId) -> Router {
+        let mut r = Router::new(
+            RouterConfig::new(boot(me), "test", if me == MAC { Os::MacOS } else { Os::Windows }),
+            super::super::connection_tests::session_layout(MAC, WIN),
+        );
+        let other = if me == MAC { WIN } else { MAC };
+        r.attach_input(boot(other), [other.0[0]; 16], true, false, FeelProfile::default(), 1);
+        r.set_peer_os(other, if other == MAC { Os::MacOS } else { Os::Windows }, 1);
+        r.input_transforms
+            .insert(MAC, oink_foundation::input_transform::InputTransform::initial("macos"));
+        r.input_transforms.insert(
+            WIN,
+            oink_foundation::input_transform::InputTransform::initial("windows"),
+        );
+        r.focus_scope = Some(r.new_focus_scope());
+        r.set_local_displays(vec![DisplayInfo {
+            key: "screen".into(),
+            name: "test".into(),
+            bounds: Rect::new(0., 0., 1000., 600.),
+            pixel_width: 1000,
+            pixel_height: 600,
+            reference_extent: None,
+            rotation_deg: 0,
+            is_primary: true,
+            is_builtin: true,
+            is_virtual: false,
+        }]);
+        r.pointer = Some(ScreenPos::new(ScreenId::new(me, "screen"), Point::new(200., 200.)));
+        r.epoch = 1;
+        r.claim = me;
+        r.fresh_join = false;
+        r
+    }
+    fn surface() -> WindowSurface {
+        WindowSurface {
+            session_id: SESSION.into(),
+            content_rect: oink_foundation::window_share::WindowRect {
+                x: 100.,
+                y: 100.,
+                width: 400.,
+                height: 300.,
+            },
+            geometry_revision: 1,
+            focused: true,
+            visible: true,
+            media_ready: true,
+        }
+    }
+    fn geometry() -> WindowGeometry {
+        WindowGeometry {
+            revision: 1,
+            rtp_timestamp: Some(1),
+            rect: oink_foundation::window_share::WindowRect {
+                x: 50.,
+                y: 70.,
+                width: 800.,
+                height: 600.,
+            },
+            width: 800,
+            height: 600,
+        }
+    }
+    fn viewer() -> Router {
+        let mut win = router(WIN);
+        win.set_window_share_surface(MAC, surface());
+        win.window_pointer(WIN);
+        win.out.clear();
+        win
+    }
+    fn local(event: InputEvent) -> CapturedEvent {
+        CapturedEvent {
+            physical: true,
+            event,
+            source: SourceKind::Keyboard,
+            time_us: 1,
+            cursor: Some(Point::new(200., 200.)),
+        }
+    }
+    fn take_window(r: &mut Router) -> Vec<WindowInput> {
+        std::mem::take(&mut r.out)
+            .into_iter()
+            .filter_map(|o| match o {
+                Output::WindowInput { peer, input } => {
+                    assert_eq!(peer, MAC);
+                    Some(input)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+    #[test]
+    fn window_share_preserves_mac_origin_on_return_without_changing_device_holder() {
+        let mut win = viewer();
+        assert_eq!(win.map_key(MAC, KeyCode::LEFT_GUI), KeyCode::LEFT_CTRL);
+        assert!(win.input_message(
+            MAC,
+            Message::Input(InputMsg::Key {
+                code: KeyCode::LEFT_GUI,
+                pressed: true
+            }),
+            5
+        ));
+        let mut input = take_window(&mut win).remove(0);
+        assert_eq!(input.origin, boot(MAC));
+        assert!(matches!(
+            input.event,
+            WindowInputEvent::Key {
+                code: KeyCode::LEFT_GUI,
+                pressed: true
+            }
+        ));
+        let mut mac = router(MAC);
+        mac.holder = WIN;
+        mac.claim = WIN;
+        mac.set_window_share_source(SESSION.into(), WIN, geometry());
+        mac.out.clear();
+        mac.window_share_input(input.clone());
+        assert_eq!(mac.holder, WIN);
+        assert_eq!(
+            mac.out
+                .iter()
+                .filter(|o| matches!(
+                    o,
+                    Output::Inject(InjectEvent::Key {
+                        code: KeyCode::LEFT_GUI,
+                        pressed: true
+                    })
+                ))
+                .count(),
+            1
+        );
+        assert!(
+            !mac.out
+                .iter()
+                .any(|o| matches!(o, Output::Send { .. } | Output::SetMode(_) | Output::WindowInput { .. }))
+        );
+        mac.out.clear();
+        mac.window_share_input(input.clone());
+        assert!(mac.out.is_empty());
+        input.sequence += 1;
+        input.event = WindowInputEvent::Key {
+            code: KeyCode::LEFT_GUI,
+            pressed: false,
+        };
+        mac.window_share_input(input);
+        assert!(matches!(
+            &mac.out[..],
+            [Output::Inject(InjectEvent::Key {
+                code: KeyCode::LEFT_GUI,
+                pressed: false
+            })]
+        ));
+    }
+    #[test]
+    fn window_share_windows_physical_keys_enter_terminal_route_and_leave_cleanly() {
+        let mut win = viewer();
+        let code = KeyCode::keyboard(4);
+        assert_eq!(
+            win.on_local_event(&local(InputEvent::Key { code, pressed: true }), 5),
+            Disposition::Swallow
+        );
+        let input = take_window(&mut win).remove(0);
+        assert_eq!(input.origin, boot(WIN));
+        win.pointer.as_mut().unwrap().local = Point::new(700., 500.);
+        win.window_pointer(WIN);
+        assert!(
+            take_window(&mut win)
+                .iter()
+                .any(|v| matches!(v.event, WindowInputEvent::Release))
+        );
+        assert_eq!(
+            win.on_local_event(&local(InputEvent::Key { code, pressed: false }), 6),
+            Disposition::Swallow
+        );
+        assert!(take_window(&mut win).is_empty());
+        assert_eq!(
+            win.on_local_event(
+                &local(InputEvent::Key {
+                    code: KeyCode::keyboard(5),
+                    pressed: true
+                }),
+                7
+            ),
+            Disposition::Pass
+        );
+        assert_eq!(win.holder, WIN);
+    }
+    #[test]
+    fn window_share_drag_keeps_its_target_outside_content_until_button_up() {
+        let mut win = viewer();
+        assert_eq!(
+            win.on_local_event(
+                &local(InputEvent::Button {
+                    button: MouseButton::Left,
+                    pressed: true
+                }),
+                1
+            ),
+            Disposition::Swallow
+        );
+        assert!(win.window_viewer_dragging());
+        assert!(win.leave_blocked());
+        move_pointer(&mut win, Point::new(700., 500.));
+        let events = take_window(&mut win);
+        assert!(
+            events
+                .iter()
+                .any(|v| matches!(v.event, WindowInputEvent::Pointer { u: 1.0, v: 1.0 }))
+        );
+        assert!(!events.iter().any(|v| matches!(v.event, WindowInputEvent::Release)));
+        let up = CapturedEvent {
+            cursor: Some(Point::new(700., 500.)),
+            ..local(InputEvent::Button {
+                button: MouseButton::Left,
+                pressed: false,
+            })
+        };
+        assert_eq!(win.on_local_event(&up, 3), Disposition::Swallow);
+        let events = take_window(&mut win);
+        assert!(matches!(
+            &events[..],
+            [
+                WindowInput {
+                    event: WindowInputEvent::Button { pressed: false, .. },
+                    ..
+                },
+                WindowInput {
+                    event: WindowInputEvent::Release,
+                    ..
+                }
+            ]
+        ));
+        assert!(!win.window_viewer_dragging());
+        assert!(!win.window_share.viewer.as_ref().unwrap().active);
+        // No artificial move after UP: the next stationary outside click is local.
+        let down = CapturedEvent {
+            cursor: up.cursor,
+            ..local(InputEvent::Button {
+                button: MouseButton::Left,
+                pressed: true,
+            })
+        };
+        assert_eq!(win.on_local_event(&down, 4), Disposition::Pass);
+        assert!(take_window(&mut win).is_empty());
+    }
+    #[test]
+    fn window_share_blur_balances_source_press_and_rejects_late_geometry() {
+        let mut win = viewer();
+        win.window_pointer(WIN);
+        win.window_local_event(&local(InputEvent::Key {
+            code: KeyCode::LEFT_SHIFT,
+            pressed: true,
+        }));
+        win.window_local_event(&local(InputEvent::Button {
+            button: MouseButton::Left,
+            pressed: true,
+        }));
+        let mut mac = router(MAC);
+        mac.set_window_share_source(SESSION.into(), WIN, geometry());
+        for input in take_window(&mut win) {
+            mac.window_share_input(input);
+        }
+        mac.out.clear();
+        let mut blurred = surface();
+        blurred.focused = false;
+        win.set_window_share_surface(MAC, blurred);
+        for input in take_window(&mut win) {
+            mac.window_share_input(input);
+        }
+        assert!(mac.out.contains(&Output::Inject(InjectEvent::Key {
+            code: KeyCode::LEFT_SHIFT,
+            pressed: false
+        })));
+        assert!(mac.out.contains(&Output::Inject(InjectEvent::Button {
+            button: MouseButton::Left,
+            pressed: false
+        })));
+        mac.out.clear();
+        let next = WindowInput {
+            session_id: SESSION.into(),
+            sequence: 100,
+            origin: boot(WIN),
+            geometry_revision: 2,
+            event: WindowInputEvent::Key {
+                code: KeyCode::keyboard(4),
+                pressed: true,
+            },
+        };
+        mac.window_share_input(next);
+        assert!(mac.out.is_empty());
+        mac.window_share_input(WindowInput {
+            session_id: SESSION.into(),
+            sequence: 99,
+            origin: boot(WIN),
+            geometry_revision: 1,
+            event: WindowInputEvent::Key {
+                code: KeyCode::keyboard(4),
+                pressed: true,
+            },
+        });
+        assert!(mac.out.is_empty());
+    }
+    #[test]
+    fn window_share_geometry_mapping_and_session_retirement_are_bounded() {
+        let mut mac = router(MAC);
+        mac.set_window_share_source(SESSION.into(), WIN, geometry());
+        mac.out.clear();
+        let input = WindowInput {
+            session_id: SESSION.into(),
+            sequence: 1,
+            origin: boot(WIN),
+            geometry_revision: 1,
+            event: WindowInputEvent::Pointer { u: 0.5, v: 0.5 },
+        };
+        mac.window_share_input(input.clone());
+        assert_eq!(
+            mac.out,
+            vec![Output::Inject(InjectEvent::MoveTo {
+                pos: Point::new(450., 370.)
+            })]
+        );
+        mac.release_window_share(SESSION);
+        mac.out.clear();
+        mac.window_share_input(WindowInput { sequence: 2, ..input });
+        assert!(mac.out.is_empty());
+    }
+    #[test]
+    fn window_share_windows_alt_tab_returns_to_local_desktop_with_balanced_modifiers() {
+        let mut win = viewer();
+        assert_eq!(
+            win.on_local_event(
+                &local(InputEvent::Key {
+                    code: KeyCode::LEFT_ALT,
+                    pressed: true
+                }),
+                1
+            ),
+            Disposition::Swallow
+        );
+        win.out.clear();
+        assert_eq!(
+            win.on_local_event(
+                &local(InputEvent::Key {
+                    code: KeyCode::keyboard(0x2b),
+                    pressed: true
+                }),
+                2
+            ),
+            Disposition::Swallow
+        );
+        assert!(win.out.iter().any(|o| matches!(
+            o,
+            Output::WindowInput {
+                input: WindowInput {
+                    event: WindowInputEvent::Release,
+                    ..
+                },
+                ..
+            }
+        )));
+        let local_keys: Vec<_> = win
+            .out
+            .iter()
+            .filter_map(|o| {
+                if let Output::Inject(InjectEvent::Key { code, pressed }) = o {
+                    Some((*code, *pressed))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            local_keys,
+            vec![(KeyCode::LEFT_ALT, true), (KeyCode::keyboard(0x2b), true)]
+        );
+        win.out.clear();
+        assert_eq!(
+            win.on_local_event(
+                &local(InputEvent::Key {
+                    code: KeyCode::keyboard(0x2b),
+                    pressed: false
+                }),
+                3
+            ),
+            Disposition::Swallow
+        );
+        assert_eq!(
+            win.on_local_event(
+                &local(InputEvent::Key {
+                    code: KeyCode::LEFT_ALT,
+                    pressed: false
+                }),
+                4
+            ),
+            Disposition::Swallow
+        );
+        assert!(win.key_refs.is_empty());
+        assert!(win.window_share.key_debt.is_empty());
+        assert!(!win.out.iter().any(|o| matches!(o, Output::WindowInput { .. })));
+    }
+    #[test]
+    fn window_share_reattachment_does_not_reuse_input_sequence() {
+        let mut win = viewer();
+        win.window_pointer(WIN);
+        let before = take_window(&mut win).last().unwrap().sequence;
+        win.release_window_share(SESSION);
+        win.out.clear();
+        win.set_window_share_surface(MAC, surface());
+        let after = take_window(&mut win).last().unwrap().sequence;
+        assert!(after > before);
+        let mut mac = router(MAC);
+        mac.set_window_share_source(SESSION.into(), WIN, geometry());
+        let input = WindowInput {
+            session_id: SESSION.into(),
+            sequence: 20,
+            origin: boot(WIN),
+            geometry_revision: 1,
+            event: WindowInputEvent::Pointer { u: 0.1, v: 0.1 },
+        };
+        mac.window_share_input(input.clone());
+        mac.release_window_share(SESSION);
+        mac.set_window_share_source(SESSION.into(), WIN, geometry());
+        mac.out.clear();
+        mac.window_share_input(input);
+        assert!(mac.out.is_empty());
+    }
+    #[test]
+    fn window_share_resolved_caps_mapping_is_not_transformed_twice() {
+        let mut win = viewer();
+        assert!(win.input_message(
+            MAC,
+            Message::Input(InputMsg::CapsKey {
+                code: KeyCode::LEFT_SHIFT,
+                pressed: true
+            }),
+            5
+        ));
+        let input = take_window(&mut win).pop().unwrap();
+        assert!(matches!(
+            input.event,
+            WindowInputEvent::ResolvedKey {
+                physical: KeyCode::CAPS_LOCK,
+                code: KeyCode::LEFT_SHIFT,
+                pressed: true
+            }
+        ));
+        let mut mac = router(MAC);
+        mac.input_transforms.get_mut(&MAC).unwrap().macos.keyboard.table.push(
+            oink_foundation::input_transform::KeyMapping {
+                from: KeyCode::LEFT_SHIFT,
+                to: KeyCode::LEFT_ALT,
+            },
+        );
+        mac.set_window_share_source(SESSION.into(), WIN, geometry());
+        mac.out.clear();
+        mac.window_share_input(input);
+        assert!(mac.out.contains(&Output::Inject(InjectEvent::Key {
+            code: KeyCode::LEFT_SHIFT,
+            pressed: true
+        })));
+        assert!(!mac.out.contains(&Output::Inject(InjectEvent::Key {
+            code: KeyCode::LEFT_ALT,
+            pressed: true
+        })));
+        win.input_message(
+            MAC,
+            Message::Input(InputMsg::CapsKey {
+                code: KeyCode::LEFT_SHIFT,
+                pressed: false,
+            }),
+            6,
+        );
+        mac.out.clear();
+        for input in take_window(&mut win) {
+            mac.window_share_input(input);
+        }
+        assert!(mac.out.contains(&Output::Inject(InjectEvent::Key {
+            code: KeyCode::LEFT_SHIFT,
+            pressed: false
+        })));
+    }
+    fn move_pointer(win: &mut Router, point: Point) {
+        let before = win.local_pointer().unwrap();
+        win.on_local_event(
+            &CapturedEvent {
+                physical: true,
+                source: SourceKind::Mouse,
+                time_us: 10,
+                cursor: Some(point),
+                event: InputEvent::PointerDelta {
+                    dx: point.x - before.x,
+                    dy: point.y - before.y,
+                },
+            },
+            10,
+        );
+        assert_eq!(win.local_pointer(), Some(point));
+    }
+    fn scroll(phase: ScrollPhase) -> InputMsg {
+        InputMsg::Scroll {
+            source: SourceKind::Touchpad,
+            dx: 0.,
+            dy: 5.,
+            unit: ScrollAmount::Pixels,
+            phase,
+            wheel_steps: None,
+        }
+    }
+    #[test]
+    fn window_share_wheel_preserves_source_line_setting_and_native_step_option() {
+        for by_lines in [true, false] {
+            let mut win = viewer();
+            win.feel.wheel_lines_per_notch = Some(3.);
+            win.cfg.settings.forward_wheel_by_lines = by_lines;
+            let event = CapturedEvent {
+                source: SourceKind::Mouse,
+                ..local(InputEvent::Scroll {
+                    dx: 0.,
+                    dy: 1.,
+                    unit: ScrollUnit::Line,
+                    phase: ScrollPhase::None,
+                    wheel_steps: Some(Point::new(0., 1.)),
+                })
+            };
+            assert_eq!(win.on_local_event(&event, 5), Disposition::Swallow);
+            let input = take_window(&mut win).pop().unwrap();
+            assert!(matches!(
+                input.event,
+                WindowInputEvent::Scroll {
+                    dy: 3.0,
+                    unit: WindowScrollAmount::Lines,
+                    ..
+                }
+            ));
+            if let WindowInputEvent::Scroll { wheel_steps, .. } = &input.event {
+                assert_eq!(*wheel_steps, (!by_lines).then_some(Point::new(0., 1.)));
+            }
+            let mut mac = router(MAC);
+            mac.cfg.settings.remote_scroll_speed = 1.;
+            mac.cfg.settings.scroll_output = Some(ScrollUnit::Pixel);
+            mac.set_window_share_source(SESSION.into(), WIN, geometry());
+            mac.out.clear();
+            mac.window_share_input(input);
+            let expected = if by_lines {
+                (96., ScrollUnit::Pixel)
+            } else {
+                (1., ScrollUnit::Line)
+            };
+            assert!(mac.out.contains(&Output::Inject(InjectEvent::Scroll {
+                dx: 0.,
+                dy: expected.0,
+                unit: expected.1,
+                phase: ScrollPhase::None
+            })));
+        }
+    }
+    #[test]
+    fn window_share_preserves_incoming_scroll_units_without_intermediate_conversion() {
+        let mut win = viewer();
+        let msg = InputMsg::Scroll {
+            source: SourceKind::Mouse,
+            dx: 0.125,
+            dy: -0.25,
+            unit: ScrollAmount::Reference,
+            phase: ScrollPhase::None,
+            wheel_steps: None,
+        };
+        assert!(win.input_message(MAC, Message::Input(msg), 5));
+        assert!(matches!(
+            take_window(&mut win).pop().unwrap().event,
+            WindowInputEvent::Scroll {
+                unit: WindowScrollAmount::Reference,
+                dx: 0.125,
+                dy: -0.25,
+                wheel_steps: None,
+                ..
+            }
+        ));
+    }
+    #[test]
+    fn window_share_consumes_native_contact_tail_until_lift_then_restores_windows() {
+        use oink_foundation::contacts::{Contact, Frame, Phase, Sample, Surface};
+        let mut win = router(WIN);
+        win.set_touchpad_contacts(Some(5));
+        win.accept_contacts = true;
+        win.cfg.settings.mac_scroll_feel = false;
+        let mut sample = Sample {
+            device: 7,
+            time_us: 1,
+            surface: Surface {
+                width: 10_000,
+                height: 10_000,
+            },
+            len: 1,
+            ..Sample::default()
+        };
+        sample.contacts[0] = Contact {
+            id: 1,
+            x: 1000,
+            y: 1000,
+        };
+        let begin = Frame::between(None, &sample);
+        win.out.clear();
+        assert!(win.input_message(MAC, Message::Input(InputMsg::TouchpadContacts(begin)), 2));
+        assert!(win.out.contains(&Output::Inject(InjectEvent::TouchpadContacts(begin))));
+        win.out.clear();
+        win.set_window_share_surface(MAC, surface());
+        assert!(
+            win.out
+                .iter()
+                .any(|o| matches!(o,Output::Inject(InjectEvent::TouchpadContacts(f)) if f.phase==Phase::Cancel))
+        );
+        win.out.clear();
+        let changed = Frame {
+            phase: Phase::Move,
+            ..begin
+        };
+        win.input_message(MAC, Message::Input(InputMsg::TouchpadContacts(changed)), 3);
+        assert!(
+            !win.out
+                .iter()
+                .any(|o| matches!(o, Output::Inject(InjectEvent::TouchpadContacts(_))))
+        );
+        move_pointer(&mut win, Point::new(700., 500.));
+        win.out.clear();
+        win.input_message(MAC, Message::Input(InputMsg::TouchpadContacts(changed)), 4);
+        assert!(
+            !win.out
+                .iter()
+                .any(|o| matches!(o, Output::Inject(InjectEvent::TouchpadContacts(_))))
+        );
+        let ended = Frame::between(
+            Some(&sample),
+            &Sample {
+                len: 0,
+                time_us: 5,
+                ..sample
+            },
+        );
+        win.input_message(MAC, Message::Input(InputMsg::TouchpadContacts(ended)), 5);
+        assert!(!win.window_share.contacts_blocked.contains(&MAC));
+        win.out.clear();
+        win.input_message(MAC, Message::Input(InputMsg::TouchpadContacts(begin)), 6);
+        assert!(win.out.contains(&Output::Inject(InjectEvent::TouchpadContacts(begin))));
+    }
+    #[test]
+    fn window_share_retired_scroll_tail_cannot_resume_after_reentry_or_new_fingers() {
+        let mut win = viewer();
+        for phase in [ScrollPhase::Began, ScrollPhase::Ended] {
+            win.input_message(MAC, Message::Input(scroll(phase)), 1);
+        }
+        take_window(&mut win);
+        move_pointer(&mut win, Point::new(700., 500.));
+        take_window(&mut win);
+        move_pointer(&mut win, Point::new(200., 200.));
+        take_window(&mut win);
+        // A new finger gesture may precede the old gesture's MomentumBegan.
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::Began)), 2);
+        assert!(take_window(&mut win).iter().any(|v| matches!(
+            v.event,
+            WindowInputEvent::Scroll {
+                phase: ScrollPhase::Began,
+                ..
+            }
+        )));
+        for phase in [ScrollPhase::MomentumBegan, ScrollPhase::Momentum] {
+            win.input_message(MAC, Message::Input(scroll(phase)), 3);
+            assert!(take_window(&mut win).is_empty());
+        }
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::Changed)), 4);
+        assert!(take_window(&mut win).iter().any(|v| matches!(
+            v.event,
+            WindowInputEvent::Scroll {
+                phase: ScrollPhase::Changed,
+                ..
+            }
+        )));
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::Ended)), 5);
+        take_window(&mut win);
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::MomentumEnded)), 6);
+        assert!(take_window(&mut win).is_empty());
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::MomentumBegan)), 7);
+        assert!(take_window(&mut win).iter().any(|v| matches!(
+            v.event,
+            WindowInputEvent::Scroll {
+                phase: ScrollPhase::MomentumBegan,
+                ..
+            }
+        )));
+        move_pointer(&mut win, Point::new(700., 500.));
+        take_window(&mut win);
+        move_pointer(&mut win, Point::new(200., 200.));
+        take_window(&mut win);
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::Momentum)), 8);
+        assert!(take_window(&mut win).is_empty());
+        let wheel = InputMsg::Scroll {
+            source: SourceKind::Mouse,
+            dx: 0.,
+            dy: 1.,
+            unit: ScrollAmount::Lines,
+            phase: ScrollPhase::None,
+            wheel_steps: None,
+        };
+        win.input_message(MAC, Message::Input(wheel), 9);
+        assert!(take_window(&mut win).iter().any(|v| matches!(
+            v.event,
+            WindowInputEvent::Scroll {
+                phase: ScrollPhase::None,
+                ..
+            }
+        )));
+    }
+    #[test]
+    fn window_share_retired_gesture_changed_waits_for_a_new_begin() {
+        let mut win = viewer();
+        let gesture = |phase| {
+            Message::Input(InputMsg::Gesture {
+                source: SourceKind::Touchpad,
+                gesture: Gesture::Magnify { amount: 0.1, phase },
+            })
+        };
+        win.input_message(MAC, gesture(GesturePhase::Began), 1);
+        take_window(&mut win);
+        move_pointer(&mut win, Point::new(700., 500.));
+        take_window(&mut win);
+        move_pointer(&mut win, Point::new(200., 200.));
+        take_window(&mut win);
+        for phase in [GesturePhase::Changed, GesturePhase::Ended] {
+            win.input_message(MAC, gesture(phase), 2);
+            assert!(take_window(&mut win).is_empty());
+        }
+        win.input_message(MAC, gesture(GesturePhase::Began), 3);
+        assert!(take_window(&mut win).iter().any(|v| matches!(
+            v.event,
+            WindowInputEvent::Gesture {
+                gesture: Gesture::Magnify {
+                    phase: GesturePhase::Began,
+                    ..
+                },
+                ..
+            }
+        )));
+    }
+    #[test]
+    fn window_share_new_scroll_survives_an_older_windows_momentum_retirement() {
+        let mut win = router(WIN);
+        win.set_touchpad_contacts(Some(5));
+        win.accept_contacts = true;
+        win.cfg.settings.mac_scroll_feel = false;
+        for phase in [ScrollPhase::Began, ScrollPhase::Ended, ScrollPhase::MomentumBegan] {
+            win.input_message(MAC, Message::Input(scroll(phase)), 1);
+        }
+        assert!(win.multifinger.contains_key(&MAC));
+        win.set_window_share_surface(MAC, surface());
+        take_window(&mut win);
+        assert!(win.multifinger.get(&MAC).is_some_and(|state| state.retired));
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::Began)), 2);
+        take_window(&mut win);
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::Changed)), 3);
+        assert!(take_window(&mut win).iter().any(|v| matches!(
+            v.event,
+            WindowInputEvent::Scroll {
+                phase: ScrollPhase::Changed,
+                ..
+            }
+        )));
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::MomentumEnded)), 4);
+        assert!(take_window(&mut win).is_empty());
+        win.input_message(MAC, Message::Input(scroll(ScrollPhase::Changed)), 5);
+        assert!(take_window(&mut win).iter().any(|v| matches!(
+            v.event,
+            WindowInputEvent::Scroll {
+                phase: ScrollPhase::Changed,
+                ..
+            }
+        )));
+    }
+    #[test]
+    fn window_share_cleanup_cancels_gestures_without_replaying_the_previous_delta() {
+        use oink_foundation::input::SwipeAxis;
+        let cases = [
+            (
+                Gesture::Magnify {
+                    amount: 0.25,
+                    phase: GesturePhase::Began,
+                },
+                Gesture::Magnify {
+                    amount: 0.,
+                    phase: GesturePhase::Cancelled,
+                },
+            ),
+            (
+                Gesture::Rotate {
+                    degrees: 20.,
+                    phase: GesturePhase::Began,
+                },
+                Gesture::Rotate {
+                    degrees: 0.,
+                    phase: GesturePhase::Cancelled,
+                },
+            ),
+            (
+                Gesture::DockSwipe {
+                    axis: SwipeAxis::Horizontal,
+                    progress: 0.5,
+                    velocity: 2.,
+                    phase: GesturePhase::Began,
+                },
+                Gesture::DockSwipe {
+                    axis: SwipeAxis::Horizontal,
+                    progress: 0.5,
+                    velocity: 0.,
+                    phase: GesturePhase::Cancelled,
+                },
+            ),
+        ];
+        for (began, cancelled) in cases {
+            let mut mac = router(MAC);
+            mac.set_window_share_source(SESSION.into(), WIN, geometry());
+            mac.window_share_input(WindowInput {
+                session_id: SESSION.into(),
+                sequence: 1,
+                origin: boot(WIN),
+                geometry_revision: 1,
+                event: WindowInputEvent::Gesture {
+                    source: SourceKind::Touchpad,
+                    gesture: began,
+                },
+            });
+            mac.out.clear();
+            mac.window_share_input(WindowInput {
+                session_id: SESSION.into(),
+                sequence: 2,
+                origin: boot(WIN),
+                geometry_revision: 1,
+                event: WindowInputEvent::Release,
+            });
+            assert_eq!(mac.out, vec![Output::Inject(InjectEvent::Gesture(cancelled))]);
+        }
+    }
+}

@@ -7,6 +7,7 @@
     "oink.low/1"
   ],
   "capabilities": [
+    "oink.window-share/1",
     "oink.core/1",
     "oink.group/1",
     "oink.input/1",
@@ -4379,6 +4380,32 @@
     ]
   ],
   "messages": [
+    {
+      "capabilities": [
+        "oink.window-share/1"
+      ],
+      "id": 5120,
+      "name": "WindowShareRecord",
+      "pause": "Suspend",
+      "routes": [
+        {
+          "extra_capabilities": [],
+          "kind": 16,
+          "transport": "Reliable"
+        }
+      ],
+      "schema": {
+        "fields": [
+          {
+            "absence": "required",
+            "key": 1,
+            "name": "payload",
+            "shape": "Bytes<15360>"
+          }
+        ],
+        "name": "WindowShareRecord"
+      }
+    },
     {
       "capabilities": [
         "oink.core/1"
@@ -26564,6 +26591,17 @@
         {
           "absence": "required",
           "key": 1,
+          "name": "payload",
+          "shape": "Bytes<15360>"
+        }
+      ],
+      "name": "WindowShareRecord"
+    },
+    {
+      "fields": [
+        {
+          "absence": "required",
+          "key": 1,
           "name": "code",
           "shape": "u16"
         },
@@ -27491,6 +27529,17 @@
     }
   ],
   "streams": [
+    {
+      "capabilities": [
+        "oink.window-share/1"
+      ],
+      "datagram": false,
+      "kind": 16,
+      "low": false,
+      "name": "W0",
+      "priority": 0,
+      "reliable": true
+    },
     {
       "capabilities": [
         "oink.core/1"

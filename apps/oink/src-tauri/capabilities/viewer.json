@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "viewer",
+  "description": "Remote window receivers: session events and native window lifetime",
+  "windows": ["viewer-*"],
+  "permissions": ["core:event:default", "core:window:allow-close"]
+}

@@ -35,6 +35,7 @@ mod projection;
 pub mod remote;
 pub mod telemetry;
 mod wallpaper;
+mod window_share;
 #[cfg(any(windows, test))]
 mod windows_permissions;
 #[cfg(windows)]

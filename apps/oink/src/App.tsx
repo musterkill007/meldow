@@ -58,6 +58,9 @@ import type { PermissionId } from './settings/prefs';
 import type { SectionId } from './settings/schema';
 import { problemText, tr, useLanguage } from './i18n';
 import { version } from './version';
+import { windowShare } from './window-share/api';
+import { WindowShareDialog } from './window-share/WindowShareDialog';
+import type { WindowSession } from './window-share/types';
 import './settings/settings.css';
 async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close') {
     if (!inTauri)
@@ -121,6 +124,47 @@ export function App() {
     // next toggle from the newest intent, never a captured render's old value.
     const currentDevices=()=>presentControls(agent.get().cards,controls.targets(),agent.get().permissions);
     const self = devices.find(d => d.group === 'self');
+    const [shareWindowTo, setShareWindowTo] = useState<string | null>(null);
+    const [sourceWindows, setSourceWindows] = useState<ReadonlyMap<string, WindowSession>>(new Map());
+    useEffect(() => {
+        if (platform !== 'mac' || view !== 'main') return;
+        let active = true;
+        const seen = new Set<string>();
+        const unsubscribe = agent.onEvent(event => {
+            if (event.type !== 'window_share' || event.data.session.direction !== 'source') return;
+            const session = event.data.session;
+            seen.add(session.id);
+            setSourceWindows(previous => {
+                const next = new Map(previous);
+                if (session.state === 'closed' || session.state === 'failed') next.delete(session.id);
+                else next.set(session.id, session);
+                return next;
+            });
+            if (session.state === 'failed') toast.danger({ title: tr('无法共享窗口'), description: session.error ?? tr('窗口连接已中断') });
+        });
+        void windowShare.sessions().then(sessions => {
+            if (active) setSourceWindows(previous => {
+                const next = new Map(previous);
+                for (const session of sessions) if (session.direction === 'source' && !seen.has(session.id)
+                    && (session.state === 'connecting' || session.state === 'ready')) next.set(session.id, session);
+                return next;
+            });
+        }).catch(() => {});
+        return () => { active = false; unsubscribe(); };
+    }, [platform, view]);
+    const activeSourceWindows = [...sourceWindows.values()].filter(session => session.state === 'connecting' || session.state === 'ready');
+    const [windowShareStatus, setWindowShareStatus] = useState<ReadonlyMap<string, 'checking' | 'supported' | 'unsupported' | 'unavailable'>>(new Map());
+    const onlineWindowPeers = devices.filter(d => d.group === 'online').map(d => d.id).sort().join(',');
+    useEffect(() => {
+        if (platform !== 'mac' || view !== 'main') return;
+        const ids = onlineWindowPeers ? onlineWindowPeers.split(',') : [];
+        let active = true;
+        setWindowShareStatus(new Map(ids.map(id => [id, 'checking'])));
+        if (ids.length) void windowShare.peers().then(peers => {
+            if (active) setWindowShareStatus(new Map(ids.map(id => [id, peers.includes(id) ? 'supported' : 'unsupported'])));
+        }).catch(() => { if (active) setWindowShareStatus(new Map(ids.map(id => [id, 'unavailable']))); });
+        return () => { active = false; };
+    }, [onlineWindowPeers, platform, view]);
     const [navOpen, setNavOpen] = useState(true);
     const [maximized,setMaximized] = useState(false);
     const [windowActive,setWindowActive] = useState(true);
@@ -621,6 +665,10 @@ export function App() {
         onGameMode: (id, mode) => { void invoke(id, 'game', mode); }, onSpeaker: speaker, onMicrophone: microphone, onGrantPermission: grantDevicePermission,
         onPause: (id, paused) => { void invoke(id, 'pause', paused); }, onLeave: setLeaveId,
         onEditAddress: id => { const device=devices.find(d=>d.id===id); if(device)void address.open(device); },
+        onWindowShare: platform === 'mac' && view === 'main' ? setShareWindowTo : undefined,
+        onStopWindowShare: id => { void Promise.all(activeSourceWindows.filter(session => session.peer === id).map(session => windowShare.stop(session.id))).catch(fail); },
+        activeWindowShares: new Set(activeSourceWindows.map(session => session.peer)),
+        windowShareStatus,
         onShowWindow: () => { void shell.open('main').catch(fail); }, onAbout: () => { void shell.open('about').catch(fail); },
         onQuit: () => { void shell.quit().catch(fail); },
         onAccept: req => { if(view==='panel')void shell.open('main').then(()=>pairing.actions.accept(req)).catch(fail);else pairing.actions.accept(req); }, onReject: req => { void pairing.actions.reject(req).catch(fail); },
@@ -704,6 +752,7 @@ export function App() {
       {view === 'main' && <div className="win-shadow" aria-hidden="true"><div className="win-shadow__shape"/></div>}
       {body}{view === 'main' && !maximized && <ResizeEdges platform={platform}/>}{(view==='main'||view==='panel')&&!packageDrag&&<StatusNotices/>}
       {winEl && <>{!onboarding && <PairDialog pairing={pairing} container={winEl}/>}<BlockListDialog loading={state.blocked === null} pending={unblocking} error={blockError} open={blockedOpen} blocked={pairing.blocked} container={winEl} onClose={() => setBlockedOpen(false)} onRemove={p => { setBlockError(null); setUnblocking(ids => [...ids,p.id]); void pairing.actions.unblock(p).catch(() => setBlockError(problemText('unavailable'))).finally(() => setUnblocking(ids => ids.filter(id => id !== p.id))); }}/>
+        {view === 'main' && <WindowShareDialog device={devices.find(d => d.id === shareWindowTo) ?? null} container={winEl} onClose={() => setShareWindowTo(null)}/>}
         {view === 'main' && <UpgradeDialog container={winEl}/>}
         {view === 'main' && <CreateProfileDialog open={createOpen} state={profiles} container={winEl} onClose={() => setCreateOpen(false)} onSubmit={createProfile}/>}
         <FileProviderDialog {...fileProvider.dialog} container={winEl}/>

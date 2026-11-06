@@ -1,5 +1,6 @@
 // Explicit append-only message IDs, permitted channels and negotiated capabilities.
 message_registry! {
+    0x1400 => WindowShareRecord(WindowShareRecord), [Route {kind:16, transport:Transport::Reliable, extra_capabilities:&[]}], ["oink.window-share/1"], Suspend;
     0x0001 => ProtocolError(ProtocolError), [Route {kind:0, transport:Transport::Reliable, extra_capabilities:&[]}, Route {kind:2, transport:Transport::Reliable, extra_capabilities:&[]}], ["oink.core/1"], Allow;
     0x0002 => Negotiated(Negotiated), [Route {kind:0, transport:Transport::Reliable, extra_capabilities:&[]}], ["oink.core/1"], Allow;
     0x0100 => ControlFeel(ControlFeel), [Route {kind:3, transport:Transport::Reliable, extra_capabilities:&[]}], ["oink.input/1"], Suspend;

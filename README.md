@@ -1,3 +1,11 @@
+# oink-v
+
+A modified version of [Oink](https://github.com/oinkvm/oink), maintained in this repository with application-window sharing from Mac to Windows.
+
+The window-sharing implementation adds native Mac capture, hardware H.264 encoding, WebRTC video, independent receiver windows, and window-scoped input routing through Oink. It currently permits one session per device, with capture capped at 1280×720 and configured for 30 fps. The Mac capture and browser-receiver path has been tested; Windows native builds and two-device interaction still require validation. Both devices need builds from this repository to use the new capability.
+
+This is an independently modified version. Original Oink attribution, commit history, licensing, and third-party notices are retained. The documentation below describes the upstream project.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
@@ -5,7 +13,7 @@
   </picture>
 </p>
 
-# Oink — Oink Is Not only a KVM
+## Upstream Oink — Oink Is Not only a KVM
 
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
