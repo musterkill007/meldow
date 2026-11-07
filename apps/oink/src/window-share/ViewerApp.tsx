@@ -4,6 +4,7 @@ import { setLanguage, tr, useLanguage } from '../i18n';
 import { shell } from '../api/client';
 import { revealWhenReady } from '../window/ready';
 import { viewer } from './api';
+import { shareErrorText } from './errors';
 import { receiveWindow } from './receiver';
 import { frameMatchesGeometry, pictureRect, type WindowSession } from './types';
 import './window-share.css';
@@ -23,7 +24,9 @@ export function ViewerApp() {
   const [playing, setPlaying] = useState(false);
   const [presentedRevision, setPresentedRevision] = useState(0);
   const [inputCompatible, setInputCompatible] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const lastFrame = useRef<{ width: number; height: number; rtpTimestamp?: number } | null>(null);
   const state = useRef({ session, playing, error, presentedRevision });
   state.current = { session, playing, error, presentedRevision };
@@ -33,6 +36,7 @@ export function ViewerApp() {
     const { session: current, playing: ready, error: failure, presentedRevision: revision } = state.current;
     if (!element || !current) return;
     const box = element.getBoundingClientRect();
+    const area = (stage.current ?? element).getBoundingClientRect();
     const rect = pictureRect({ x: box.x, y: box.y, width: box.width, height: box.height },
       element.videoWidth || current.geometry.width, element.videoHeight || current.geometry.height);
     if (!rect) return;
@@ -42,6 +46,7 @@ export function ViewerApp() {
         && revision === current.geometry.revision
         && current.state === 'ready' && element.videoWidth === current.geometry.width
         && element.videoHeight === current.geometry.height,
+      stage_width: area.width, stage_height: area.height,
     }).catch(() => { /* A closing native window has already released its input. */ });
   }, []);
 
@@ -136,6 +141,7 @@ export function ViewerApp() {
   useEffect(() => {
     const observer = new ResizeObserver(publishBounds);
     if (video.current) observer.observe(video.current);
+    if (stage.current) observer.observe(stage.current);
     window.addEventListener('resize', publishBounds);
     document.addEventListener('visibilitychange', publishBounds);
     return () => {
@@ -149,7 +155,7 @@ export function ViewerApp() {
   const status = error ?? (session?.state === 'failed' ? tr('窗口连接已中断')
     : session?.state === 'closed' ? tr('窗口共享已结束') : !playing ? tr('正在连接共享窗口…') : null);
   return <OinkProvider defaultTheme="dark" locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer">
-    <div className="window-viewer__stage">
+    <div className="window-viewer__stage" ref={stage}>
       <video ref={video} autoPlay muted playsInline disablePictureInPicture
         aria-label={session?.source_window.title || tr('共享窗口')}
         onPlaying={() => setPlaying(true)} onWaiting={() => setPlaying(false)}
@@ -157,15 +163,23 @@ export function ViewerApp() {
         onContextMenu={event => event.preventDefault()} />
       {status && <div className="window-viewer__status" role={error || session?.state === 'failed' ? 'alert' : 'status'}>
         <p>{status}</p>
-        {session?.error && <p className="window-viewer__detail">{session.error}</p>}
+        {session?.error && <p className="window-viewer__detail">{shareErrorText(session.error)}</p>}
       </div>}
     </div>
     <footer className="window-viewer__toolbar">
       <span title={session?.source_window.title}>{session?.source_window.app_name ?? 'Oink'}</span>
       {!inputCompatible && <span role="status">{tr('请更新系统浏览器组件以启用窗口控制')}</span>}
-      <Button size="sm" onClick={() => { void viewer.stop().catch(() => { void shell.close(); }); }}>
-        {ended ? tr('关闭') : tr('停止共享窗口')}
-      </Button>
+      <span className="window-viewer__actions">
+        {!ended && <Button size="sm" onClick={() => {
+          const next = !fullscreen;
+          void viewer.fullscreen(next).then(() => setFullscreen(next)).catch(() => {});
+        }}>
+          {fullscreen ? tr('退出全屏') : tr('全屏')}
+        </Button>}
+        <Button size="sm" onClick={() => { void viewer.stop().catch(() => { void shell.close(); }); }}>
+          {ended ? tr('关闭') : tr('停止共享窗口')}
+        </Button>
+      </span>
     </footer>
   </main></OinkProvider>;
 }

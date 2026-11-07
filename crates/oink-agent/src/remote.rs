@@ -445,6 +445,13 @@ impl AgentApi for RemoteApi {
     fn window_share_surface(&self, surface: oink_foundation::window_share::WindowSurface) -> ApiResult<()> {
         self.call(Request::WindowShareSurface { surface })
     }
+    fn window_share_viewer_size(
+        &self,
+        session_id: String,
+        size: oink_foundation::window_share::ViewerSize,
+    ) -> ApiResult<()> {
+        self.call(Request::WindowShareViewerSize { session_id, size })
+    }
     fn window_share_stop(&self, session_id: String) -> ApiResult<()> {
         self.call(Request::WindowShareStop { session_id })
     }

@@ -1,5 +1,7 @@
 //! One owner for capture, paired signaling, viewer state and terminal input.
 //! The first release permits one share per device; identities remain session scoped.
+mod layout_restore;
+mod screen;
 pub(crate) mod wire;
 use crate::{
     api::{ApiError, ApiEvent, ApiResult},
@@ -7,8 +9,10 @@ use crate::{
     streams::{StreamModule, window_share::WindowStreams},
     threads::input::InputCommand,
 };
+use layout_restore::LayoutGuard;
 use oink_foundation::{DeviceId, window_share::*};
 use oink_network::link::{ModuleEvent, ModulePort};
+use screen::ExtendedScreen;
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -16,6 +20,23 @@ use std::{
 };
 use tokio::sync::mpsc;
 use wire::Action;
+
+/// Viewer sizes arrive continuously while a window is dragged; resize the
+/// extended display once the size has settled.
+const RESIZE_SETTLE: Duration = Duration::from_millis(300);
+
+struct Prepared {
+    sender: Arc<oink_video::Sender>,
+    sdp: String,
+    screen: Arc<Mutex<ExtendedScreen>>,
+    layout: LayoutGuard,
+    geometry: WindowGeometry,
+}
+struct Resized {
+    rect: WindowRect,
+    points: (u32, u32),
+    viewer: ViewerSize,
+}
 
 fn invalid(message: impl Into<String>) -> ApiError {
     ApiError::InvalidArgument {
@@ -51,7 +72,17 @@ enum Command {
     },
     Prepared {
         id: String,
-        result: Result<(Arc<oink_video::Sender>, String), String>,
+        result: Result<Prepared, String>,
+    },
+    /// Viewer side: the local picture area changed.
+    ViewerSize {
+        id: String,
+        size: ViewerSize,
+    },
+    /// Source side: the extended display finished resizing.
+    Resized {
+        id: String,
+        result: Result<Resized, String>,
     },
     Answered {
         id: String,
@@ -104,6 +135,15 @@ impl Handle {
             return Err(invalid("Invalid window-share answer"));
         }
         self.request(|reply| Command::Answer { id, sdp, reply })
+    }
+    /// Reports the viewer's picture area so the source can match its extended display.
+    pub fn viewer_size(&self, id: String, size: ViewerSize) -> ApiResult<()> {
+        if !valid_session_id(&id) || !size.valid() {
+            return Err(invalid("Invalid viewer size"));
+        }
+        self.tx
+            .try_send(Command::ViewerSize { id, size })
+            .map_err(|_| unavailable("Window sharing is busy or stopped"))
     }
     pub fn surface(&self, mut surface: WindowSurface) -> ApiResult<()> {
         if !valid_session_id(&surface.session_id) {
@@ -181,6 +221,13 @@ impl Handle {
 struct Session {
     view: WindowSession,
     sender: Option<Arc<oink_video::Sender>>,
+    /// Source only: the extended display and the window moved onto it.
+    screen: Option<Arc<Mutex<ExtendedScreen>>>,
+    /// Source only: restores the peer's layout position once the display is gone.
+    layout: Option<LayoutGuard>,
+    /// Source: the latest requested viewer size. Viewer: the last size sent.
+    viewer: Option<ViewerSize>,
+    resizing: bool,
     preparing: Option<tokio::task::JoinHandle<()>>,
     input_active: bool,
     last_input: u64,
@@ -206,6 +253,7 @@ struct Owner {
     retired: VecDeque<String>,
     updates: Arc<Mutex<CaptureUpdate>>,
     update_wake: Arc<tokio::sync::Notify>,
+    resize_deadline: Option<tokio::time::Instant>,
 }
 impl Owner {
     fn publish(&self) {
@@ -244,6 +292,13 @@ impl Owner {
         if let Some(sender) = session.sender.take() {
             sender.close().await;
         }
+        if let Some(screen) = session.screen.take() {
+            // Restores the window and removes the display; native work blocks.
+            let _ = tokio::task::spawn_blocking(move || drop(screen)).await;
+        }
+        // Restores the peer's layout position once the display has left the layout.
+        drop(session.layout.take());
+        self.resize_deadline = None;
         session.view.state = if error.is_some() {
             WindowState::Failed
         } else {
@@ -288,13 +343,14 @@ impl Owner {
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|e| unavailable(e.to_string()))?;
         let id = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-        let scale = (1280.0 / window.rect.width).min(720.0 / window.rect.height).min(1.0);
+        // Placeholder until the extended display exists; the offer carries its real rectangle.
+        let (width, height) = encode_size(DEFAULT_SCREEN_POINTS, None);
         let geometry = WindowGeometry {
             revision: 1,
             rtp_timestamp: None,
             rect: window.rect,
-            width: ((window.rect.width * scale) as u32 / 2 * 2).max(2),
-            height: ((window.rect.height * scale) as u32 / 2 * 2).max(2),
+            width,
+            height,
         };
         let view = WindowSession {
             id: id.clone(),
@@ -321,27 +377,64 @@ impl Owner {
             wake.notify_one();
         });
         let tx = self.handle.tx.clone();
+        let mut layout = LayoutGuard::capture(&self.node, peer);
         let task = tokio::spawn(async move {
             let result = tokio::time::timeout(Duration::from_secs(20), async {
-                let sender = Arc::new(
-                    oink_video::Sender::start(window, media_peer_address, on_geometry, on_error)
+                // A detached blocking open still drops (and so cleans up) its screen
+                // if this task is cancelled or times out meanwhile.
+                let (screen, rect) =
+                    tokio::task::spawn_blocking(move || ExtendedScreen::open(peer, &window, DEFAULT_SCREEN_POINTS))
                         .await
-                        .map_err(|e| e.to_string())?,
-                );
-                let sdp = sender.offer().await.map_err(|e| e.to_string())?;
-                if !wire::valid_sdp(&sdp) {
-                    sender.close().await;
-                    return Err("The video offer exceeds the supported size".to_string());
-                }
-                Ok((sender, sdp))
+                        .map_err(|e| e.to_string())??;
+                let geometry = WindowGeometry {
+                    revision: 1,
+                    rtp_timestamp: None,
+                    rect,
+                    width,
+                    height,
+                };
+                let display = screen.display_id();
+                let screen = Arc::new(Mutex::new(screen));
+                layout.opened().await;
+                let started =
+                    oink_video::Sender::start(display, geometry, media_peer_address, on_geometry, on_error).await;
+                let sender = match started {
+                    Ok(sender) => Arc::new(sender),
+                    Err(error) => {
+                        let _ = tokio::task::spawn_blocking(move || drop(screen)).await;
+                        return Err(error.to_string());
+                    }
+                };
+                let sdp = match sender.offer().await {
+                    Ok(sdp) if wire::valid_sdp(&sdp) => sdp,
+                    offer => {
+                        sender.close().await;
+                        let _ = tokio::task::spawn_blocking(move || drop(screen)).await;
+                        return Err(offer.map_or_else(
+                            |e| e.to_string(),
+                            |_| "The video offer exceeds the supported size".into(),
+                        ));
+                    }
+                };
+                Ok(Prepared {
+                    sender,
+                    sdp,
+                    screen,
+                    layout,
+                    geometry,
+                })
             })
             .await
-            .unwrap_or_else(|_| Err("Window capture preparation timed out".into()));
+            .unwrap_or_else(|_| Err("Extended display preparation timed out".into()));
             let _ = tx.send(Command::Prepared { id, result }).await;
         });
         self.session = Some(Session {
             view: view.clone(),
             sender: None,
+            screen: None,
+            layout: None,
+            viewer: None,
+            resizing: false,
             preparing: Some(task),
             input_active: false,
             last_input: 0,
@@ -350,7 +443,7 @@ impl Owner {
         self.publish();
         Ok(view)
     }
-    async fn prepared(&mut self, id: String, result: Result<(Arc<oink_video::Sender>, String), String>) {
+    async fn prepared(&mut self, id: String, result: Result<Prepared, String>) {
         let cancelled = lock(&self.handle.stop_request).as_ref() == Some(&id);
         if cancelled {
             self.close(None, true).await;
@@ -363,7 +456,13 @@ impl Owner {
         {
             return;
         }
-        let (sender, sdp) = match result {
+        let Prepared {
+            sender,
+            sdp,
+            screen,
+            layout,
+            geometry,
+        } = match result {
             Ok(value) => value,
             Err(error) => {
                 self.close(Some(error), true).await;
@@ -376,6 +475,9 @@ impl Owner {
             .filter(|(session_id, geometry)| session_id == &id && geometry.valid())
             .map(|(_, geometry)| *geometry);
         let session = self.session.as_mut().expect("validated session");
+        // The extended display replaces the placeholder; an RTP-anchored copy of
+        // the same revision may already have arrived from the sender.
+        session.view.geometry = geometry;
         if let Some(geometry) = latest
             && geometry_newer(session.view.geometry, geometry)
         {
@@ -383,6 +485,12 @@ impl Owner {
         }
         session.preparing = None;
         session.sender = Some(sender);
+        session.screen = Some(screen);
+        session.layout = Some(layout);
+        if session.viewer.is_some() {
+            self.resize_deadline = Some(tokio::time::Instant::now());
+        }
+        let session = self.session.as_mut().expect("validated session");
         let peer = session.view.peer;
         let action = Action::Offer {
             id,
@@ -407,6 +515,21 @@ impl Owner {
                 }
             }
             Command::Prepared { id, result } => self.prepared(id, result).await,
+            Command::ViewerSize { id, size } => {
+                let Some(session) = self.session.as_mut().filter(|s| {
+                    s.view.id == id
+                        && s.view.direction == WindowDirection::Viewer
+                        && matches!(s.view.state, WindowState::Connecting | WindowState::Ready)
+                        && s.viewer != Some(size)
+                }) else {
+                    return;
+                };
+                let peer = session.view.peer;
+                if self.streams.send(peer, &Action::ViewerSize { id, size }).is_ok() {
+                    session.viewer = Some(size);
+                }
+            }
+            Command::Resized { id, result } => self.resized(id, result).await,
             Command::Answered { id, result } => {
                 let cancelled = lock(&self.handle.stop_request).as_ref() == Some(&id);
                 if cancelled {
@@ -538,6 +661,10 @@ impl Owner {
                     error: None,
                 },
                 sender: None,
+                screen: None,
+                layout: None,
+                viewer: None,
+                resizing: false,
                 preparing: None,
                 input_active: false,
                 last_input: 0,
@@ -554,6 +681,16 @@ impl Owner {
             return;
         }
         match action {
+            Action::ViewerSize { size, .. } => {
+                if let Some(session) = self
+                    .session
+                    .as_mut()
+                    .filter(|s| s.view.direction == WindowDirection::Source)
+                {
+                    session.viewer = Some(size);
+                    self.resize_deadline = Some(tokio::time::Instant::now() + RESIZE_SETTLE);
+                }
+            }
             Action::Answer { sdp, .. } => {
                 let Some(session) = self.session.as_mut().filter(|s| {
                     s.view.direction == WindowDirection::Source
@@ -588,6 +725,86 @@ impl Owner {
             }
             Action::Input { input } => self.receive_input(peer, input).await,
             Action::Offer { .. } => {}
+        }
+    }
+    /// Starts resizing the extended display to the latest viewer size, if needed.
+    fn apply_resize(&mut self) {
+        self.resize_deadline = None;
+        let Some(session) = self.session.as_mut().filter(|s| {
+            s.view.direction == WindowDirection::Source
+                && !matches!(s.view.state, WindowState::Closed | WindowState::Failed)
+        }) else {
+            return;
+        };
+        let (Some(viewer), Some(screen), false) = (session.viewer, session.screen.clone(), session.resizing) else {
+            return;
+        };
+        if session.sender.is_none() {
+            return;
+        }
+        let points = screen_points(viewer);
+        let encoded = encode_size(points, Some(viewer));
+        let current = lock(&screen).points();
+        if current == points && (session.view.geometry.width, session.view.geometry.height) == encoded {
+            return;
+        }
+        session.resizing = true;
+        let tx = self.handle.tx.clone();
+        let id = session.view.id.clone();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                let rect = lock(&screen).resize(points)?;
+                Ok(Resized { rect, points, viewer })
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+            let _ = tx.send(Command::Resized { id, result }).await;
+        });
+    }
+    async fn resized(&mut self, id: String, result: Result<Resized, String>) {
+        let Some(session) = self
+            .session
+            .as_mut()
+            .filter(|s| s.view.id == id && s.view.direction == WindowDirection::Source)
+        else {
+            return;
+        };
+        session.resizing = false;
+        let resized = match result {
+            Ok(resized) => resized,
+            Err(error) => {
+                // The display keeps its previous size and the stream continues.
+                tracing::warn!(%error, "extended display resize failed");
+                return;
+            }
+        };
+        let (width, height) = encode_size(resized.points, Some(resized.viewer));
+        let geometry = WindowGeometry {
+            revision: session.view.geometry.revision + 1,
+            rtp_timestamp: None,
+            rect: resized.rect,
+            width,
+            height,
+        };
+        let Some(sender) = session.sender.clone() else {
+            return;
+        };
+        if let Err(error) = sender.resize(geometry) {
+            self.close(Some(error.to_string()), true).await;
+            return;
+        }
+        let session = self.session.as_mut().expect("validated resize session");
+        session.view.geometry = geometry;
+        session.input_active = false;
+        self.input(InputCommand::WindowShareRelease { session_id: id });
+        self.publish();
+        // A newer size may have arrived while the display was resizing.
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.viewer.is_some_and(|v| v != resized.viewer))
+        {
+            self.resize_deadline = Some(tokio::time::Instant::now());
         }
     }
     async fn receive_input(&mut self, peer: DeviceId, input: WindowInput) {
@@ -642,62 +859,15 @@ impl Owner {
             }
             return;
         }
-        let installing = !session.input_active;
-        if installing || needs_active_window(&input.event) {
-            let source_window = session.view.source_window.clone();
-            let expected = session.view.geometry.rect;
-            match tokio::time::timeout(
-                Duration::from_secs(2),
-                tokio::task::spawn_blocking(move || oink_video::capture::activate_window(&source_window)),
-            )
-            .await
-            {
-                Ok(Ok(Ok(rect))) if rect == expected => {}
-                Ok(Ok(Ok(_))) => {
-                    self.input(InputCommand::WindowShareRelease {
-                        session_id: input.session_id.clone(),
-                    });
-                    if let Some(session) = self.session.as_mut() {
-                        session.input_active = false;
-                        session.last_input = input.sequence;
-                    }
-                    return;
-                }
-                Ok(Ok(Err(e))) => {
-                    self.close(Some(e.to_string()), true).await;
-                    return;
-                }
-                Ok(Err(e)) => {
-                    self.close(Some(e.to_string()), true).await;
-                    return;
-                }
-                Err(_) => {
-                    self.close(Some("The source window did not activate in time".into()), true)
-                        .await;
-                    return;
-                }
-            }
-            let cancelled = lock(&self.handle.stop_request).as_ref() == Some(&input.session_id);
-            if cancelled
-                || self.node.link_config().map(|g| g.applied().paused).unwrap_or(true)
-                || !self.streams.supported(peer)
-            {
-                self.close(None, true).await;
-                return;
-            }
-            let dnd_active = self.node.input_thread().is_ok_and(|thread| thread.status().dnd_active);
-            if drag_blocks_input(dnd_active, &input.event) {
-                self.close(Some(NATIVE_DRAG_CONFLICT.into()), true).await;
-                return;
-            }
-            if installing {
-                let s = self.session.as_ref().expect("session held by owner");
-                self.input(InputCommand::WindowShareSource {
-                    session_id: s.view.id.clone(),
-                    peer,
-                    geometry: s.view.geometry,
-                });
-            }
+        // The extended display behaves like any monitor: macOS focuses whatever
+        // the injected pointer clicks, so input needs no window activation.
+        if !session.input_active {
+            let (session_id, geometry) = (session.view.id.clone(), session.view.geometry);
+            self.input(InputCommand::WindowShareSource {
+                session_id,
+                peer,
+                geometry,
+            });
         }
         if let Some(session) = self.session.as_mut() {
             session.input_active = true;
@@ -779,13 +949,16 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
         retired: VecDeque::new(),
         updates: Default::default(),
         update_wake: update_wake.clone(),
+        resize_deadline: None,
     };
     let task = tokio::spawn(async move {
         let mut timer = tokio::time::interval(Duration::from_secs(1));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
+            let resize_at = owner.resize_deadline;
             tokio::select! {
                 _=stop.changed()=>break,
+                _=tokio::time::sleep_until(resize_at.unwrap_or_else(tokio::time::Instant::now)), if resize_at.is_some()=>owner.apply_resize(),
                 _=wake.notified()=>{},
                 _=update_wake.notified()=>owner.captured().await,
                 _=timer.tick()=>{if owner.session.as_ref().is_some_and(|s|s.view.state==WindowState::Connecting&&s.opened.elapsed()>Duration::from_secs(30)){owner.close(Some("Video negotiation timed out".into()),true).await;}},
@@ -875,9 +1048,6 @@ fn release_only(event: &WindowInputEvent) -> bool {
         _ => false,
     }
 }
-fn needs_active_window(event: &WindowInputEvent) -> bool {
-    !matches!(event, WindowInputEvent::Pointer { .. }) && !release_only(event)
-}
 
 const NATIVE_DRAG_CONFLICT: &str = "Finish the current cross-device drag before controlling a shared window";
 fn drag_blocks_input(dnd_active: bool, event: &WindowInputEvent) -> bool {
@@ -947,13 +1117,13 @@ mod tests {
         assert!(geometry_newer(anchored, changed));
     }
     #[test]
-    fn releasing_keys_never_requires_reactivating_the_source_application() {
+    fn releases_are_recognized_as_cleanup_only() {
         use oink_foundation::input::{KeyCode, MouseButton};
-        assert!(needs_active_window(&WindowInputEvent::Key {
+        assert!(!release_only(&WindowInputEvent::Key {
             code: KeyCode::LEFT_CTRL,
             pressed: true
         }));
-        assert!(!needs_active_window(&WindowInputEvent::Key {
+        assert!(release_only(&WindowInputEvent::Key {
             code: KeyCode::LEFT_CTRL,
             pressed: false
         }));
@@ -961,7 +1131,7 @@ mod tests {
             button: MouseButton::Left,
             pressed: false
         }));
-        assert!(!needs_active_window(&WindowInputEvent::Pointer { u: 0.5, v: 0.5 }));
+        assert!(!release_only(&WindowInputEvent::Pointer { u: 0.5, v: 0.5 }));
     }
     #[test]
     fn native_drag_blocks_new_window_input_but_preserves_cleanup() {

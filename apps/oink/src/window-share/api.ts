@@ -16,4 +16,5 @@ export const viewer = {
   answer: (sdp: string) => transport.shell<void>('viewer_answer', { generation: generation(), sdp }),
   bounds: (bounds: ViewerBounds) => transport.shell<void>('viewer_bounds', { generation: generation(), bounds }),
   stop: (closeWindow = true) => transport.shell<void>('viewer_stop', { generation: generation(), closeWindow }),
+  fullscreen: (fullscreen: boolean) => transport.shell<void>('viewer_fullscreen', { generation: generation(), fullscreen }),
 };

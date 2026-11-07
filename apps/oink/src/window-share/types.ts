@@ -29,6 +29,9 @@ export interface ViewerBounds {
   viewport_height: number;
   geometry_revision: number;
   media_ready: boolean;
+  /** The whole picture area in CSS pixels; the Mac's extended display follows it. */
+  stage_width: number;
+  stage_height: number;
 }
 export type WindowShareEvent = { type: 'window_share'; data: { session: WindowSession } };
 

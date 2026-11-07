@@ -59,6 +59,7 @@ import type { SectionId } from './settings/schema';
 import { problemText, tr, useLanguage } from './i18n';
 import { version } from './version';
 import { windowShare } from './window-share/api';
+import { shareErrorText } from './window-share/errors';
 import { WindowShareDialog } from './window-share/WindowShareDialog';
 import type { WindowSession } from './window-share/types';
 import './settings/settings.css';
@@ -140,7 +141,7 @@ export function App() {
                 else next.set(session.id, session);
                 return next;
             });
-            if (session.state === 'failed') toast.danger({ title: tr('无法共享窗口'), description: session.error ?? tr('窗口连接已中断') });
+            if (session.state === 'failed') toast.danger({ title: tr('无法共享窗口'), description: session.error ? shareErrorText(session.error) : tr('窗口连接已中断') });
         });
         void windowShare.sessions().then(sessions => {
             if (active) setSourceWindows(previous => {

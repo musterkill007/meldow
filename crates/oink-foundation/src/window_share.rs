@@ -9,6 +9,13 @@ use serde::{Deserialize, Serialize};
 pub const CAPABILITY: &str = "oink.window-share/1";
 pub const MAX_SDP_BYTES: usize = 8 * 1024;
 
+/// Largest encoded frame; also the largest extended display in points.
+pub const MAX_VIDEO: (u32, u32) = (3840, 2160);
+/// Smallest extended display in points; a smaller viewer is letterboxed.
+pub const MIN_SCREEN_POINTS: (u32, u32) = (640, 400);
+/// Extended display size before the viewer has reported its own size.
+pub const DEFAULT_SCREEN_POINTS: (u32, u32) = (1600, 900);
+
 pub fn valid_session_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
@@ -66,9 +73,48 @@ impl WindowGeometry {
             && self.rect.valid()
             && self.width > 0
             && self.height > 0
-            && self.width <= 1280
-            && self.height <= 720
+            && self.width <= MAX_VIDEO.0
+            && self.height <= MAX_VIDEO.1
     }
+}
+
+/// The viewer's picture area in physical pixels and its display scale (DPI / 96).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewerSize {
+    pub width: u32,
+    pub height: u32,
+    pub scale: f64,
+}
+impl ViewerSize {
+    pub fn valid(self) -> bool {
+        (1..=16384).contains(&self.width)
+            && (1..=16384).contains(&self.height)
+            && self.scale.is_finite()
+            && (0.5..=4.0).contains(&self.scale)
+    }
+}
+
+/// Extended-display size in points: the viewer's size in its own logical pixels,
+/// so interface elements look the same size on both machines.
+pub fn screen_points(viewer: ViewerSize) -> (u32, u32) {
+    let fit = |pixels: u32, min: u32, max: u32| ((pixels as f64 / viewer.scale).round() as u32).clamp(min, max);
+    (
+        fit(viewer.width, MIN_SCREEN_POINTS.0, MAX_VIDEO.0),
+        fit(viewer.height, MIN_SCREEN_POINTS.1, MAX_VIDEO.1),
+    )
+}
+
+/// Encoded frame size for an extended display: the viewer's physical pixels when
+/// known (no rescaling on the receiver), otherwise the display's point size,
+/// keeping the display's aspect ratio, within [`MAX_VIDEO`], with even sides.
+pub fn encode_size(points: (u32, u32), viewer: Option<ViewerSize>) -> (u32, u32) {
+    let (pw, ph) = (points.0.max(2) as f64, points.1.max(2) as f64);
+    let target = viewer.map_or(pw, |v| v.width as f64);
+    let mut scale = target / pw;
+    scale = scale.min(MAX_VIDEO.0 as f64 / pw).min(MAX_VIDEO.1 as f64 / ph);
+    let even = |value: f64| ((value.floor() as u32) / 2 * 2).max(2);
+    (even(pw * scale), even(ph * scale))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +308,50 @@ mod tests {
             *wheel_steps = Some(crate::Point { x: 0., y: 1_000_001. });
         }
         assert!(!input.valid());
+    }
+    #[test]
+    fn extended_display_follows_viewer_logical_size_within_bounds() {
+        let viewer = |width, height, scale| ViewerSize { width, height, scale };
+        assert_eq!(screen_points(viewer(2560, 1440, 1.0)), (2560, 1440));
+        assert_eq!(screen_points(viewer(2560, 1440, 1.5)), (1707, 960));
+        assert_eq!(screen_points(viewer(3840, 2160, 2.0)), (1920, 1080));
+        assert_eq!(screen_points(viewer(300, 200, 1.0)), MIN_SCREEN_POINTS);
+        assert_eq!(screen_points(viewer(8000, 5000, 1.0)), MAX_VIDEO);
+    }
+    #[test]
+    fn encode_size_matches_viewer_pixels_and_stays_even_and_bounded() {
+        let viewer = |width, height, scale| Some(ViewerSize { width, height, scale });
+        assert_eq!(encode_size((1600, 900), None), (1600, 900));
+        assert_eq!(encode_size((1707, 960), viewer(2560, 1440, 1.5)), (2560, 1438));
+        assert_eq!(encode_size((1920, 1080), viewer(3840, 2160, 2.0)), (3840, 2160));
+        assert_eq!(encode_size((2560, 1440), viewer(5120, 2880, 1.0)), MAX_VIDEO);
+        assert_eq!(encode_size((1920, 1080), viewer(1280, 720, 1.0)), (1280, 720));
+        let (w, h) = encode_size((3840, 2160), viewer(7680, 4320, 2.0));
+        assert!(w <= MAX_VIDEO.0 && h <= MAX_VIDEO.1 && w % 2 == 0 && h % 2 == 0);
+        assert!(
+            !ViewerSize {
+                width: 0,
+                height: 10,
+                scale: 1.0
+            }
+            .valid()
+        );
+        assert!(
+            !ViewerSize {
+                width: 10,
+                height: 10,
+                scale: f64::NAN
+            }
+            .valid()
+        );
+        assert!(
+            ViewerSize {
+                width: 1920,
+                height: 1080,
+                scale: 1.25
+            }
+            .valid()
+        );
     }
     #[test]
     fn session_names_and_geometry_reject_unbounded_or_nonfinite_values() {

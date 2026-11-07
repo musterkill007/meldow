@@ -6,7 +6,7 @@ import { ViewerApp } from './ViewerApp';
 import type { WindowSession } from './types';
 
 const native = vi.hoisted(() => ({
-  attach: vi.fn(), answer: vi.fn(), bounds: vi.fn(), stop: vi.fn(),
+  attach: vi.fn(), answer: vi.fn(), bounds: vi.fn(), stop: vi.fn(), fullscreen: vi.fn(),
   ready: vi.fn(), close: vi.fn(), unlisten: vi.fn(),
   session: null as null | ((event: { payload: WindowSession }) => void),
 }));
@@ -58,6 +58,7 @@ beforeEach(() => {
   });
   native.bounds.mockResolvedValue(undefined);
   native.stop.mockResolvedValue(undefined);
+  native.fullscreen.mockResolvedValue(undefined);
   vi.stubGlobal('RTCPeerConnection', Peer);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
@@ -165,4 +166,19 @@ it.each([true, false])('uses an attach offer only when the newer pending session
   if (sameSession) {
     expect(Peer.instances[0].setRemoteDescription).toHaveBeenCalledExactlyOnceWith({ type: 'offer', sdp: 'source-offer' });
   }
+});
+
+it('reports the whole stage so the Mac extended display can match the picture area', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, width: 1280, height: 676 } as DOMRect);
+  await openViewer();
+  const last = native.bounds.mock.calls.at(-1)?.[0];
+  expect(last).toMatchObject({ stage_width: 1280, stage_height: 676 });
+});
+
+it('toggles native full screen from the toolbar', async () => {
+  const view = await openViewer();
+  await act(async () => { fireEvent.click(view.getByText('Full screen')); });
+  expect(native.fullscreen).toHaveBeenCalledExactlyOnceWith(true);
+  await act(async () => { fireEvent.click(view.getByText('Exit full screen')); });
+  expect(native.fullscreen).toHaveBeenLastCalledWith(false);
 });

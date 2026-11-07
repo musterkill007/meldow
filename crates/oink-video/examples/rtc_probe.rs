@@ -1,8 +1,10 @@
-//! Browser interoperability probe using an encoded fixture or an explicitly selected window.
+//! Browser interoperability probe using an encoded fixture or a live extended display.
 //! Usage: cargo run -p oink-video --features test-support --example rtc_probe -- file.h264
-//! Or explicitly capture one selected window: rtc_probe --window-id 123
-//! Input must be 1280x720/30 H.264 constrained-baseline level 3.1, with AUDs and
-//! repeated SPS/PPS on IDRs. The listener binds only to loopback and uses a random path.
+//! Or create an extended display (optionally moving one window onto it) and stream it:
+//! rtc_probe --display [--window-id 123] [--size 1600x900]
+//! `POST resize?w=W&h=H&scale=S` then behaves like a viewer reporting its size.
+//! A fixture must be 1280x720/30 H.264 constrained baseline with AUDs and repeated
+//! SPS/PPS on IDRs. The listener binds only to loopback and uses a random path.
 
 #[cfg(not(target_os = "macos"))]
 fn main() -> anyhow::Result<()> {
@@ -18,7 +20,7 @@ fn main() -> anyhow::Result<()> {
             .build()?
             .block_on(probe::run())
     };
-    if std::env::args().nth(1).as_deref() == Some("--window-id") {
+    if std::env::args().nth(1).as_deref() == Some("--display") {
         appkit_host::run(run)
     } else {
         run()
@@ -36,8 +38,23 @@ mod appkit_host {
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
         static kCFRunLoopDefaultMode: *const c_void;
+        static kCFRunLoopCommonModes: *const c_void;
         fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source: u8) -> i32;
+        fn CFRunLoopGetMain() -> *mut c_void;
+        fn CFAbsoluteTimeGetCurrent() -> f64;
+        fn CFRunLoopTimerCreate(
+            allocator: *const c_void,
+            fire_date: f64,
+            interval: f64,
+            flags: usize,
+            order: isize,
+            callout: extern "C" fn(*mut c_void, *mut c_void),
+            context: *mut c_void,
+        ) -> *mut c_void;
+        fn CFRunLoopAddTimer(run_loop: *mut c_void, timer: *mut c_void, mode: *const c_void);
     }
+
+    extern "C" fn keep_alive(_timer: *mut c_void, _info: *mut c_void) {}
     #[link(name = "objc")]
     unsafe extern "C" {
         fn objc_autoreleasePoolPush() -> *mut c_void;
@@ -70,6 +87,21 @@ mod appkit_host {
             unsafe { NSApplicationLoad() },
             "could not initialize the AppKit capture host"
         );
+        // A run loop without sources returns immediately and never drains the
+        // main dispatch queue, which extended-display configuration relies on.
+        // SAFETY: Main-thread CoreFoundation calls; the timer lives for the process.
+        unsafe {
+            let timer = CFRunLoopTimerCreate(
+                std::ptr::null(),
+                CFAbsoluteTimeGetCurrent() + 1.0,
+                1.0,
+                0,
+                0,
+                keep_alive,
+                std::ptr::null_mut(),
+            );
+            CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+        }
         let worker = std::thread::Builder::new()
             .name("oink-video-probe".into())
             .spawn(work)?;
@@ -93,7 +125,10 @@ mod appkit_host {
 #[cfg(target_os = "macos")]
 mod probe {
     use anyhow::{Context, Result, bail, ensure};
-    use oink_foundation::window_share::{MAX_SDP_BYTES, WindowGeometry, WindowRect};
+    use oink_foundation::window_share::{
+        DEFAULT_SCREEN_POINTS, MAX_SDP_BYTES, ViewerSize, WindowGeometry, WindowInfo, WindowRect, encode_size,
+        screen_points,
+    };
     use oink_video::{
         Sender,
         capture::{self, EncodedFrame},
@@ -107,8 +142,16 @@ mod probe {
     const PERIOD: Duration = Duration::from_nanos(33_333_333);
     const MAX_FIXTURE_BYTES: u64 = 32 * 1024 * 1024;
 
+    /// The live extended display, its geometry revision and an optionally moved window.
+    struct Extended {
+        display: capture::VirtualDisplay,
+        revision: Mutex<u64>,
+        moved: Option<(WindowInfo, WindowRect)>,
+    }
+
     struct App {
         sender: Sender,
+        extended: Option<Arc<Extended>>,
         token: String,
         origin: String,
         status: Arc<Mutex<String>>,
@@ -118,7 +161,7 @@ mod probe {
 
     pub async fn run() -> Result<()> {
         let mut args = std::env::args().skip(1);
-        let source = args.next().context("provide an H.264 fixture path or --window-id ID")?;
+        let source = args.next().context("provide an H.264 fixture path or --display")?;
         let status = Arc::new(Mutex::new("等待连接".to_owned()));
         let errors = Arc::clone(&status);
         let geometry = Arc::new(Mutex::new(None));
@@ -126,26 +169,64 @@ mod probe {
         let on_geometry: Arc<dyn Fn(WindowGeometry) + Send + Sync> =
             Arc::new(move |value| *updates.lock().unwrap() = Some(value));
         let on_error: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |error| *errors.lock().unwrap() = error);
-        let (sender, fixture) = if source == "--window-id" {
-            let id = args
-                .next()
-                .context("--window-id requires an explicit numeric ID")?
-                .parse::<u32>()?;
-            let window = tokio::task::spawn_blocking(capture::windows)
-                .await??
-                .into_iter()
-                .find(|window| window.id == id)
-                .context("selected window is unavailable")?;
-            (
-                Sender::start(
-                    window,
-                    std::net::SocketAddr::from(([127, 0, 0, 1], 9)),
-                    on_geometry,
-                    on_error,
-                )
-                .await?,
-                None,
+        let (sender, fixture, extended) = if source == "--display" {
+            let (mut window_id, mut points) = (None, DEFAULT_SCREEN_POINTS);
+            while let Some(flag) = args.next() {
+                let value = args.next().with_context(|| format!("{flag} requires a value"))?;
+                match flag.as_str() {
+                    "--window-id" => window_id = Some(value.parse::<u32>()?),
+                    "--size" => {
+                        let (w, h) = value.split_once('x').context("--size expects WxH")?;
+                        points = (w.parse()?, h.parse()?);
+                    }
+                    _ => bail!("unknown option {flag}"),
+                }
+            }
+            let (extended, geometry) = tokio::task::spawn_blocking(move || -> Result<_> {
+                let display = capture::VirtualDisplay::create(0x0b0e, points)?;
+                let rect = display.bounds().context("extended display has no bounds")?;
+                let moved = match window_id {
+                    Some(id) => {
+                        let window = capture::windows()?
+                            .into_iter()
+                            .find(|window| window.id == id)
+                            .context("selected window is unavailable")?;
+                        let original = capture::move_window_to_display(&window, rect)?;
+                        Some((window, original))
+                    }
+                    None => None,
+                };
+                let (width, height) = encode_size(points, None);
+                let geometry = WindowGeometry {
+                    revision: 1,
+                    rtp_timestamp: None,
+                    rect,
+                    width,
+                    height,
+                };
+                eprintln!(
+                    "extended display {} at {rect:?}, encoding {width}x{height}",
+                    display.id()
+                );
+                Ok((
+                    Arc::new(Extended {
+                        display,
+                        revision: Mutex::new(1),
+                        moved,
+                    }),
+                    geometry,
+                ))
+            })
+            .await??;
+            let sender = Sender::start(
+                extended.display.id(),
+                geometry,
+                std::net::SocketAddr::from(([127, 0, 0, 1], 9)),
+                on_geometry,
+                on_error,
             )
+            .await?;
+            (sender, None, Some(extended))
         } else {
             ensure!(
                 std::fs::metadata(&source)?.len() <= MAX_FIXTURE_BYTES,
@@ -153,7 +234,7 @@ mod probe {
             );
             let units = access_units(&std::fs::read(source)?)?;
             let (sender, input) = Sender::from_encoded(on_geometry, on_error).await?;
-            (sender, Some((input, units)))
+            (sender, Some((input, units)), None)
         };
         let (stop, mut stopping) = watch::channel(false);
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -163,6 +244,7 @@ mod probe {
         let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
         let app = Arc::new(App {
             sender,
+            extended,
             token,
             origin,
             status,
@@ -214,6 +296,14 @@ mod probe {
         app.stop.send_replace(true);
         let _ = feed.await;
         app.sender.close().await;
+        if let Some(extended) = app.extended.clone() {
+            tokio::task::spawn_blocking(move || {
+                if let Some((window, frame)) = &extended.moved {
+                    capture::restore_window(window, *frame);
+                }
+            })
+            .await?;
+        }
         Ok(())
     }
 
@@ -262,6 +352,7 @@ mod probe {
                 Ok(sdp) => app.sender.answer(sdp).await.map(|_| (200, "text/plain", "OK".into())),
                 Err(error) => Err(error.into()),
             },
+            ("POST", path) if path.starts_with("resize?") => resize(&app, &path["resize?".len()..]).await,
             ("GET", "status") => Ok((
                 200,
                 "application/json",
@@ -282,6 +373,49 @@ mod probe {
             Ok((status, content_type, body)) => respond(&mut stream, status, content_type, &body).await,
             Err(error) => respond(&mut stream, 400, "text/plain; charset=utf-8", &error.to_string()).await,
         }
+    }
+
+    /// Simulates the viewer reporting its picture size in physical pixels and scale.
+    async fn resize(app: &Arc<App>, query: &str) -> Result<(u16, &'static str, String)> {
+        let extended = app.extended.clone().context("resize needs --display")?;
+        let value = |name: &str| {
+            query
+                .split('&')
+                .find_map(|pair| pair.strip_prefix(name).and_then(|rest| rest.strip_prefix('=')))
+                .map(str::to_owned)
+        };
+        let viewer = ViewerSize {
+            width: value("w").context("missing w")?.parse()?,
+            height: value("h").context("missing h")?.parse()?,
+            scale: value("scale").map_or(Ok(1.0), |s| s.parse())?,
+        };
+        ensure!(viewer.valid(), "invalid viewer size");
+        let points = screen_points(viewer);
+        let display = Arc::clone(&extended);
+        let rect = tokio::task::spawn_blocking(move || -> Result<WindowRect> {
+            display.display.resize(points)?;
+            display.display.bounds().context("extended display has no bounds")
+        })
+        .await??;
+        let (width, height) = encode_size(points, Some(viewer));
+        let revision = {
+            let mut revision = extended.revision.lock().unwrap();
+            *revision += 1;
+            *revision
+        };
+        app.sender.resize(WindowGeometry {
+            revision,
+            rtp_timestamp: None,
+            rect,
+            width,
+            height,
+        })?;
+        Ok((
+            200,
+            "application/json",
+            serde_json::json!({ "points": points, "encode": [width, height], "rect": rect, "revision": revision })
+                .to_string(),
+        ))
     }
 
     struct Request {

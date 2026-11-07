@@ -1,6 +1,6 @@
 use crate::capture::{self, CaptureSession, EncodedFrame};
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use oink_foundation::window_share::{MAX_SDP_BYTES, WindowGeometry, WindowInfo};
+use oink_foundation::window_share::{MAX_SDP_BYTES, WindowGeometry};
 use rtc::ice::mdns::MulticastDnsMode;
 use rtc::interceptor::{Attribute, Interceptor, Packet, Registry, Slot, StreamInfo, TaggedPacket};
 use rtc::media::Sample;
@@ -157,8 +157,10 @@ struct Signaling {
 }
 
 impl Sender {
+    /// Captures display `display` at `geometry` (its global rectangle and encoded size).
     pub async fn start(
-        window: WindowInfo,
+        display: u32,
+        geometry: WindowGeometry,
         peer_address: SocketAddr,
         on_geometry: GeometryCallback,
         on_error: ErrorCallback,
@@ -170,8 +172,9 @@ impl Sender {
         let state = Arc::clone(&sender.state);
         let capture_state = Arc::clone(&state);
         let started = tokio::task::spawn_blocking(move || {
-            capture::start(
-                &window,
+            capture::start_display(
+                display,
+                geometry,
                 Arc::new(move |frame| {
                     if !state.closed.load(Ordering::Acquire)
                         && let Err(error) = frames.push(frame)
@@ -183,7 +186,7 @@ impl Sender {
             )
         })
         .await
-        .context("window capture worker failed")?;
+        .context("display capture worker failed")?;
 
         match started {
             Ok(capture) => {
@@ -197,7 +200,7 @@ impl Sender {
                 if let Some(capture) = pending {
                     tokio::task::spawn_blocking(move || drop(capture)).await.ok();
                     sender.close().await;
-                    bail!("window capture ended while starting");
+                    bail!("display capture ended while starting");
                 }
                 Ok(sender)
             }
@@ -371,6 +374,21 @@ impl Sender {
         self.connection.set_remote_description(answer).await?;
         tracing::info!(candidates = ?candidate_summary(&sdp), "window video answer applied");
         signaling.answer = Some(sdp);
+        Ok(())
+    }
+
+    /// Applies a new display rectangle and/or encoded size. Queued frames of the
+    /// previous geometry are dropped; the next sent frame is a keyframe.
+    pub fn resize(&self, geometry: WindowGeometry) -> Result<()> {
+        self.state.check_open()?;
+        {
+            let capture = lock(&self.capture);
+            capture
+                .as_ref()
+                .context("display capture is not running")?
+                .resize(geometry)?;
+        }
+        self.frames.recover();
         Ok(())
     }
 

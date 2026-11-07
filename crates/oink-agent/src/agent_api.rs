@@ -842,6 +842,17 @@ impl AgentApi for Node {
             .ok_or_else(|| unavailable("Window sharing is not running"))?
             .surface(surface)
     }
+    fn window_share_viewer_size(
+        &self,
+        session_id: String,
+        size: oink_foundation::window_share::ViewerSize,
+    ) -> ApiResult<()> {
+        self.inner
+            .window_share
+            .get()
+            .ok_or_else(|| unavailable("Window sharing is not running"))?
+            .viewer_size(session_id, size)
+    }
     fn window_share_stop(&self, session_id: String) -> ApiResult<()> {
         self.inner
             .window_share

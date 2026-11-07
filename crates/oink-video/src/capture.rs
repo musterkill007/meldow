@@ -1,4 +1,4 @@
-//! macOS single-window capture. Call blocking entry points away from the UI thread.
+//! macOS extended-display capture. Call blocking entry points away from the UI thread.
 //! The host must initialize AppKit on its main thread first; Oink's macOS backend
 //! already owns that application/run-loop lifetime.
 //!
@@ -86,20 +86,61 @@ mod platform {
         unsafe extern "C" fn(*mut c_void, *const u8, usize, u32, *const u8, usize, u64, u64, NativeGeometry);
     type NativeErrorCallback = unsafe extern "C" fn(*mut c_void, *const c_char);
 
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NativeRect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    }
+
     unsafe extern "C" {
         fn oink_video_windows(error: *mut *mut c_char) -> *mut c_char;
-        fn oink_video_activate(window: u32, expected_pid: i32, error: *mut *mut c_char) -> *mut c_char;
-        fn oink_video_start(
+        fn oink_window_move_to_display(
             window: u32,
             expected_pid: i32,
+            x: f64,
+            y: f64,
+            width: f64,
+            height: f64,
+            error: *mut *mut c_char,
+        ) -> *mut c_char;
+        fn oink_window_restore(window: u32, expected_pid: i32, x: f64, y: f64, width: f64, height: f64) -> bool;
+        fn oink_vdisplay_create(
+            serial: u32,
+            width: u32,
+            height: u32,
+            display_id: *mut u32,
+            error: *mut *mut c_char,
+        ) -> *mut c_void;
+        fn oink_vdisplay_resize(handle: *mut c_void, width: u32, height: u32, error: *mut *mut c_char) -> bool;
+        fn oink_vdisplay_bounds(handle: *mut c_void) -> NativeRect;
+        fn oink_vdisplay_destroy(handle: *mut c_void);
+        fn oink_video_start_display(
+            display: u32,
+            geometry: NativeGeometry,
             context: *mut c_void,
             frame: NativeFrameCallback,
             error_callback: NativeErrorCallback,
             error: *mut *mut c_char,
         ) -> *mut c_void;
+        fn oink_video_resize(handle: *mut c_void, geometry: NativeGeometry) -> bool;
         fn oink_video_keyframe(handle: *mut c_void);
         fn oink_video_stop(handle: *mut c_void);
         fn oink_video_free(value: *mut c_char);
+    }
+
+    fn native_geometry(geometry: WindowGeometry) -> NativeGeometry {
+        NativeGeometry {
+            revision: geometry.revision,
+            x: geometry.rect.x,
+            y: geometry.rect.y,
+            width_points: geometry.rect.width,
+            height_points: geometry.rect.height,
+            width: geometry.width,
+            height: geometry.height,
+        }
     }
 
     struct CallbackContext {
@@ -130,6 +171,19 @@ mod platform {
         pub fn request_keyframe(&self) {
             // SAFETY: The native owner remains alive for the lifetime of self.
             unsafe { oink_video_keyframe(self.native.as_ptr()) };
+        }
+        /// Applies a new display rectangle and/or encoded size. Frames of the new
+        /// geometry start with a keyframe; earlier-size frames are discarded natively.
+        pub fn resize(&self, geometry: WindowGeometry) -> Result<()> {
+            if !geometry.valid() || !geometry.width.is_multiple_of(2) || !geometry.height.is_multiple_of(2) {
+                bail!("invalid display capture geometry");
+            }
+            // SAFETY: The native owner remains alive for the lifetime of self; the
+            // change is queued onto its private serial queue.
+            if !unsafe { oink_video_resize(self.native.as_ptr(), native_geometry(geometry)) } {
+                bail!("display capture rejected its new geometry");
+            }
+            Ok(())
         }
     }
     impl Drop for CaptureSession {
@@ -172,28 +226,131 @@ mod platform {
         Ok(windows)
     }
 
-    pub fn activate_window(expected: &WindowInfo) -> Result<WindowRect> {
-        if !expected.valid() {
-            bail!("invalid source window identity");
+    /// Moves `window` onto `display` (global points) and activates it there.
+    /// Returns the window's previous frame for [`restore_window`].
+    pub fn move_window_to_display(window: &WindowInfo, display: WindowRect) -> Result<WindowRect> {
+        if !window.valid() || !display.valid() {
+            bail!("invalid window or display");
         }
         let mut error = std::ptr::null_mut();
-        // SAFETY: This public native operation returns owned C strings.
-        let result = unsafe { oink_video_activate(expected.id, expected.pid, &mut error) };
+        // SAFETY: This native operation returns owned C strings.
+        let result = unsafe {
+            oink_window_move_to_display(
+                window.id,
+                window.pid,
+                display.x,
+                display.y,
+                display.width,
+                display.height,
+                &mut error,
+            )
+        };
         // SAFETY: Consume each allocation exactly once.
         let problem = unsafe { take_string(error) };
         // SAFETY: Consume each allocation exactly once.
         let json = unsafe { take_string(result) };
-        let json = json.ok_or_else(|| anyhow::anyhow!(problem.unwrap_or_else(|| "window activation failed".into())))?;
+        let json =
+            json.ok_or_else(|| anyhow::anyhow!(problem.unwrap_or_else(|| "the window could not be moved".into())))?;
         let rect: WindowRect = serde_json::from_str(&json)?;
         if !rect.valid() {
-            bail!("activated window has invalid geometry");
+            bail!("the moved window reported an invalid frame");
         }
         Ok(rect)
     }
 
-    pub fn start(expected: &WindowInfo, on_frame: FrameCallback, on_error: ErrorCallback) -> Result<CaptureSession> {
-        if !expected.valid() {
-            bail!("invalid source window identity");
+    /// Best effort: the window may have been closed during the share.
+    pub fn restore_window(window: &WindowInfo, frame: WindowRect) -> bool {
+        // SAFETY: Plain values only; the native side validates both.
+        window.valid()
+            && frame.valid()
+            && unsafe { oink_window_restore(window.id, window.pid, frame.x, frame.y, frame.width, frame.height) }
+    }
+
+    /// One extended display on this Mac. Dropping it removes the display, and
+    /// macOS moves any windows still on it to another display.
+    pub struct VirtualDisplay {
+        native: NonNull<c_void>,
+        id: u32,
+        resize: Mutex<()>,
+    }
+    impl std::fmt::Debug for VirtualDisplay {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("VirtualDisplay")
+                .field("id", &self.id)
+                .finish_non_exhaustive()
+        }
+    }
+    // SAFETY: The native object is only mutated through `resize`, which is
+    // serialized by the mutex; reads go through the main queue natively.
+    unsafe impl Send for VirtualDisplay {}
+    // SAFETY: See Send; shared methods are serialized or read-only.
+    unsafe impl Sync for VirtualDisplay {}
+    impl VirtualDisplay {
+        /// Blocking (up to a few seconds): waits until the display has `points`.
+        /// Call off the main thread. `serial` keeps the display identity stable.
+        /// macOS places the display to the right of the main display.
+        pub fn create(serial: u32, points: (u32, u32)) -> Result<Self> {
+            let mut id = 0u32;
+            let mut error = std::ptr::null_mut();
+            // SAFETY: Plain values and out-pointers valid for the call.
+            let raw = unsafe { oink_vdisplay_create(serial, points.0, points.1, &mut id, &mut error) };
+            // SAFETY: Consume the optional owned native error string exactly once.
+            let problem = unsafe { take_string(error) };
+            let native = NonNull::new(raw).ok_or_else(|| {
+                anyhow::anyhow!(problem.unwrap_or_else(|| "the extended display could not be created".into()))
+            })?;
+            Ok(Self {
+                native,
+                id,
+                resize: Mutex::new(()),
+            })
+        }
+        pub fn id(&self) -> u32 {
+            self.id
+        }
+        /// Blocking: changes the display's size in points.
+        pub fn resize(&self, points: (u32, u32)) -> Result<()> {
+            let _serial = self.resize.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut error = std::ptr::null_mut();
+            // SAFETY: The native owner is alive; out-pointer valid for the call.
+            let ok = unsafe { oink_vdisplay_resize(self.native.as_ptr(), points.0, points.1, &mut error) };
+            // SAFETY: Consume the optional owned native error string exactly once.
+            let problem = unsafe { take_string(error) };
+            if !ok {
+                bail!(problem.unwrap_or_else(|| "the extended display could not be resized".into()));
+            }
+            Ok(())
+        }
+        /// The display's current global rectangle in points.
+        pub fn bounds(&self) -> Option<WindowRect> {
+            // SAFETY: The native owner is alive for the lifetime of self.
+            let r = unsafe { oink_vdisplay_bounds(self.native.as_ptr()) };
+            let rect = WindowRect {
+                x: r.x,
+                y: r.y,
+                width: r.width,
+                height: r.height,
+            };
+            rect.valid().then_some(rect)
+        }
+    }
+    impl Drop for VirtualDisplay {
+        fn drop(&mut self) {
+            // SAFETY: This unique owner consumes the native retained handle.
+            unsafe { oink_vdisplay_destroy(self.native.as_ptr()) };
+        }
+    }
+
+    /// Captures and encodes one whole display at `geometry.width × geometry.height`.
+    pub fn start_display(
+        display: u32,
+        geometry: WindowGeometry,
+        on_frame: FrameCallback,
+        on_error: ErrorCallback,
+    ) -> Result<CaptureSession> {
+        if display == 0 || !geometry.valid() || !geometry.width.is_multiple_of(2) || !geometry.height.is_multiple_of(2)
+        {
+            bail!("invalid display capture request");
         }
         let mut context = Box::new(CallbackContext {
             on_frame,
@@ -205,9 +362,9 @@ mod platform {
         // failure stops/revokes callbacks before returning, and success transfers
         // their lifetime to CaptureSession::drop.
         let raw = unsafe {
-            oink_video_start(
-                expected.id,
-                expected.pid,
+            oink_video_start_display(
+                display,
+                native_geometry(geometry),
                 (&mut *context as *mut CallbackContext).cast(),
                 frame_callback,
                 error_callback,
@@ -217,7 +374,7 @@ mod platform {
         // SAFETY: Consume the optional owned native error string exactly once.
         let problem = unsafe { take_string(error) };
         let native = NonNull::new(raw)
-            .ok_or_else(|| anyhow::anyhow!(problem.unwrap_or_else(|| "window capture failed".into())))?;
+            .ok_or_else(|| anyhow::anyhow!(problem.unwrap_or_else(|| "display capture failed".into())))?;
         Ok(CaptureSession { native, context })
     }
 
@@ -313,27 +470,50 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-pub use platform::{CaptureSession, activate_window, start, windows};
+pub use platform::{CaptureSession, VirtualDisplay, move_window_to_display, restore_window, start_display, windows};
 
 #[cfg(not(target_os = "macos"))]
-#[derive(Debug)]
-pub struct CaptureSession;
-#[cfg(not(target_os = "macos"))]
-impl CaptureSession {
-    pub fn request_keyframe(&self) {}
+mod unavailable {
+    use super::*;
+    #[derive(Debug)]
+    pub struct CaptureSession;
+    impl CaptureSession {
+        pub fn request_keyframe(&self) {}
+        pub fn resize(&self, _: WindowGeometry) -> Result<()> {
+            bail!("display capture is available on macOS only")
+        }
+    }
+    #[derive(Debug)]
+    pub struct VirtualDisplay;
+    impl VirtualDisplay {
+        pub fn create(_: u32, _: (u32, u32)) -> Result<Self> {
+            bail!("extended displays are available on macOS only")
+        }
+        pub fn id(&self) -> u32 {
+            0
+        }
+        pub fn resize(&self, _: (u32, u32)) -> Result<()> {
+            bail!("extended displays are available on macOS only")
+        }
+        pub fn bounds(&self) -> Option<WindowRect> {
+            None
+        }
+    }
+    pub fn windows() -> Result<Vec<WindowInfo>> {
+        bail!("window capture is available on macOS only")
+    }
+    pub fn move_window_to_display(_: &WindowInfo, _: WindowRect) -> Result<WindowRect> {
+        bail!("window placement is available on macOS only")
+    }
+    pub fn restore_window(_: &WindowInfo, _: WindowRect) -> bool {
+        false
+    }
+    pub fn start_display(_: u32, _: WindowGeometry, _: FrameCallback, _: ErrorCallback) -> Result<CaptureSession> {
+        bail!("display capture is available on macOS only")
+    }
 }
 #[cfg(not(target_os = "macos"))]
-pub fn windows() -> Result<Vec<WindowInfo>> {
-    bail!("window capture is available on macOS only")
-}
-#[cfg(not(target_os = "macos"))]
-pub fn activate_window(_: &WindowInfo) -> Result<WindowRect> {
-    bail!("window activation is available on macOS only")
-}
-#[cfg(not(target_os = "macos"))]
-pub fn start(_: &WindowInfo, _: FrameCallback, _: ErrorCallback) -> Result<CaptureSession> {
-    bail!("window capture is available on macOS only")
-}
+pub use unavailable::*;
 
 #[cfg(test)]
 mod tests {

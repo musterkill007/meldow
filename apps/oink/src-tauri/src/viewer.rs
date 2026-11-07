@@ -1,6 +1,8 @@
 //! A native viewer owns exactly one remote session and a narrow IPC surface.
 use oink_agent::api::{AgentApi, ApiError};
-use oink_foundation::window_share::{WindowDirection, WindowRect, WindowSession, WindowState, WindowSurface};
+use oink_foundation::window_share::{
+    ViewerSize, WindowDirection, WindowRect, WindowSession, WindowState, WindowSurface,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
@@ -26,6 +28,8 @@ struct Entry {
     closing: bool,
     surface_sequence: u64,
     sending: Arc<Mutex<()>>,
+    /// The picture-area size last reported to the source's extended display.
+    sent_size: Option<ViewerSize>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -36,6 +40,9 @@ pub(crate) struct ContentBounds {
     viewport_height: f64,
     geometry_revision: u64,
     media_ready: bool,
+    /// The video stage (the whole picture area) in CSS pixels.
+    stage_width: f64,
+    stage_height: f64,
 }
 
 #[derive(Serialize)]
@@ -69,6 +76,7 @@ pub(crate) fn allows_command(command: &str) -> bool {
             | "viewer_answer"
             | "viewer_bounds"
             | "viewer_stop"
+            | "viewer_fullscreen"
             | "shell_ready"
             | "shell_close"
             | "frontend_error"
@@ -146,6 +154,7 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
                     closing: false,
                     surface_sequence: 0,
                     sending: Arc::new(Mutex::new(())),
+                    sent_size: None,
                 },
             );
             (label, true)
@@ -248,6 +257,42 @@ pub(crate) async fn viewer_stop(
     result
 }
 
+/// Toggles native full screen; the extended display then follows the new size.
+#[tauri::command]
+pub(crate) fn viewer_fullscreen(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u32,
+    fullscreen: bool,
+) -> Result<(), ApiError> {
+    session(&app, &window, generation)?;
+    let label = window.label().to_owned();
+    crate::app::on_main(&app, move |app| {
+        if let Some(window) = app.get_webview_window(&label) {
+            if let Err(error) = window.set_fullscreen(fullscreen) {
+                tracing::warn!(%error, "viewer full screen change failed");
+            }
+            refresh_surface(app, &label);
+        }
+    });
+    Ok(())
+}
+
+/// The stage in physical pixels: what the source's extended display should match.
+fn stage_size(bounds: ContentBounds, scale: f64) -> Option<ViewerSize> {
+    let size = ViewerSize {
+        width: (bounds.stage_width * scale).round() as u32,
+        height: (bounds.stage_height * scale).round() as u32,
+        scale,
+    };
+    (bounds.stage_width.is_finite()
+        && bounds.stage_height.is_finite()
+        && bounds.stage_width <= bounds.viewport_width + 1.0
+        && bounds.stage_height <= bounds.viewport_height + 1.0
+        && size.valid())
+    .then_some(size)
+}
+
 fn valid_bounds(bounds: ContentBounds) -> bool {
     let r = bounds.rect;
     r.valid()
@@ -285,6 +330,7 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
         return;
     };
     let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true);
+    let scale = window.scale_factor().unwrap_or(1.0);
     let focused = visible && window.is_focused().unwrap_or(false);
     let native_geometry = window
         .inner_position()
@@ -301,7 +347,7 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
                 (size.width as f64 / scale, size.height as f64 / scale),
             )
         });
-    let (surface, sequence, sending) = {
+    let (surface, sequence, sending, resize) = {
         let registry = app.state::<Viewers>();
         let mut entries = registry.entries.lock().unwrap();
         let Some(entry) = entries.get_mut(label) else {
@@ -322,6 +368,16 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
             && bounds.geometry_revision == entry.session.geometry.revision
             && bounds.media_ready;
         entry.surface_sequence = entry.surface_sequence.wrapping_add(1);
+        let resize = stage_size(bounds, scale)
+            .filter(|size| {
+                !entry.closing
+                    && matches!(entry.session.state, WindowState::Connecting | WindowState::Ready)
+                    && entry.sent_size != Some(*size)
+            })
+            .map(|size| (entry.session.id.clone(), size));
+        if let Some((_, size)) = resize {
+            entry.sent_size = Some(size);
+        }
         (
             WindowSurface {
                 session_id: entry.session.id.clone(),
@@ -333,6 +389,7 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
             },
             entry.surface_sequence,
             entry.sending.clone(),
+            resize,
         )
     };
     let Ok(api) = api(app) else {
@@ -342,6 +399,11 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
     let label = label.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
         let _serial = sending.lock().unwrap();
+        if let Some((session_id, size)) = resize
+            && let Err(error) = api.window_share_viewer_size(session_id, size)
+        {
+            tracing::debug!(%error, "viewer size was not accepted");
+        }
         let current = app
             .state::<Viewers>()
             .entries
@@ -413,7 +475,25 @@ mod tests {
             viewport_height: 480.,
             geometry_revision: 1,
             media_ready: true,
+            stage_width: 640.,
+            stage_height: 436.,
         }
+    }
+    #[test]
+    fn stage_size_reports_physical_pixels_and_scale_within_the_viewport() {
+        assert_eq!(
+            stage_size(bounds(), 1.5),
+            Some(ViewerSize {
+                width: 960,
+                height: 654,
+                scale: 1.5
+            })
+        );
+        let mut value = bounds();
+        value.stage_width = 700.;
+        assert_eq!(stage_size(value, 1.0), None);
+        value.stage_width = f64::NAN;
+        assert_eq!(stage_size(value, 1.0), None);
     }
     #[test]
     fn dpi_and_negative_monitor_origin_apply_to_content_only() {
@@ -443,6 +523,7 @@ mod tests {
     fn viewer_cannot_invoke_general_device_or_shell_commands() {
         assert!(allows_command("viewer_answer"));
         assert!(allows_command("viewer_bounds"));
+        assert!(allows_command("viewer_fullscreen"));
         assert!(!allows_command("api_call"));
         assert!(!allows_command("shell_quit"));
         assert!(!allows_command("shell_uninstall"));

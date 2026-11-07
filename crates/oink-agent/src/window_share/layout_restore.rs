@@ -1,0 +1,159 @@
+//! Puts the viewing peer back where it was in the shared layout after the
+//! extended display, which Oink publishes like any new Mac screen, pushed it aside.
+use crate::{layout_sync::Source, node::Node};
+use oink_display::layout::Layout;
+use oink_foundation::{DeviceId, Point};
+use std::time::Duration;
+
+type Transform = (Point, f64);
+
+/// Layout sync after a display change is debounced (about 300 ms) and then committed.
+const SETTLE: Duration = Duration::from_secs(5);
+const POLL: Duration = Duration::from_millis(100);
+
+/// Dropping the guard (on any path: close, failure, cancellation) restores the
+/// peer's position once the extended display has left the layout.
+pub(crate) struct LayoutGuard {
+    node: Node,
+    state: Option<Snapshot>,
+}
+
+#[derive(Debug)]
+struct Snapshot {
+    local: DeviceId,
+    peer: DeviceId,
+    /// Local screens before the extended display existed.
+    screens: usize,
+    before: Option<Transform>,
+    /// Where the peer was once the extended display entered the layout.
+    shifted: Option<Transform>,
+}
+
+impl std::fmt::Debug for LayoutGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LayoutGuard")
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+fn local_screens(layout: &Layout, local: DeviceId) -> usize {
+    layout.screens.iter().filter(|s| s.id.device == local).count()
+}
+
+fn same(a: Transform, b: Transform) -> bool {
+    (a.0.x - b.0.x).abs() < 0.5 && (a.0.y - b.0.y).abs() < 0.5 && (a.1 - b.1).abs() < 1e-6
+}
+
+/// The transform to restore: only when the extended display moved the peer and
+/// nobody has moved it since. A manual arrangement during the share wins.
+fn restore_target(
+    before: Option<Transform>,
+    shifted: Option<Transform>,
+    current: Option<Transform>,
+) -> Option<Transform> {
+    let (before, shifted, current) = (before?, shifted?, current?);
+    (!same(before, shifted) && same(shifted, current)).then_some(before)
+}
+
+async fn wait_for_screens(node: &Node, local: DeviceId, count: usize) -> Option<Layout> {
+    let deadline = tokio::time::Instant::now() + SETTLE;
+    loop {
+        let (layout, _, _) = node.layout();
+        if local_screens(&layout, local) == count {
+            return Some(layout);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+impl LayoutGuard {
+    pub(crate) fn capture(node: &Node, peer: DeviceId) -> Self {
+        let local = node.id();
+        let (layout, _, _) = node.layout();
+        Self {
+            node: node.clone(),
+            state: Some(Snapshot {
+                local,
+                peer,
+                screens: local_screens(&layout, local),
+                before: layout.device_transform(peer),
+                shifted: None,
+            }),
+        }
+    }
+
+    /// Call once the extended display exists; records where the peer ended up.
+    pub(crate) async fn opened(&mut self) {
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        if let Some(layout) = wait_for_screens(&self.node, state.local, state.screens + 1).await {
+            state.shifted = layout.device_transform(state.peer);
+        }
+    }
+}
+
+impl Snapshot {
+    async fn restore(self, node: Node) {
+        let Some(layout) = wait_for_screens(&node, self.local, self.screens).await else {
+            return;
+        };
+        let Some((origin, scale)) = restore_target(self.before, self.shifted, layout.device_transform(self.peer))
+        else {
+            return;
+        };
+        let Ok(group) = node.link_config() else {
+            return;
+        };
+        let peer = self.peer;
+        let edit = Box::new(move |layout: &mut Layout| {
+            layout.place_device(peer, origin, scale, false);
+        });
+        if let Err(error) = tokio::task::spawn_blocking(move || group.edit_layout(edit, Source::Default.into()))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|result| result.map_err(|e| e.to_string()))
+        {
+            tracing::info!(%error, "could not restore the peer's layout position after the extended display");
+        }
+    }
+}
+
+impl Drop for LayoutGuard {
+    fn drop(&mut self) {
+        if let Some(state) = self.state.take()
+            && state.shifted.is_some()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            runtime.spawn(state.restore(self.node.clone()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn t(x: f64, y: f64) -> Transform {
+        (Point::new(x, y), 0.5)
+    }
+    #[test]
+    fn restores_only_a_peer_that_the_extended_display_moved_and_nobody_moved_since() {
+        let before = Some(t(1470., 0.));
+        let shifted = Some(t(3070., 0.));
+        assert_eq!(restore_target(before, shifted, shifted), before);
+        // Not pushed aside: nothing to undo.
+        assert_eq!(restore_target(before, before, before), None);
+        // Rearranged by hand during the share: keep the person's choice.
+        assert_eq!(restore_target(before, shifted, Some(t(-1600., 0.))), None);
+        // Unknown states never move anything.
+        assert_eq!(restore_target(None, shifted, shifted), None);
+        assert_eq!(restore_target(before, None, shifted), None);
+        assert_eq!(restore_target(before, shifted, None), None);
+        // Sub-pixel noise from the layout transform still counts as unchanged.
+        assert_eq!(restore_target(before, shifted, Some(t(3070.2, 0.1))), before);
+    }
+}

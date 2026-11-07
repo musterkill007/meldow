@@ -4,6 +4,7 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <stdatomic.h>
 #import <math.h>
+#import <dlfcn.h>
 
 typedef struct {
     uint64_t revision;
@@ -146,30 +147,51 @@ static BOOL ax_is_focused(AXUIElementRef app, AXUIElementRef window) {
     return active;
 }
 
-char *oink_video_activate(uint32_t windowID, int32_t expectedPID, char **error) {
-    @autoreleasepool {
-        if (!AXIsProcessTrusted()) {
-            set_error(error, @"accessibility_permission_required: allow Oink to control this Mac in System Settings > Privacy & Security > Accessibility");
-            return NULL;
+// ───────────── Window placement (Accessibility) ─────────────
+
+// Locates the AX window behind one CG window id. On success the caller owns
+// (and releases) both *appOut and *windowOut; *frameOut is the CG frame.
+static BOOL copy_ax_window(CGWindowID windowID, pid_t expectedPID, AXUIElementRef *appOut,
+                           AXUIElementRef *windowOut, CGRect *frameOut, char **error) {
+    if (!AXIsProcessTrusted()) {
+        set_error(error, @"accessibility_permission_required: allow Oink to control this Mac in System Settings > Privacy & Security > Accessibility");
+        return NO;
+    }
+    NSDictionary *record = window_record(windowID);
+    CGRect expected = CGRectZero;
+    pid_t pid = [record[(id)kCGWindowOwnerPID] intValue];
+    if (!record_rect(record, &expected) || pid <= 0 || pid == getpid() || pid != expectedPID) {
+        set_error(error, @"the shared window is no longer available"); return NO;
+    }
+    NSString *title = record[(id)kCGWindowName] ?: @"";
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    AXUIElementSetMessagingTimeout(app, 1.0f);
+    CFTypeRef value = NULL;
+    AXError status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &value);
+    if (status != kAXErrorSuccess || !value || CFGetTypeID(value) != CFArrayGetTypeID()) {
+        if (value) CFRelease(value);
+        CFRelease(app);
+        set_error(error, @"the application does not expose accessible windows"); return NO;
+    }
+    AXUIElementRef target = NULL;
+    NSUInteger matches = 0;
+    // Prefer the window id: Stage Manager shows shelved windows as thumbnails,
+    // so their CG frame no longer equals their AX frame. The SPI is resolved at
+    // run time; without it the frame-and-title match below still applies.
+    typedef AXError (*GetWindow)(AXUIElementRef, CGWindowID *);
+    static GetWindow getWindow = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ getWindow = (GetWindow)dlsym(RTLD_DEFAULT, "_AXUIElementGetWindow"); });
+    if (getWindow) {
+        for (id candidate in (__bridge NSArray *)value) {
+            CGWindowID candidateID = 0;
+            if (getWindow((__bridge AXUIElementRef)candidate, &candidateID) == kAXErrorSuccess && candidateID == windowID) {
+                target = (__bridge AXUIElementRef)candidate; matches = 1; break;
+            }
         }
-        NSDictionary *record = window_record(windowID);
-        CGRect expected = CGRectZero;
-        pid_t pid = [record[(id)kCGWindowOwnerPID] intValue];
-        if (!record_rect(record, &expected) || pid <= 0 || pid == getpid() || pid != expectedPID) {
-            set_error(error, @"the shared window is no longer available"); return NULL;
-        }
-        NSString *title = record[(id)kCGWindowName] ?: @"";
-        AXUIElementRef app = AXUIElementCreateApplication(pid);
-        AXUIElementSetMessagingTimeout(app, 1.0f);
-        CFTypeRef value = NULL;
-        AXError status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &value);
-        if (status != kAXErrorSuccess || !value || CFGetTypeID(value) != CFArrayGetTypeID()) {
-            if (value) CFRelease(value);
-            CFRelease(app);
-            set_error(error, @"the application does not expose accessible windows"); return NULL;
-        }
-        AXUIElementRef target = NULL;
-        NSUInteger matches = 0;
+    }
+    if (!target) {
+        matches = 0;
         for (id candidate in (__bridge NSArray *)value) {
             AXUIElementRef window = (__bridge AXUIElementRef)candidate;
             CGRect frame = CGRectZero;
@@ -183,55 +205,362 @@ char *oink_video_activate(uint32_t windowID, int32_t expectedPID, char **error) 
             if (axTitle) CFRelease(axTitle);
             if (titleMatches) { target = window; matches++; }
         }
-        if (matches != 1) {
-            CFRelease(value); CFRelease(app);
-            set_error(error, matches ? @"the shared window cannot be identified unambiguously" : @"the shared window cannot be activated through Accessibility");
-            return NULL;
-        }
-        CFTypeRef minimized = NULL;
-        AXUIElementCopyAttributeValue(target, kAXMinimizedAttribute, &minimized);
-        BOOL isMinimized = minimized && CFGetTypeID(minimized) == CFBooleanGetTypeID() && CFBooleanGetValue(minimized);
-        if (minimized) CFRelease(minimized);
-        if (isMinimized) {
-            CFRelease(value); CFRelease(app);
-            set_error(error, @"restore the shared window on the Mac before controlling it"); return NULL;
-        }
-        // Most scroll/key events arrive while the intended window is already
-        // focused. Verify it without raising it again or adding a polling delay.
-        BOOL active = ax_is_focused(app, target);
-        if (!active) {
-            status = AXUIElementSetAttributeValue(app, kAXFrontmostAttribute, kCFBooleanTrue);
-            if (status == kAXErrorSuccess) status = AXUIElementPerformAction(target, kAXRaiseAction);
-            if (status == kAXErrorSuccess) {
-                // Some applications expose AXMain as read-only. Raising and
-                // verifying the focused AX window below is the actual authority.
-                (void)AXUIElementSetAttributeValue(target, kAXMainAttribute, kCFBooleanTrue);
-            }
-            // A matching frame alone is insufficient: confirm that this exact
-            // AX object became the focused window before coordinate injection.
-            for (int attempt = 0; status == kAXErrorSuccess && attempt < 10 && !active; attempt++) {
-                active = ax_is_focused(app, target);
-                if (!active) [NSThread sleepForTimeInterval:0.01];
-            }
-        }
+    }
+    if (matches != 1) {
         CFRelease(value); CFRelease(app);
-        CGRect current = CGRectZero;
-        NSDictionary *currentRecord = window_record(windowID);
-        if (!active || [currentRecord[(id)kCGWindowOwnerPID] intValue] != expectedPID || !record_rect(currentRecord, &current)) {
-            set_error(error, @"the shared application did not accept window focus"); return NULL;
-        }
-        return json_string(rect_object(current), error);
+        set_error(error, matches ? @"the shared window cannot be identified unambiguously" : @"the shared window cannot be controlled through Accessibility");
+        return NO;
+    }
+    CFRetain(target);
+    CFRelease(value);
+    *appOut = app;
+    *windowOut = target;
+    if (frameOut) *frameOut = expected;
+    return YES;
+}
+
+static BOOL ax_bool(AXUIElementRef element, CFStringRef attribute) {
+    CFTypeRef value = NULL;
+    AXUIElementCopyAttributeValue(element, attribute, &value);
+    BOOL result = value && CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value);
+    if (value) CFRelease(value);
+    return result;
+}
+
+static AXError ax_set_point(AXUIElementRef window, CGPoint point) {
+    AXValueRef value = AXValueCreate(kAXValueCGPointType, &point);
+    AXError status = AXUIElementSetAttributeValue(window, kAXPositionAttribute, value);
+    CFRelease(value);
+    return status;
+}
+
+static AXError ax_set_size(AXUIElementRef window, CGSize size) {
+    AXValueRef value = AXValueCreate(kAXValueCGSizeType, &size);
+    AXError status = AXUIElementSetAttributeValue(window, kAXSizeAttribute, value);
+    CFRelease(value);
+    return status;
+}
+
+// Applications clamp a new size to the screen that currently holds the window,
+// so move first, resize on the destination, then settle the final origin.
+static BOOL ax_set_frame(AXUIElementRef window, CGRect frame) {
+    AXError a = ax_set_point(window, frame.origin);
+    AXError b = ax_set_size(window, frame.size);
+    AXError c = ax_set_point(window, frame.origin);
+    return a == kAXErrorSuccess && c == kAXErrorSuccess && (b == kAXErrorSuccess || b == kAXErrorAttributeUnsupported);
+}
+
+// Brings the window's application to the front and raises the window, which
+// also puts it on the current Stage Manager stage of the display holding it.
+static BOOL ax_activate(AXUIElementRef app, AXUIElementRef window) {
+    if (ax_is_focused(app, window)) return YES;
+    AXError status = AXUIElementSetAttributeValue(app, kAXFrontmostAttribute, kCFBooleanTrue);
+    if (status == kAXErrorSuccess) status = AXUIElementPerformAction(window, kAXRaiseAction);
+    if (status == kAXErrorSuccess) (void)AXUIElementSetAttributeValue(window, kAXMainAttribute, kCFBooleanTrue);
+    BOOL active = NO;
+    for (int attempt = 0; status == kAXErrorSuccess && attempt < 20 && !active; attempt++) {
+        active = ax_is_focused(app, window);
+        if (!active) [NSThread sleepForTimeInterval:0.01];
+    }
+    return active;
+}
+
+static BOOL rect_inside(CGRect inner, CGRect outer) {
+    return CGRectContainsRect(CGRectInset(outer, -1, -1), inner);
+}
+
+// Moves one window onto the display rectangle (global points), keeps its size
+// unless it does not fit, activates it there and returns its previous frame.
+char *oink_window_move_to_display(uint32_t windowID, int32_t expectedPID, double x, double y,
+                                  double width, double height, char **error) {
+    @autoreleasepool {
+        CGRect display = CGRectMake(x, y, width, height);
+        if (!valid_rect(display)) { set_error(error, @"invalid virtual display bounds"); return NULL; }
+        AXUIElementRef app = NULL, window = NULL;
+        CGRect original = CGRectZero;
+        if (!copy_ax_window(windowID, expectedPID, &app, &window, &original, error)) return NULL;
+        // A Stage Manager thumbnail has a tiny CG frame; AX reports the real one.
+        CGRect axFrame = CGRectZero;
+        if (ax_rect(window, &axFrame)) original = axFrame;
+        char *result = NULL;
+        do {
+            if (ax_bool(window, CFSTR("AXFullScreen"))) {
+                set_error(error, @"exit full screen on the Mac before sharing this window"); break;
+            }
+            if (ax_bool(window, kAXMinimizedAttribute)) {
+                AXUIElementSetAttributeValue(window, kAXMinimizedAttribute, kCFBooleanFalse);
+                [NSThread sleepForTimeInterval:0.3];
+            }
+            // Leave room for the menu bar that macOS draws on every display.
+            const double top = 32.0;
+            CGSize size = CGSizeMake(fmin(original.size.width, display.size.width),
+                                     fmin(original.size.height, display.size.height - top));
+            CGRect target = CGRectMake(display.origin.x + floor((display.size.width - size.width) / 2.0),
+                                       display.origin.y + top + floor((display.size.height - top - size.height) / 2.0),
+                                       size.width, size.height);
+            if (!ax_set_frame(window, target)) { set_error(error, @"the shared window could not be moved"); break; }
+            CGRect placed = CGRectZero;
+            BOOL moved = NO;
+            for (int attempt = 0; attempt < 50 && !moved; attempt++) {
+                [NSThread sleepForTimeInterval:0.02];
+                moved = record_rect(window_record(windowID), &placed) && rect_inside(placed, display);
+            }
+            if (!moved) { set_error(error, @"the shared window did not move to the extended display"); break; }
+            // Stage Manager shelves a window that just changed displays until its
+            // application is activated there.
+            ax_activate(app, window);
+            result = json_string(rect_object(original), error);
+        } while (0);
+        CFRelease(window); CFRelease(app);
+        return result;
     }
 }
 
-@class OinkWindowCapture;
+// Restores a window to a previous frame. Missing windows are not an error:
+// they may have been closed during the share.
+bool oink_window_restore(uint32_t windowID, int32_t expectedPID, double x, double y, double width, double height) {
+    @autoreleasepool {
+        CGRect frame = CGRectMake(x, y, width, height);
+        if (!valid_rect(frame)) return false;
+        AXUIElementRef app = NULL, window = NULL;
+        if (!copy_ax_window(windowID, expectedPID, &app, &window, NULL, NULL)) return false;
+        BOOL ok = ax_set_frame(window, frame);
+        CFRelease(window); CFRelease(app);
+        return ok;
+    }
+}
+
+// ───────────── Virtual display (private CoreGraphics API) ─────────────
+
+@class CGVirtualDisplay;
+@interface CGVirtualDisplayDescriptor : NSObject
+@property (retain, nonatomic) dispatch_queue_t queue;
+@property (retain, nonatomic) NSString *name;
+@property (nonatomic) unsigned int maxPixelsHigh;
+@property (nonatomic) unsigned int maxPixelsWide;
+@property (nonatomic) CGSize sizeInMillimeters;
+@property (nonatomic) unsigned int serialNum;
+@property (nonatomic) unsigned int productID;
+@property (nonatomic) unsigned int vendorID;
+@end
+@interface CGVirtualDisplayMode : NSObject
+- (instancetype)initWithWidth:(NSUInteger)width height:(NSUInteger)height refreshRate:(CGFloat)refreshRate;
+@end
+@interface CGVirtualDisplaySettings : NSObject
+@property (retain, nonatomic) NSArray *modes;
+@property (nonatomic) unsigned int hiDPI;
+@end
+@interface CGVirtualDisplay : NSObject
+@property (readonly, nonatomic) CGDirectDisplayID displayID;
+- (instancetype)initWithDescriptor:(CGVirtualDisplayDescriptor *)descriptor;
+- (BOOL)applySettings:(CGVirtualDisplaySettings *)settings;
+@end
+
+typedef struct { double x, y, width, height; } OinkRect;
+
+static const uint32_t OinkMinPoints[2] = { 640, 400 };
+static const uint32_t OinkMaxPoints[2] = { 3840, 2160 };
+
+// CoreGraphics refreshes display modes and bounds for this process through the
+// main run loop; configuration and mode queries therefore run there. Never
+// blocks forever: a busy main thread degrades to the 1x fallback.
+static BOOL on_main(double seconds, dispatch_block_t block) {
+    if ([NSThread isMainThread]) { block(); return YES; }
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_main_queue(), ^{ block(); dispatch_semaphore_signal(done); });
+    return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC))) == 0;
+}
+
+@interface OinkVirtualScreen : NSObject
+@property (strong) CGVirtualDisplay *display;
+@property CGDirectDisplayID displayID;
+@property uint32_t width;
+@property uint32_t height;
+@end
+@implementation OinkVirtualScreen
+- (CGVirtualDisplaySettings *)settingsWidth:(uint32_t)width height:(uint32_t)height hiDPI:(BOOL)hiDPI {
+    Class settingsClass = NSClassFromString(@"CGVirtualDisplaySettings");
+    Class modeClass = NSClassFromString(@"CGVirtualDisplayMode");
+    CGVirtualDisplaySettings *settings = [settingsClass new];
+    settings.hiDPI = hiDPI ? 1 : 0;
+    NSMutableArray *modes = [NSMutableArray array];
+    if (hiDPI) [modes addObject:[[modeClass alloc] initWithWidth:width * 2 height:height * 2 refreshRate:60]];
+    [modes addObject:[[modeClass alloc] initWithWidth:width height:height refreshRate:60]];
+    settings.modes = modes;
+    return settings;
+}
+// Main thread only. Re-commits the display at its current origin, which makes
+// CoreGraphics publish the display's new mode list to this process.
+// Never move a virtual display from the process that owns it: WindowServer then
+// waits on this process's main thread, which is blocked inside the transaction,
+// and a display released in that state stays registered until logout.
+- (void)publishModes {
+    CGRect own = CGDisplayBounds(self.displayID);
+    if (own.size.width <= 0) return;
+    CGDisplayConfigRef config = NULL;
+    if (CGBeginDisplayConfiguration(&config) != kCGErrorSuccess) return;
+    CGConfigureDisplayOrigin(config, self.displayID, (int32_t)lround(own.origin.x), (int32_t)lround(own.origin.y));
+    CGCompleteDisplayConfiguration(config, kCGConfigureForSession);
+}
+// Main thread only. Selects width x height points rendered at 2x.
+- (BOOL)selectHiDPI {
+    NSDictionary *options = @{ (__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES };
+    CFArrayRef all = CGDisplayCopyAllDisplayModes(self.displayID, (__bridge CFDictionaryRef)options);
+    CGDisplayModeRef pick = NULL;
+    for (CFIndex i = 0; all && i < CFArrayGetCount(all); i++) {
+        CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(all, i);
+        if (CGDisplayModeGetWidth(mode) == self.width && CGDisplayModeGetHeight(mode) == self.height
+            && CGDisplayModeGetPixelWidth(mode) == self.width * 2 && CGDisplayModeGetPixelHeight(mode) == self.height * 2) {
+            pick = mode; break;
+        }
+    }
+    BOOL ok = NO;
+    if (pick) {
+        CGDisplayConfigRef config = NULL;
+        if (CGBeginDisplayConfiguration(&config) == kCGErrorSuccess) {
+            CGConfigureDisplayWithDisplayMode(config, self.displayID, pick, NULL);
+            ok = CGCompleteDisplayConfiguration(config, kCGConfigureForSession) == kCGErrorSuccess;
+        }
+    }
+    if (all) CFRelease(all);
+    return ok;
+}
+- (BOOL)currentSizeMatches {
+    CGRect bounds = CGDisplayBounds(self.displayID);
+    return lround(bounds.size.width) == self.width && lround(bounds.size.height) == self.height;
+}
+- (BOOL)applyWidth:(uint32_t)width height:(uint32_t)height error:(char **)error {
+    self.width = width; self.height = height;
+    if (![self.display applySettings:[self settingsWidth:width height:height hiDPI:YES]]) {
+        set_error(error, @"virtual display rejected its resolution"); return NO;
+    }
+    // A configuration transaction publishes the new mode list; selection follows.
+    __block BOOL selected = NO;
+    for (int attempt = 0; attempt < 30 && !selected; attempt++) {
+        [NSThread sleepForTimeInterval:0.1];
+        on_main(2.0, ^{
+            [self publishModes];
+            if ([self selectHiDPI]) selected = [self currentSizeMatches];
+        });
+    }
+    if (selected) return YES;
+    // Fallback: a single 1x mode needs no selection and still has the requested point size.
+    if (![self.display applySettings:[self settingsWidth:width height:height hiDPI:NO]]) {
+        set_error(error, @"virtual display rejected its resolution"); return NO;
+    }
+    __block BOOL sized = NO;
+    for (int attempt = 0; attempt < 30 && !sized; attempt++) {
+        [NSThread sleepForTimeInterval:0.1];
+        on_main(2.0, ^{ sized = [self currentSizeMatches]; });
+    }
+    if (!sized) set_error(error, @"virtual display did not reach its resolution");
+    return sized;
+}
+@end
+
+static const uint32_t OinkDisplayVendor = 0x4f494e;
+
+// An Oink display left online by a process that died mid-configuration cannot be
+// removed until logout, and display transactions touching it never complete.
+// Refuse to configure anything while one exists. Returns -1 if unknown.
+static int stale_virtual_displays(void) {
+    __block int count = -1;
+    on_main(2.0, ^{
+        CGDirectDisplayID ids[32];
+        uint32_t n = 0;
+        if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return;
+        int found = 0;
+        for (uint32_t i = 0; i < n; i++) if (CGDisplayVendorNumber(ids[i]) == OinkDisplayVendor) found++;
+        count = found;
+    });
+    return count;
+}
+
+static BOOL valid_points(uint32_t width, uint32_t height) {
+    return width >= OinkMinPoints[0] && height >= OinkMinPoints[1] && width <= OinkMaxPoints[0] && height <= OinkMaxPoints[1];
+}
+
+// macOS places a new display to the right of the main display; it stays there.
+void *oink_vdisplay_create(uint32_t serial, uint32_t width, uint32_t height, uint32_t *displayID, char **error) {
+    @autoreleasepool {
+        if ([NSThread isMainThread]) { set_error(error, @"virtual displays must be created outside the main thread"); return NULL; }
+        Class descriptorClass = NSClassFromString(@"CGVirtualDisplayDescriptor");
+        Class displayClass = NSClassFromString(@"CGVirtualDisplay");
+        if (!descriptorClass || !displayClass || !NSClassFromString(@"CGVirtualDisplaySettings")
+            || !NSClassFromString(@"CGVirtualDisplayMode")) {
+            set_error(error, @"virtual_display_unavailable: this macOS version does not support extended displays");
+            return NULL;
+        }
+        if (!valid_points(width, height) || !displayID) {
+            set_error(error, @"invalid virtual display request"); return NULL;
+        }
+        int stale = stale_virtual_displays();
+        if (stale != 0) {
+            set_error(error, stale < 0
+                ? @"extended_display_busy: the Mac did not respond while preparing the extended display"
+                : @"stale_extended_display: an earlier extended display is still registered; restart the Mac to clear it");
+            return NULL;
+        }
+        CGVirtualDisplayDescriptor *descriptor = [descriptorClass new];
+        descriptor.queue = dispatch_queue_create("com.hachiwii.oink.virtual-display", DISPATCH_QUEUE_SERIAL);
+        descriptor.name = @"Oink Virtual Display";
+        descriptor.maxPixelsWide = OinkMaxPoints[0] * 2;
+        descriptor.maxPixelsHigh = OinkMaxPoints[1] * 2;
+        // About 110 points per inch: macOS uses the physical size for its default scaling.
+        descriptor.sizeInMillimeters = CGSizeMake(width * 25.4 / 110.0, height * 25.4 / 110.0);
+        descriptor.vendorID = OinkDisplayVendor;
+        descriptor.productID = 0x5653;
+        // A stable serial per peer keeps the display UUID, and Oink's per-screen state, stable.
+        descriptor.serialNum = serial;
+        CGVirtualDisplay *display = [[displayClass alloc] initWithDescriptor:descriptor];
+        if (!display || display.displayID == 0) { set_error(error, @"the extended display could not be created"); return NULL; }
+        OinkVirtualScreen *screen = [OinkVirtualScreen new];
+        screen.display = display;
+        screen.displayID = display.displayID;
+        if (![screen applyWidth:width height:height error:error]) { screen.display = nil; return NULL; }
+        *displayID = screen.displayID;
+        return (__bridge_retained void *)screen;
+    }
+}
+
+bool oink_vdisplay_resize(void *handle, uint32_t width, uint32_t height, char **error) {
+    @autoreleasepool {
+        OinkVirtualScreen *screen = (__bridge OinkVirtualScreen *)handle;
+        if (!screen || !valid_points(width, height)) { set_error(error, @"invalid virtual display size"); return false; }
+        if (screen.width == width && screen.height == height) return true;
+        return [screen applyWidth:width height:height error:error];
+    }
+}
+
+OinkRect oink_vdisplay_bounds(void *handle) {
+    __block OinkRect result = { 0, 0, 0, 0 };
+    OinkVirtualScreen *screen = (__bridge OinkVirtualScreen *)handle;
+    if (!screen) return result;
+    on_main(2.0, ^{
+        CGRect b = CGDisplayBounds(screen.displayID);
+        result = (OinkRect){ b.origin.x, b.origin.y, b.size.width, b.size.height };
+    });
+    return result;
+}
+
+void oink_vdisplay_destroy(void *handle) {
+    @autoreleasepool {
+        OinkVirtualScreen *screen = (__bridge_transfer OinkVirtualScreen *)handle;
+        // Releasing the last reference removes the display; macOS moves any
+        // remaining windows to another display.
+        screen.display = nil;
+    }
+}
+
+// ───────────── Display capture and encoding ─────────────
+
 typedef struct {
     OinkVideoGeometry geometry;
     uint64_t pts_us;
     uint64_t duration_us;
 } OinkFrameContext;
 
-@interface OinkWindowCapture : NSObject <SCStreamOutput, SCStreamDelegate> {
+@interface OinkDisplayCapture : NSObject <SCStreamOutput, SCStreamDelegate> {
 @public
     atomic_bool stopping;
     atomic_bool forceKeyframe;
@@ -249,14 +578,13 @@ typedef struct {
 @property VTCompressionSessionRef encoder;
 @property CVPixelBufferRef latest;
 @property OinkVideoGeometry geometry;
-@property uint32_t windowID;
 @property BOOL configuring;
 @property BOOL started;
 @property CMTime lastPTS;
-@property uint64_t lastErrorTime;
 - (void)report:(NSString *)message;
 - (BOOL)makeEncoder:(NSString **)error;
 - (void)encodeLatest;
+- (void)resize:(OinkVideoGeometry)geometry;
 - (void)cleanup;
 - (void)stop;
 - (void)encoded:(CMSampleBufferRef)sample status:(OSStatus)status flags:(VTEncodeInfoFlags)flags context:(OinkFrameContext *)context;
@@ -264,23 +592,11 @@ typedef struct {
 
 static void encoded_callback(void *output, void *source, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sample) {
     @autoreleasepool {
-        OinkWindowCapture *capture = (__bridge OinkWindowCapture *)output;
+        OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)output;
         [capture encoded:sample status:status flags:flags context:(OinkFrameContext *)source];
         atomic_fetch_sub(&capture->inFlight, 1);
         free(source);
     }
-}
-
-static void fit_size(CGRect rect, uint32_t *width, uint32_t *height) {
-    double scale = fmin(1.0, fmin(1280.0 / rect.size.width, 720.0 / rect.size.height));
-    *width = MAX(2, (uint32_t)(floor(rect.size.width * scale / 2.0) * 2.0));
-    *height = MAX(2, (uint32_t)(floor(rect.size.height * scale / 2.0) * 2.0));
-}
-static BOOL sample_rect(id value, CGRect *rect) {
-    if ([value isKindOfClass:NSDictionary.class])
-        return CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)value, rect) && valid_rect(*rect);
-    if ([value isKindOfClass:NSValue.class]) { *rect = [value rectValue]; return valid_rect(*rect); }
-    return NO;
 }
 
 // Also exercised by the Rust native timing regression without capturing a screen.
@@ -289,12 +605,23 @@ uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
     return pts_us - previous_us;
 }
 
-@implementation OinkWindowCapture
+// About 0.1 bit per pixel at 30 fps, bounded for a LAN link.
+int64_t oink_video_bitrate(uint32_t width, uint32_t height) {
+    double bits = (double)width * (double)height * 30.0 * 0.1;
+    return (int64_t)fmin(20000000.0, fmax(4000000.0, bits));
+}
+
+static BOOL valid_geometry(OinkVideoGeometry g) {
+    return g.revision > 0 && valid_rect(CGRectMake(g.x, g.y, g.width_points, g.height_points))
+        && g.width >= 2 && g.height >= 2 && g.width <= 3840 && g.height <= 2160 && g.width % 2 == 0 && g.height % 2 == 0;
+}
+
+@implementation OinkDisplayCapture
 - (instancetype)init {
     self = [super init];
     if (self) {
         atomic_init(&stopping, false); atomic_init(&forceKeyframe, true); atomic_init(&inFlight, 0); atomic_init(&failed, false);
-        _queue = dispatch_queue_create("com.hachiwii.oink.window-capture", DISPATCH_QUEUE_SERIAL);
+        _queue = dispatch_queue_create("com.hachiwii.oink.display-capture", DISPATCH_QUEUE_SERIAL);
         _callbackLock = [NSLock new];
         _lastPTS = kCMTimeInvalid;
     }
@@ -335,14 +662,13 @@ uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
     NSDictionary *properties = @{
         (id)kVTCompressionPropertyKey_RealTime: @YES,
         (id)kVTCompressionPropertyKey_AllowFrameReordering: @NO,
-        // Baseline_3_1 does not require the constrained-baseline constraint
-        // flags used by WebRTC. Request the explicit constrained profile; the
-        // actual SPS below must still remain at or below level 3.1.
+        // WebRTC's constrained-baseline flags; the level follows the frame size
+        // and the SPS check below bounds it.
         (id)kVTCompressionPropertyKey_ProfileLevel: (id)kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel,
         (id)kVTCompressionPropertyKey_ExpectedFrameRate: @30,
         (id)kVTCompressionPropertyKey_MaxKeyFrameInterval: @30,
         (id)kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: @1,
-        (id)kVTCompressionPropertyKey_AverageBitRate: @4000000,
+        (id)kVTCompressionPropertyKey_AverageBitRate: @(oink_video_bitrate(self.geometry.width, self.geometry.height)),
     };
     for (NSString *key in properties) {
         status = VTSessionSetProperty(encoder, (__bridge CFStringRef)key, (__bridge CFTypeRef)properties[key]);
@@ -374,41 +700,11 @@ uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
         case SCFrameStatusComplete: break;
         default: return;
     }
+    if (self.configuring) return;
     CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
     if (!image) return;
-    CGRect rect = CGRectZero;
-    // ScreenRect belongs to this captured frame. Never combine a new desktop
-    // position queried later with pixels from an earlier geometry generation.
-    if (!sample_rect(info[SCStreamFrameInfoScreenRect], &rect)) {
-        [self pauseFrames];
-        [self report:@"capture did not include window screen coordinates"];
-        return;
-    }
-    OinkVideoGeometry geometry = self.geometry;
-    if (geometry.x != rect.origin.x || geometry.y != rect.origin.y || geometry.width_points != rect.size.width || geometry.height_points != rect.size.height) {
-        geometry.revision++;
-        geometry.x = rect.origin.x; geometry.y = rect.origin.y;
-        geometry.width_points = rect.size.width; geometry.height_points = rect.size.height;
-        fit_size(rect, &geometry.width, &geometry.height);
-        self.geometry = geometry;
-        [self clearLatest];
-    }
-    if (self.configuring) return;
-    if (self.configuration.width != geometry.width || self.configuration.height != geometry.height) {
-        self.configuring = YES;
-        [self pauseFrames];
-        [self clearEncoder];
-        self.configuration.width = geometry.width;
-        self.configuration.height = geometry.height;
-        [self.stream updateConfiguration:self.configuration completionHandler:^(NSError *failure) {
-            dispatch_async(self.queue, ^{
-                self.configuring = NO;
-                if (failure && !atomic_load(&self->stopping)) [self report:failure.localizedDescription];
-            });
-        }];
-        return;
-    }
-    if (CVPixelBufferGetWidth(image) != geometry.width || CVPixelBufferGetHeight(image) != geometry.height) return;
+    // Frames produced before a resize took effect belong to the old geometry.
+    if (CVPixelBufferGetWidth(image) != self.geometry.width || CVPixelBufferGetHeight(image) != self.geometry.height) return;
     if (!self.encoder) {
         NSString *failure = nil;
         if (![self makeEncoder:&failure]) { [self report:failure]; return; }
@@ -416,6 +712,25 @@ uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
     CVPixelBufferRetain(image);
     [self clearLatest];
     self.latest = image;
+}
+// Capture queue only. Geometry (including its revision) is owned by Rust.
+- (void)resize:(OinkVideoGeometry)geometry {
+    if (atomic_load(&stopping) || atomic_load(&failed)) return;
+    OinkVideoGeometry current = self.geometry;
+    BOOL sameSize = current.width == geometry.width && current.height == geometry.height;
+    self.geometry = geometry;
+    if (sameSize) return; // New rectangle only: following frames carry the new geometry.
+    self.configuring = YES;
+    [self pauseFrames];
+    [self clearEncoder];
+    self.configuration.width = geometry.width;
+    self.configuration.height = geometry.height;
+    [self.stream updateConfiguration:self.configuration completionHandler:^(NSError *failure) {
+        dispatch_async(self.queue, ^{
+            self.configuring = NO;
+            if (failure && !atomic_load(&self->stopping)) [self report:failure.localizedDescription];
+        });
+    }];
 }
 - (void)encodeLatest {
     if (atomic_load(&stopping) || atomic_load(&failed) || !self.latest || !self.encoder || self.configuring) return;
@@ -461,16 +776,16 @@ uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
     int nalLength = 0;
     const uint8_t *first = NULL; size_t firstLength = 0;
     status = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 0, &first, &firstLength, &parameterCount, &nalLength);
-    // RFC 6184 constrained-baseline compatibility, at or below SDP level 3.1.
-    // Validate the actual SPS rather than assuming the VT profile constant did it.
+    // RFC 6184 constrained baseline at or below level 5.2. Browsers decode the
+    // level the frame size needs; validate the actual SPS, not the VT constant.
     if (status != noErr || !first || firstLength < 4 || (first[0] & 31) != 7
-        || first[1] != 0x42 || (first[2] & 0x4f) != 0x40 || first[3] > 0x1f
+        || first[1] != 0x42 || (first[2] & 0x4f) != 0x40 || first[3] > 0x34
         || !((nalLength == 1) || (nalLength == 2) || (nalLength == 4))) {
         NSString *profile = first && firstLength >= 4 ? [NSString stringWithFormat:@"%02x", first[1]] : @"unavailable";
         NSString *constraints = first && firstLength >= 4 ? [NSString stringWithFormat:@"%02x", first[2]] : @"unavailable";
         NSString *level = first && firstLength >= 4 ? [NSString stringWithFormat:@"%02x", first[3]] : @"unavailable";
         [self report:[NSString stringWithFormat:
-            @"hardware encoder output does not match negotiated constrained-baseline H.264 (profile=%@, constraints=%@, level=%@, nal_length=%d)",
+            @"hardware encoder output does not match constrained-baseline H.264 (profile=%@, constraints=%@, level=%@, nal_length=%d)",
             profile, constraints, level, nalLength]];
         return;
     }
@@ -503,7 +818,7 @@ uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
     [self.callbackLock unlock];
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
-    [self report:error.localizedDescription ?: @"window capture stopped"];
+    [self report:error.localizedDescription ?: @"display capture stopped"];
     dispatch_async(self.queue, ^{ [self pauseFrames]; });
 }
 - (void)cleanup {
@@ -532,21 +847,27 @@ uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
 }
 @end
 
-void *oink_video_start(uint32_t windowID, int32_t expectedPID, void *context, OinkVideoFrame onFrame, OinkVideoError onError, char **error) {
+// A display created moments ago may take a short while to become shareable.
+static SCDisplay *shareable_display(CGDirectDisplayID displayID, char **error) {
+    for (int attempt = 0; attempt < 20; attempt++) {
+        char *problem = NULL;
+        SCShareableContent *content = get_content(&problem);
+        if (!content) { if (error) *error = problem; else free(problem); return nil; }
+        for (SCDisplay *display in content.displays) if (display.displayID == displayID) return display;
+        [NSThread sleepForTimeInterval:0.1];
+    }
+    set_error(error, @"the extended display is not available for capture");
+    return nil;
+}
+
+void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, void *context,
+                               OinkVideoFrame onFrame, OinkVideoError onError, char **error) {
     @autoreleasepool {
-        SCShareableContent *content = get_content(error);
-        if (!content) return NULL;
-        SCWindow *selected = nil;
-        for (SCWindow *window in content.windows) if (window.windowID == windowID
-            && window.owningApplication.processID == expectedPID && shareable(window)) { selected = window; break; }
-        if (!selected) { set_error(error, @"the selected window is no longer shareable"); return NULL; }
-        OinkWindowCapture *capture = [OinkWindowCapture new];
-        capture.windowID = windowID;
+        if (!valid_geometry(geometry)) { set_error(error, @"invalid display capture geometry"); return NULL; }
+        SCDisplay *display = shareable_display(displayID, error);
+        if (!display) return NULL;
+        OinkDisplayCapture *capture = [OinkDisplayCapture new];
         capture.callbackContext = context; capture.onFrame = onFrame; capture.onError = onError;
-        CGRect rect = selected.frame;
-        OinkVideoGeometry geometry = { .revision = 1, .x = rect.origin.x, .y = rect.origin.y,
-            .width_points = rect.size.width, .height_points = rect.size.height };
-        fit_size(rect, &geometry.width, &geometry.height);
         capture.geometry = geometry;
         SCStreamConfiguration *configuration = [SCStreamConfiguration new];
         configuration.width = geometry.width; configuration.height = geometry.height;
@@ -554,16 +875,12 @@ void *oink_video_start(uint32_t windowID, int32_t expectedPID, void *context, Oi
         configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
         configuration.colorSpaceName = kCGColorSpaceITUR_709;
         configuration.queueDepth = 3;
-        configuration.scalesToFit = YES;
-        configuration.preservesAspectRatio = NO;
-        configuration.ignoreShadowsSingleWindow = YES;
-        configuration.ignoreGlobalClipSingleWindow = YES;
-        configuration.shouldBeOpaque = YES;
-        configuration.showsCursor = NO;
+        // The Mac pointer is part of the extended screen when it is over it.
+        configuration.showsCursor = YES;
         configuration.capturesAudio = NO;
-        configuration.streamName = @"Oink Window Sharing";
+        configuration.streamName = @"Oink Extended Display";
         capture.configuration = configuration;
-        SCContentFilter *filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:selected];
+        SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
         capture.stream = [[SCStream alloc] initWithFilter:filter configuration:configuration delegate:capture];
         NSError *failure = nil;
         if (![capture.stream addStreamOutput:capture type:SCStreamOutputTypeScreen sampleHandlerQueue:capture.queue error:&failure]) {
@@ -583,20 +900,26 @@ void *oink_video_start(uint32_t windowID, int32_t expectedPID, void *context, Oi
         dispatch_sync(capture.queue, ^{
             capture.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, capture.queue);
             dispatch_source_set_timer(capture.timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 30, 2 * NSEC_PER_MSEC);
-            __weak OinkWindowCapture *weakCapture = capture;
+            __weak OinkDisplayCapture *weakCapture = capture;
             dispatch_source_set_event_handler(capture.timer, ^{ [weakCapture encodeLatest]; });
             dispatch_resume(capture.timer);
         });
         return (__bridge_retained void *)capture;
     }
 }
+bool oink_video_resize(void *handle, OinkVideoGeometry geometry) {
+    OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;
+    if (!capture || !valid_geometry(geometry)) return false;
+    dispatch_async(capture.queue, ^{ [capture resize:geometry]; });
+    return true;
+}
 void oink_video_keyframe(void *handle) {
-    OinkWindowCapture *capture = (__bridge OinkWindowCapture *)handle;
+    OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;
     if (capture) atomic_store(&capture->forceKeyframe, true);
 }
 void oink_video_stop(void *handle) {
     @autoreleasepool {
-        OinkWindowCapture *capture = (__bridge_transfer OinkWindowCapture *)handle;
+        OinkDisplayCapture *capture = (__bridge_transfer OinkDisplayCapture *)handle;
         [capture stop];
     }
 }

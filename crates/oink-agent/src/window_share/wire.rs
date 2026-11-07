@@ -20,6 +20,11 @@ pub(crate) enum Action {
         id: String,
         geometry: WindowGeometry,
     },
+    /// Viewer → source: the picture area the extended display should match.
+    ViewerSize {
+        id: String,
+        size: ViewerSize,
+    },
     Input {
         input: WindowInput,
     },
@@ -31,7 +36,11 @@ pub(crate) enum Action {
 impl Action {
     pub(crate) fn id(&self) -> &str {
         match self {
-            Self::Offer { id, .. } | Self::Answer { id, .. } | Self::Geometry { id, .. } | Self::Close { id, .. } => id,
+            Self::Offer { id, .. }
+            | Self::Answer { id, .. }
+            | Self::Geometry { id, .. }
+            | Self::ViewerSize { id, .. }
+            | Self::Close { id, .. } => id,
             Self::Input { input } => &input.session_id,
         }
     }
@@ -43,6 +52,7 @@ impl Action {
                 } => window.valid() && geometry.valid() && valid_sdp(sdp),
                 Self::Answer { sdp, .. } => valid_sdp(sdp),
                 Self::Geometry { geometry, .. } => geometry.valid(),
+                Self::ViewerSize { size, .. } => size.valid(),
                 Self::Input { input } => input.valid(),
                 Self::Close { reason, .. } => reason.as_ref().is_none_or(|r| r.len() <= 1024),
             }
@@ -130,6 +140,32 @@ mod tests {
             sdp: "v=0\r\n".repeat(2000),
         };
         assert!(encode(&action).is_err());
+    }
+    #[test]
+    fn viewer_size_roundtrips_and_rejects_unbounded_values() {
+        let action = Action::ViewerSize {
+            id: "0123456789abcdef0123456789abcdef".into(),
+            size: ViewerSize {
+                width: 2560,
+                height: 1440,
+                scale: 1.5,
+            },
+        };
+        let bytes = v1::frame::encode(&encode(&action).unwrap(), v1::limits::RELIABLE_FRAME).unwrap();
+        let decoded = v1::frame::OpaqueFrame::parse_exact(&bytes, v1::limits::RELIABLE_FRAME)
+            .unwrap()
+            .decode()
+            .unwrap();
+        assert_eq!(decode(decoded).unwrap(), action);
+        let invalid = Action::ViewerSize {
+            id: "0123456789abcdef0123456789abcdef".into(),
+            size: ViewerSize {
+                width: 0,
+                height: 1440,
+                scale: 1.5,
+            },
+        };
+        assert!(encode(&invalid).is_err());
     }
     #[test]
     fn bounded_control_roundtrips_without_video_payload() {
