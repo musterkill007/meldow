@@ -78,7 +78,8 @@ impl Drop for ExtendedScreen {
         {
             tracing::info!("shared window could not be restored; it may have been closed");
         }
-        drop(self.display.take());
+        // Assigning drops the display here, after the window restore above.
+        self.display = None;
     }
 }
 
