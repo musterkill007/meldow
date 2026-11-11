@@ -762,6 +762,9 @@ int32_t oink_vdisplay_return_windows(void *handle, uint32_t *moved, uint32_t *le
             if (outcome == OinkReturnDone && CFAbsoluteTimeGetCurrent() >= deadline) outcome = OinkReturnOutOfTime;
             if (outcome == OinkReturnDone && !return_plan(screen.displayID, &from, &to)) outcome = OinkReturnNotDedicated;
             if (outcome != OinkReturnDone) { *left += (uint32_t)ids.count; continue; }
+            // Judge and place this application's windows with the arrangement just read.
+            source = (OinkRect){ from.origin.x, from.origin.y, from.size.width, from.size.height };
+            destination = (OinkRect){ to.origin.x, to.origin.y, to.size.width, to.size.height };
             AXUIElementRef app = AXUIElementCreateApplication(pid.intValue);
             AXUIElementSetMessagingTimeout(app, OinkReturnElementTimeout);
             CFArrayRef windows = copy_ax_windows(app);
@@ -919,6 +922,9 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
     self = [super init];
     if (self) {
         atomic_init(&stopping, false); atomic_init(&forceKeyframe, true); atomic_init(&inFlight, 0); atomic_init(&failed, false);
+        // Held until the display is confirmed dedicated after the reconfiguration
+        // callback is registered; no sample reaches the encoder before that.
+        atomic_init(&held, true); atomic_init(&checking, false);
         atomic_init(&screenFrames, 0); atomic_init(&submitted, 0); atomic_init(&repeated, 0);
         atomic_init(&encodedFrames, 0); atomic_init(&encoderDropped, 0); atomic_init(&encoderBusy, 0); atomic_init(&spsLevel, 0);
         _queue = dispatch_queue_create("com.hachiwii.oink.display-capture", DISPATCH_QUEUE_SERIAL);
@@ -1102,6 +1108,9 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
 }
 - (void)encoded:(CMSampleBufferRef)sample status:(OSStatus)status flags:(VTEncodeInfoFlags)flags context:(OinkFrameContext *)context {
     if (atomic_load(&stopping)) return;
+    // A picture encoded before a hold began must not leave once the display may
+    // have changed; the next delivered frame after the hold is a keyframe.
+    if (atomic_load(&held) || atomic_load(&failed)) { atomic_store(&forceKeyframe, true); return; }
     if (status != noErr || !sample || (flags & kVTEncodeInfo_FrameDropped) || !CMSampleBufferDataIsReady(sample)) {
         atomic_fetch_add(&encoderDropped, 1);
         atomic_store(&forceKeyframe, true);
@@ -1262,6 +1271,24 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
         dispatch_semaphore_wait(started, DISPATCH_TIME_FOREVER);
         if (startFailure) { [capture stop]; set_error(error, startFailure.localizedDescription); return NULL; }
         capture.started = YES;
+        // The arrangement may have changed between the first check and the
+        // callback registration without a callback for it: confirm the current
+        // state before any frame is delivered. Releasing on the main thread
+        // keeps this ordered with reconfiguration callbacks.
+        __block BOOL confirmed = NO;
+        __weak OinkDisplayCapture *confirming = capture;
+        BOOL answered = on_main(2.0, ^{
+            OinkDisplayCapture *current = confirming;
+            if (!current || !display_dedicated(current.displayID)) return;
+            atomic_store(&current->held, false);
+            confirmed = YES;
+        });
+        if (!answered || !confirmed) {
+            [capture stop];
+            set_error(error, answered ? NOT_DEDICATED
+                : @"extended_display_busy: the Mac did not respond while preparing the extended display");
+            return NULL;
+        }
         dispatch_sync(capture.queue, ^{
             capture.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, capture.queue);
             dispatch_source_set_timer(capture.timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / OINK_FRAME_RATE, 1 * NSEC_PER_MSEC);
