@@ -3,6 +3,10 @@
 //! Or create an extended display (optionally moving one window onto it) and stream it:
 //! rtc_probe --display [--window-id 123] [--size 1600x900]
 //! `POST resize?w=W&h=H&scale=S` then behaves like a viewer reporting its size.
+//! Or capture an existing display without creating one (capture/encode rates only):
+//! rtc_probe --display-id 1 [--encode 1920x1080]
+//! A fixture plays at `--fps` (default 60). `GET status` reports cumulative
+//! pipeline counts; the page reports frames it actually presented per window.
 //! A fixture must be 1280x720/30 H.264 constrained baseline with AUDs and repeated
 //! SPS/PPS on IDRs. The listener binds only to loopback and uses a random path.
 
@@ -20,7 +24,7 @@ fn main() -> anyhow::Result<()> {
             .build()?
             .block_on(probe::run())
     };
-    if std::env::args().nth(1).as_deref() == Some("--display") {
+    if matches!(std::env::args().nth(1).as_deref(), Some("--display" | "--display-id")) {
         appkit_host::run(run)
     } else {
         run()
@@ -139,7 +143,18 @@ mod probe {
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::watch;
 
-    const PERIOD: Duration = Duration::from_nanos(33_333_333);
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CgRect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGDisplayBounds(display: u32) -> CgRect;
+    }
     const MAX_FIXTURE_BYTES: u64 = 32 * 1024 * 1024;
 
     /// The live extended display, its geometry revision and an optionally moved window.
@@ -151,6 +166,8 @@ mod probe {
 
     struct App {
         sender: Sender,
+        /// Monotonic origin for `status` readings.
+        started: Instant,
         extended: Option<Arc<Extended>>,
         token: String,
         origin: String,
@@ -169,7 +186,47 @@ mod probe {
         let on_geometry: Arc<dyn Fn(WindowGeometry) + Send + Sync> =
             Arc::new(move |value| *updates.lock().unwrap() = Some(value));
         let on_error: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |error| *errors.lock().unwrap() = error);
-        let (sender, fixture, extended) = if source == "--display" {
+        let (sender, fixture, extended) = if source == "--display-id" {
+            let display: u32 = args.next().context("--display-id requires a display id")?.parse()?;
+            let mut encode = None;
+            while let Some(flag) = args.next() {
+                let value = args.next().with_context(|| format!("{flag} requires a value"))?;
+                match flag.as_str() {
+                    "--encode" => {
+                        let (w, h) = value.split_once('x').context("--encode expects WxH")?;
+                        encode = Some((w.parse()?, h.parse()?));
+                    }
+                    _ => bail!("unknown option {flag}"),
+                }
+            }
+            // SAFETY: A plain CoreGraphics query by display id.
+            let bounds = unsafe { CGDisplayBounds(display) };
+            let rect = WindowRect {
+                x: bounds.x,
+                y: bounds.y,
+                width: bounds.width,
+                height: bounds.height,
+            };
+            ensure!(rect.valid(), "display {display} is not online");
+            let (width, height) = encode.unwrap_or_else(|| encode_size((rect.width as u32, rect.height as u32), None));
+            let geometry = WindowGeometry {
+                revision: 1,
+                rtp_timestamp: None,
+                rect,
+                width,
+                height,
+            };
+            eprintln!("capturing existing display {display} at {rect:?}, encoding {width}x{height}");
+            let sender = Sender::start(
+                display,
+                geometry,
+                std::net::SocketAddr::from(([127, 0, 0, 1], 9)),
+                on_geometry,
+                on_error,
+            )
+            .await?;
+            (sender, None, None)
+        } else if source == "--display" {
             let (mut window_id, mut points) = (None, DEFAULT_SCREEN_POINTS);
             while let Some(flag) = args.next() {
                 let value = args.next().with_context(|| format!("{flag} requires a value"))?;
@@ -233,8 +290,17 @@ mod probe {
                 "fixture exceeds 32 MiB"
             );
             let units = access_units(&std::fs::read(source)?)?;
+            let mut fps = 60u32;
+            while let Some(flag) = args.next() {
+                let value = args.next().with_context(|| format!("{flag} requires a value"))?;
+                match flag.as_str() {
+                    "--fps" => fps = value.parse()?,
+                    _ => bail!("unknown option {flag}"),
+                }
+            }
+            ensure!((1..=240).contains(&fps), "--fps must be between 1 and 240");
             let (sender, input) = Sender::from_encoded(on_geometry, on_error).await?;
-            (sender, Some((input, units)), None)
+            (sender, Some((input, units, Duration::from_secs(1) / fps)), None)
         };
         let (stop, mut stopping) = watch::channel(false);
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -244,6 +310,7 @@ mod probe {
         let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
         let app = Arc::new(App {
             sender,
+            started: Instant::now(),
             extended,
             token,
             origin,
@@ -255,10 +322,10 @@ mod probe {
 
         let mut feed_stop = app.stop.subscribe();
         let feed = tokio::spawn(async move {
-            let Some((input, units)) = fixture else {
+            let Some((input, units, period)) = fixture else {
                 return;
             };
-            let mut ticker = tokio::time::interval(PERIOD);
+            let mut ticker = tokio::time::interval(period);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut index = 0;
             loop {
@@ -266,7 +333,7 @@ mod probe {
                     _ = feed_stop.changed() => break,
                     _ = ticker.tick() => {
                         let frame = EncodedFrame {
-                            data: units[index].clone(), duration: PERIOD, timestamp: Instant::now(),
+                            data: units[index].clone(), duration: period, timestamp: Instant::now(),
                             geometry: WindowGeometry {
                                 revision: 1,
                                 rect: WindowRect { x: 0., y: 0., width: 1280., height: 720. },
@@ -353,15 +420,22 @@ mod probe {
                 Err(error) => Err(error.into()),
             },
             ("POST", path) if path.starts_with("resize?") => resize(&app, &path["resize?".len()..]).await,
-            ("GET", "status") => Ok((
-                200,
-                "application/json",
+            ("GET", "status") => Ok((200, "application/json", {
+                let c = app.sender.counters();
                 serde_json::json!({
                     "status": app.status.lock().unwrap().clone(),
                     "geometry": *app.geometry.lock().unwrap(),
+                    "monotonic_ms": app.started.elapsed().as_secs_f64() * 1000.0,
+                    "counters": {
+                        "screen_frames": c.capture.screen_frames, "submitted": c.capture.submitted,
+                        "repeated": c.capture.repeated, "encoded": c.capture.encoded,
+                        "encoder_dropped": c.capture.encoder_dropped, "encoder_busy": c.capture.encoder_busy,
+                        "sps_level": c.capture.sps_level, "queued": c.queued, "skipped": c.skipped, "sent": c.sent,
+                            "negotiated_level": c.negotiated_level,
+                    },
                 })
-                .to_string(),
-            )),
+                .to_string()
+            })),
             ("POST", "stop") => {
                 respond(&mut stream, 200, "text/plain", "OK").await?;
                 app.stop.send_replace(true);
@@ -488,7 +562,7 @@ mod probe {
 
     const PAGE: &str = r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Oink 视频连接</title>
 <style>body{margin:32px;font:16px system-ui;background:#171819;color:#fff}video{display:block;width:min(100%,1280px);background:#000;margin-top:20px}button{padding:10px 20px;margin-right:8px}output{display:block;margin:14px 0}</style>
-<h1>Oink 视频连接</h1><button id="connect">连接视频</button><button id="stop">停止</button><output id="state">等待连接</output><output id="frames">已显示 0 帧</output><output id="rtp">RTP 尚未呈现</output><output id="anchor">等待源帧</output><video id="video" autoplay playsinline muted></video>
+<h1>Oink 视频连接</h1><button id="connect">连接视频</button><button id="stop">停止</button><output id="state">等待连接</output><output id="frames">已显示 0 帧</output><output id="rtp">RTP 尚未呈现</output><output id="anchor">等待源帧</output><output id="rate">实际呈现：等待第一帧</output><video id="video" autoplay playsinline muted></video>
 <script>
 const state=document.querySelector('#state'), video=document.querySelector('#video'), frames=document.querySelector('#frames');
 let pc, count=0;
@@ -502,8 +576,11 @@ document.querySelector('#connect').onclick=async()=>{try{
  if(pc.iceGatheringState!=='complete')await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('ICE 超时')),10000);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve();}});});
  await request('answer',{method:'POST',body:pc.localDescription.sdp});
 }catch(error){state.textContent=error.message;pc?.close();}};
-function painted(now,metadata){count++;frames.textContent=`已显示 ${count} 帧 · ${video.videoWidth} × ${video.videoHeight}`;document.querySelector('#rtp').textContent=`RTP ${metadata.rtpTimestamp}`;video.requestVideoFrameCallback(painted);}
+let rateBase=null,lastPresented=0;
+function painted(now,metadata){count++;lastPresented=metadata.presentedFrames??count;rateBase??={at:now,presented:lastPresented};frames.textContent=`已显示 ${count} 帧 · ${video.videoWidth} × ${video.videoHeight}`;document.querySelector('#rtp').textContent=`RTP ${metadata.rtpTimestamp}`;video.requestVideoFrameCallback(painted);}
 video.requestVideoFrameCallback(painted);
+// Frames actually presented per 5 s window (presentedFrames difference over the page clock).
+setInterval(()=>{if(!rateBase)return;const at=performance.now(),frames=lastPresented-rateBase.presented,ms=at-rateBase.at;window.__oinkRate={window_ms:ms,presented_frames:frames,fps:frames*1000/ms,width:video.videoWidth,height:video.videoHeight};document.querySelector('#rate').textContent=`实际呈现 ${(frames*1000/ms).toFixed(1)} fps（${frames} 帧 / ${(ms/1000).toFixed(2)} s，${video.videoWidth}×${video.videoHeight}）`;rateBase={at,presented:lastPresented};},5000);
 const polling=setInterval(async()=>{try{const value=JSON.parse(await request('status'));if(value.geometry)document.querySelector('#anchor').textContent=`源帧 ${value.geometry.rtp_timestamp} · 几何 ${value.geometry.revision}`;}catch{}},500);
 document.querySelector('#stop').onclick=async()=>{clearInterval(polling);pc?.close();video.srcObject=null;state.textContent='已停止';await request('stop',{method:'POST'});};
 </script></html>"#;

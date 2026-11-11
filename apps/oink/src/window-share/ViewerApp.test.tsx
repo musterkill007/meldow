@@ -6,7 +6,7 @@ import { ViewerApp } from './ViewerApp';
 import type { WindowSession } from './types';
 
 const native = vi.hoisted(() => ({
-  attach: vi.fn(), answer: vi.fn(), bounds: vi.fn(), stop: vi.fn(), fullscreen: vi.fn(),
+  attach: vi.fn(), answer: vi.fn(), bounds: vi.fn(), stop: vi.fn(), fullscreen: vi.fn(), stats: vi.fn(),
   ready: vi.fn(), close: vi.fn(), unlisten: vi.fn(),
   session: null as null | ((event: { payload: WindowSession }) => void),
 }));
@@ -59,6 +59,7 @@ beforeEach(() => {
   native.bounds.mockResolvedValue(undefined);
   native.stop.mockResolvedValue(undefined);
   native.fullscreen.mockResolvedValue(undefined);
+  native.stats.mockResolvedValue(undefined);
   vi.stubGlobal('RTCPeerConnection', Peer);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
@@ -181,4 +182,40 @@ it('toggles native full screen from the toolbar', async () => {
   expect(native.fullscreen).toHaveBeenCalledExactlyOnceWith(true);
   await act(async () => { fireEvent.click(view.getByText('Exit full screen')); });
   expect(native.fullscreen).toHaveBeenLastCalledWith(false);
+});
+
+it('logs the frames the page actually presented per window and stops with the session', async () => {
+  let frameCallback: ((now: number, metadata: VideoFrameCallbackMetadata) => void) | null = null;
+  Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', {
+    configurable: true, value: (callback: typeof frameCallback) => { frameCallback = callback; return 1; },
+  });
+  Object.defineProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback', { configurable: true, value: () => {} });
+  try {
+    await openViewer();
+    const start = performance.now();
+    const metadata = (presentedFrames: number) =>
+      ({ presentedFrames, width: 1920, height: 1080, rtpTimestamp: presentedFrames * 1500 } as VideoFrameCallbackMetadata);
+    expect(frameCallback).not.toBeNull();
+    act(() => { frameCallback?.(start, metadata(1)); });
+    let presented = 0;
+    while (performance.now() + 1000 / 60 < start + 10_000) {
+      vi.advanceTimersByTime(1000 / 60);
+      presented += 1;
+      act(() => { frameCallback?.(performance.now(), metadata(1 + presented)); });
+    }
+    expect(native.stats).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(50); });
+    expect(native.stats).toHaveBeenCalledOnce();
+    const rate = native.stats.mock.calls[0][0];
+    expect(rate).toMatchObject({ presented_frames: presented, dropped_frames: 0, width: 1920, height: 1080 });
+    expect(Math.abs(rate.window_ms - 10_000)).toBeLessThan(20);
+    expect(rate.presented_frames * 1000 / rate.window_ms).toBeGreaterThan(59);
+    await publishSession({ ...session(), state: 'closed', offer_sdp: null });
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(native.stats).toHaveBeenCalledOnce();
+  } finally {
+    cleanup();
+    delete (HTMLVideoElement.prototype as Partial<HTMLVideoElement>).requestVideoFrameCallback;
+    delete (HTMLVideoElement.prototype as Partial<HTMLVideoElement>).cancelVideoFrameCallback;
+  }
 });

@@ -638,12 +638,31 @@ typedef struct {
     uint64_t duration_us;
 } OinkFrameContext;
 
+// Capture and encode at the virtual display's 60 Hz: each new screen frame is
+// encoded as it arrives. A static screen repeats its last picture at a low rate
+// so the receiver stays live and the keyframe cadence continues.
+#define OINK_FRAME_RATE 60
+static const uint64_t OinkFrameUs = 1000000 / OINK_FRAME_RATE;
+static const uint64_t OinkIdleRepeatUs = 100000;
+
+// Cumulative, monotonic counts; Rust turns them into per-window rates.
+typedef struct {
+    uint64_t screen_frames;   // new screen pictures accepted from ScreenCaptureKit
+    uint64_t submitted;       // pictures handed to the encoder (includes repeats)
+    uint64_t repeated;        // idle repeats of an unchanged picture
+    uint64_t encoded;         // encoded frames delivered to the sender
+    uint64_t encoder_dropped; // frames the encoder dropped or failed
+    uint64_t encoder_busy;    // new pictures that waited because two were in flight
+    uint64_t sps_level;       // level_idc of the latest encoded SPS (0 before the first)
+} OinkVideoCounters;
+
 @interface OinkDisplayCapture : NSObject <SCStreamOutput, SCStreamDelegate> {
 @public
     atomic_bool stopping;
     atomic_bool forceKeyframe;
     atomic_uint inFlight;
     atomic_bool failed;
+    atomic_uint_fast64_t screenFrames, submitted, repeated, encodedFrames, encoderDropped, encoderBusy, spsLevel;
 }
 @property dispatch_queue_t queue;
 @property dispatch_source_t timer;
@@ -659,6 +678,10 @@ typedef struct {
 @property BOOL configuring;
 @property BOOL started;
 @property CMTime lastPTS;
+/// A new screen picture that has not been handed to the encoder yet.
+@property BOOL fresh;
+/// The fresh picture was already counted as waiting for the encoder.
+@property BOOL waited;
 - (void)report:(NSString *)message;
 - (BOOL)makeEncoder:(NSString **)error;
 - (void)encodeLatest;
@@ -679,14 +702,15 @@ static void encoded_callback(void *output, void *source, OSStatus status, VTEnco
 
 // Also exercised by the Rust native timing regression without capturing a screen.
 uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
-    if (previous_us == 0 || pts_us <= previous_us || pts_us - previous_us > 1000000) return 33333;
+    if (previous_us == 0 || pts_us <= previous_us || pts_us - previous_us > 1000000) return OinkFrameUs;
     return pts_us - previous_us;
 }
 
-// About 0.1 bit per pixel at 30 fps, bounded for a LAN link.
+// About 0.07 bit per pixel per frame at 60 fps (inter frames carry little of a
+// mostly static desktop), bounded for a LAN link: 1080p60 is about 8.7 Mbit/s.
 int64_t oink_video_bitrate(uint32_t width, uint32_t height) {
-    double bits = (double)width * (double)height * 30.0 * 0.1;
-    return (int64_t)fmin(20000000.0, fmax(4000000.0, bits));
+    double bits = (double)width * (double)height * OINK_FRAME_RATE * 0.07;
+    return (int64_t)fmin(30000000.0, fmax(6000000.0, bits));
 }
 
 static BOOL valid_geometry(OinkVideoGeometry g) {
@@ -699,6 +723,8 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
     self = [super init];
     if (self) {
         atomic_init(&stopping, false); atomic_init(&forceKeyframe, true); atomic_init(&inFlight, 0); atomic_init(&failed, false);
+        atomic_init(&screenFrames, 0); atomic_init(&submitted, 0); atomic_init(&repeated, 0);
+        atomic_init(&encodedFrames, 0); atomic_init(&encoderDropped, 0); atomic_init(&encoderBusy, 0); atomic_init(&spsLevel, 0);
         _queue = dispatch_queue_create("com.hachiwii.oink.display-capture", DISPATCH_QUEUE_SERIAL);
         _callbackLock = [NSLock new];
         _lastPTS = kCMTimeInvalid;
@@ -716,6 +742,7 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
 }
 - (void)pauseFrames {
     [self clearLatest];
+    self.fresh = NO;
     self.lastPTS = kCMTimeInvalid;
     atomic_store(&forceKeyframe, true);
 }
@@ -743,8 +770,9 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
         // WebRTC's constrained-baseline flags; the level follows the frame size
         // and the SPS check below bounds it.
         (id)kVTCompressionPropertyKey_ProfileLevel: (id)kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel,
-        (id)kVTCompressionPropertyKey_ExpectedFrameRate: @30,
-        (id)kVTCompressionPropertyKey_MaxKeyFrameInterval: @30,
+        (id)kVTCompressionPropertyKey_ExpectedFrameRate: @(OINK_FRAME_RATE),
+        // At least one keyframe per second, whatever the frame rate.
+        (id)kVTCompressionPropertyKey_MaxKeyFrameInterval: @(OINK_FRAME_RATE),
         (id)kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: @1,
         (id)kVTCompressionPropertyKey_AverageBitRate: @(oink_video_bitrate(self.geometry.width, self.geometry.height)),
     };
@@ -790,6 +818,12 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
     CVPixelBufferRetain(image);
     [self clearLatest];
     self.latest = image;
+    self.fresh = YES;
+    self.waited = NO;
+    atomic_fetch_add(&screenFrames, 1);
+    // Encode now: waiting for the next timer tick would add up to one frame of
+    // latency and, with two independent 60 Hz clocks, duplicate or skip frames.
+    [self encodeLatest];
 }
 // Capture queue only. Geometry (including its revision) is owned by Rust.
 - (void)resize:(OinkVideoGeometry)geometry {
@@ -810,15 +844,23 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
         });
     }];
 }
+// Capture queue only: on each new screen picture, and from the 60 Hz timer to
+// retry a picture that waited for the encoder or to repeat a static screen.
 - (void)encodeLatest {
     if (atomic_load(&stopping) || atomic_load(&failed) || !self.latest || !self.encoder || self.configuring) return;
-    // A bounded encoder backlog drops raw frames, never a reference P-frame.
-    if (atomic_load(&inFlight) >= 2) return;
     CMTime pts = CMClockGetTime(CMClockGetHostTimeClock());
     if (!CMTIME_IS_NUMERIC(pts) || (CMTIME_IS_VALID(self.lastPTS) && CMTimeCompare(pts, self.lastPTS) <= 0)) return;
     uint64_t pts_us = (uint64_t)CMTimeConvertScale(pts, 1000000, kCMTimeRoundingMethod_Default).value;
     uint64_t previous_us = CMTIME_IS_VALID(self.lastPTS)
         ? (uint64_t)CMTimeConvertScale(self.lastPTS, 1000000, kCMTimeRoundingMethod_Default).value : 0;
+    BOOL repeat = !self.fresh;
+    if (repeat && previous_us != 0 && pts_us - previous_us < OinkIdleRepeatUs) return;
+    // A bounded encoder backlog drops raw frames, never a reference P-frame. A
+    // waiting new picture stays fresh; the timer retries it on the next tick.
+    if (atomic_load(&inFlight) >= 2) {
+        if (!repeat && !self.waited) { self.waited = YES; atomic_fetch_add(&encoderBusy, 1); }
+        return;
+    }
     uint64_t duration_us = oink_video_frame_duration(pts_us, previous_us);
     CMTime duration = CMTimeMake((int64_t)duration_us, 1000000);
     // Sleep, a suspended capture or a stalled encoder starts a fresh keyframe
@@ -840,11 +882,17 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
         atomic_fetch_sub(&inFlight, 1); free(context);
         atomic_store(&forceKeyframe, true);
         [self report:[NSString stringWithFormat:@"H.264 frame encoding failed (%d)", (int)status]];
-    } else { self.lastPTS = pts; }
+    } else {
+        self.lastPTS = pts;
+        self.fresh = NO;
+        atomic_fetch_add(&submitted, 1);
+        if (repeat) atomic_fetch_add(&repeated, 1);
+    }
 }
 - (void)encoded:(CMSampleBufferRef)sample status:(OSStatus)status flags:(VTEncodeInfoFlags)flags context:(OinkFrameContext *)context {
     if (atomic_load(&stopping)) return;
     if (status != noErr || !sample || (flags & kVTEncodeInfo_FrameDropped) || !CMSampleBufferDataIsReady(sample)) {
+        atomic_fetch_add(&encoderDropped, 1);
         atomic_store(&forceKeyframe, true);
         if (status != noErr) [self report:[NSString stringWithFormat:@"H.264 output failed (%d)", (int)status]];
         return;
@@ -867,6 +915,7 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
             profile, constraints, level, nalLength]];
         return;
     }
+    atomic_store(&spsLevel, first[3]);
     NSArray *attachments = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(sample, false);
     BOOL sync = ![attachments.firstObject[(id)kCMSampleAttachmentKey_NotSync] boolValue];
     NSMutableData *parameters = [NSMutableData data];
@@ -890,9 +939,12 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
     status = CMBlockBufferCopyDataBytes(buffer, 0, length, data.mutableBytes);
     if (status != noErr) { [self report:@"could not copy H.264 encoded frame"]; return; }
     [self.callbackLock lock];
-    if (self.onFrame && !atomic_load(&stopping)) self.onFrame(self.callbackContext,
-        data.bytes, data.length, (uint32_t)nalLength, parameters.bytes, parameters.length,
-        context->pts_us, context->duration_us, context->geometry);
+    if (self.onFrame && !atomic_load(&stopping)) {
+        atomic_fetch_add(&encodedFrames, 1);
+        self.onFrame(self.callbackContext,
+            data.bytes, data.length, (uint32_t)nalLength, parameters.bytes, parameters.length,
+            context->pts_us, context->duration_us, context->geometry);
+    }
     [self.callbackLock unlock];
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
@@ -949,7 +1001,11 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
         capture.geometry = geometry;
         SCStreamConfiguration *configuration = [SCStreamConfiguration new];
         configuration.width = geometry.width; configuration.height = geometry.height;
-        configuration.minimumFrameInterval = CMTimeMake(1, 30);
+        // A floor of exactly one 60 Hz period drops every frame that WindowServer
+        // delivers slightly early (measured: 56.4 of 58.2 source updates/s kept).
+        // 1/90 s still admits at most one frame per 60 Hz refresh and every
+        // other frame of a 120 Hz display, so the rate stays at 60.
+        configuration.minimumFrameInterval = CMTimeMake(1, OINK_FRAME_RATE * 3 / 2);
         configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
         configuration.colorSpaceName = kCGColorSpaceITUR_709;
         configuration.queueDepth = 3;
@@ -977,7 +1033,7 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
         capture.started = YES;
         dispatch_sync(capture.queue, ^{
             capture.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, capture.queue);
-            dispatch_source_set_timer(capture.timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 30, 2 * NSEC_PER_MSEC);
+            dispatch_source_set_timer(capture.timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / OINK_FRAME_RATE, 1 * NSEC_PER_MSEC);
             __weak OinkDisplayCapture *weakCapture = capture;
             dispatch_source_set_event_handler(capture.timer, ^{ [weakCapture encodeLatest]; });
             dispatch_resume(capture.timer);
@@ -990,6 +1046,15 @@ bool oink_video_resize(void *handle, OinkVideoGeometry geometry) {
     if (!capture || !valid_geometry(geometry)) return false;
     dispatch_async(capture.queue, ^{ [capture resize:geometry]; });
     return true;
+}
+void oink_video_counters(void *handle, OinkVideoCounters *out) {
+    OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;
+    if (!capture || !out) return;
+    *out = (OinkVideoCounters){
+        atomic_load(&capture->screenFrames), atomic_load(&capture->submitted), atomic_load(&capture->repeated),
+        atomic_load(&capture->encodedFrames), atomic_load(&capture->encoderDropped), atomic_load(&capture->encoderBusy),
+        atomic_load(&capture->spsLevel),
+    };
 }
 void oink_video_keyframe(void *handle) {
     OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;

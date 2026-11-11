@@ -336,6 +336,7 @@ pub fn run() {
             crate::viewer::viewer_bounds,
             crate::viewer::viewer_stop,
             crate::viewer::viewer_fullscreen,
+            crate::viewer::viewer_stats,
             crate::sponsor::shell_sponsor_list,
             crate::live_views::live_views,
             crate::shell::shell_open,

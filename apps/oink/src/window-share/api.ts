@@ -1,5 +1,6 @@
 import { call } from '../api/client';
 import { transport } from '../api/transport';
+import type { PresentedRate } from './presented';
 import type { SharedWindow, ViewerBounds, WindowSession } from './types';
 
 export const windowShare = {
@@ -17,4 +18,5 @@ export const viewer = {
   bounds: (bounds: ViewerBounds) => transport.shell<void>('viewer_bounds', { generation: generation(), bounds }),
   stop: (closeWindow = true) => transport.shell<void>('viewer_stop', { generation: generation(), closeWindow }),
   fullscreen: (fullscreen: boolean) => transport.shell<void>('viewer_fullscreen', { generation: generation(), fullscreen }),
+  stats: (rate: PresentedRate) => transport.shell<void>('viewer_stats', { generation: generation(), rate }),
 };

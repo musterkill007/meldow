@@ -22,6 +22,27 @@ pub struct EncodedFrame {
     pub geometry: WindowGeometry,
 }
 
+/// Cumulative capture and encoder counts for one capture session; rates come
+/// from the difference of two snapshots over a monotonic interval.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CaptureCounters {
+    /// New screen pictures accepted from ScreenCaptureKit.
+    pub screen_frames: u64,
+    /// Pictures handed to the encoder, including idle repeats.
+    pub submitted: u64,
+    /// Idle repeats of an unchanged picture.
+    pub repeated: u64,
+    /// Encoded frames delivered to the sender.
+    pub encoded: u64,
+    /// Frames the encoder dropped or failed.
+    pub encoder_dropped: u64,
+    /// New pictures that waited because the encoder had two frames in flight.
+    pub encoder_busy: u64,
+    /// `level_idc` of the latest encoded SPS, 0 before the first keyframe.
+    pub sps_level: u64,
+}
+
 pub type FrameCallback = Arc<dyn Fn(EncodedFrame) + Send + Sync>;
 pub type ErrorCallback = Arc<dyn Fn(String) + Send + Sync>;
 
@@ -127,6 +148,7 @@ mod platform {
         ) -> *mut c_void;
         fn oink_video_resize(handle: *mut c_void, geometry: NativeGeometry) -> bool;
         fn oink_video_keyframe(handle: *mut c_void);
+        fn oink_video_counters(handle: *mut c_void, out: *mut CaptureCounters);
         fn oink_video_stop(handle: *mut c_void);
         fn oink_video_free(value: *mut c_char);
     }
@@ -171,6 +193,12 @@ mod platform {
         pub fn request_keyframe(&self) {
             // SAFETY: The native owner remains alive for the lifetime of self.
             unsafe { oink_video_keyframe(self.native.as_ptr()) };
+        }
+        pub fn counters(&self) -> CaptureCounters {
+            let mut counters = CaptureCounters::default();
+            // SAFETY: The native owner is alive; the out-pointer is a valid repr(C) value.
+            unsafe { oink_video_counters(self.native.as_ptr(), &mut counters) };
+            counters
         }
         /// Applies a new display rectangle and/or encoded size. Frames of the new
         /// geometry start with a keyframe; earlier-size frames are discarded natively.
@@ -479,6 +507,9 @@ mod unavailable {
     pub struct CaptureSession;
     impl CaptureSession {
         pub fn request_keyframe(&self) {}
+        pub fn counters(&self) -> CaptureCounters {
+            CaptureCounters::default()
+        }
         pub fn resize(&self, _: WindowGeometry) -> Result<()> {
             bail!("display capture is available on macOS only")
         }
@@ -526,9 +557,23 @@ mod tests {
         }
         // SAFETY: This pure native timing helper has no pointers or capture side effects.
         unsafe {
-            assert_eq!(oink_video_frame_duration(100_000, 0), 33_333);
-            assert_eq!(oink_video_frame_duration(133_340, 100_000), 33_340);
-            assert_eq!(oink_video_frame_duration(15_100_000, 100_000), 33_333);
+            assert_eq!(oink_video_frame_duration(100_000, 0), 16_666);
+            assert_eq!(oink_video_frame_duration(116_670, 100_000), 16_670);
+            assert_eq!(oink_video_frame_duration(15_100_000, 100_000), 16_666);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bitrate_follows_the_60_fps_picture_size_within_lan_bounds() {
+        unsafe extern "C" {
+            fn oink_video_bitrate(width: u32, height: u32) -> i64;
+        }
+        // SAFETY: A pure native function of two integers.
+        unsafe {
+            assert_eq!(oink_video_bitrate(1280, 720), 6_000_000);
+            assert_eq!(oink_video_bitrate(1920, 1080), 8_709_120);
+            assert_eq!(oink_video_bitrate(2560, 1438), 15_461_376);
+            assert_eq!(oink_video_bitrate(3840, 2160), 30_000_000);
         }
     }
     #[test]

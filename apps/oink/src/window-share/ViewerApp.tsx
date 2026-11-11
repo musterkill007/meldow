@@ -5,6 +5,7 @@ import { shell } from '../api/client';
 import { revealWhenReady } from '../window/ready';
 import { viewer } from './api';
 import { shareErrorText } from './errors';
+import { PRESENTED_WINDOW_MS, presentedSampler } from './presented';
 import { receiveWindow } from './receiver';
 import { frameMatchesGeometry, pictureRect, type WindowSession } from './types';
 import './window-share.css';
@@ -84,10 +85,18 @@ export function ViewerApp() {
     }
     let stopped = false;
     let callback = 0;
-    const presented = (_now: number, metadata: VideoFrameCallbackMetadata) => {
+    // Actual presented frames per window for the logs; never the configured target.
+    const sampler = presentedSampler();
+    const report = setInterval(() => {
+      const rate = sampler.flush(performance.now());
+      if (rate) void viewer.stats(rate).catch(() => { /* A closing viewer drops its last window. */ });
+    }, PRESENTED_WINDOW_MS);
+    const presented = (now: number, metadata: VideoFrameCallbackMetadata) => {
       if (stopped) return;
       const current = state.current.session;
       const frame = metadata;
+      sampler.frame(now, frame.presentedFrames, element.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0,
+        frame.width, frame.height);
       lastFrame.current = { width: frame.width, height: frame.height, rtpTimestamp: frame.rtpTimestamp };
       setInputCompatible(frame.rtpTimestamp !== undefined);
       if (current && frameMatchesGeometry(current.geometry, frame)) {
@@ -96,7 +105,7 @@ export function ViewerApp() {
       callback = element.requestVideoFrameCallback(presented);
     };
     callback = element.requestVideoFrameCallback(presented);
-    return () => { stopped = true; element.cancelVideoFrameCallback(callback); };
+    return () => { stopped = true; clearInterval(report); element.cancelVideoFrameCallback(callback); };
   }, [session?.id, ended]);
   useEffect(() => {
     if (!session) return;

@@ -16,7 +16,7 @@ use rtc::sansio::Protocol;
 use std::collections::VecDeque;
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, watch};
@@ -35,6 +35,10 @@ const MAX_ACCESS_UNIT_BYTES: usize = 4 * 1024 * 1024;
 const SIGNAL_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Measured rates are logged once per window while the sender runs.
+const RATE_WINDOW: Duration = Duration::from_secs(10);
+/// The capture and encoder target (`OINK_FRAME_RATE` natively); never reported as a measurement.
+const FRAME_RATE: u32 = 60;
 
 type ErrorCallback = Arc<dyn Fn(String) + Send + Sync>;
 type GeometryCallback = Arc<dyn Fn(WindowGeometry) + Send + Sync>;
@@ -52,6 +56,10 @@ struct State {
     connection: watch::Sender<ConnectionState>,
     gathering: watch::Sender<bool>,
     on_error: ErrorCallback,
+    /// The receiver's declared H.264 `level_idc`, 0 until negotiated.
+    negotiated_level: AtomicU8,
+    /// Encoded picture size, for level checks and the rate log.
+    size: Mutex<(u32, u32)>,
 }
 
 impl State {
@@ -138,6 +146,7 @@ pub struct Sender {
     capture: CaptureOwner,
     frames: Arc<FrameQueue>,
     task: Mutex<Option<JoinHandle<()>>>,
+    reporter: Mutex<Option<JoinHandle<()>>>,
     signaling: tokio::sync::Mutex<Signaling>,
     runtime: tokio::runtime::Handle,
 }
@@ -168,6 +177,7 @@ impl Sender {
         let bind = super::route::media_bind_address(peer_address).context("cannot select a route for window video")?;
         tracing::info!(%peer_address, requested_bind = %bind, "window video route selected");
         let sender = Self::new(bind, on_geometry, on_error).await?;
+        *lock(&sender.state.size) = (geometry.width, geometry.height);
         let frames = Arc::clone(&sender.frames);
         let state = Arc::clone(&sender.state);
         let capture_state = Arc::clone(&state);
@@ -220,6 +230,8 @@ impl Sender {
             connection: connection_state,
             gathering,
             on_error,
+            negotiated_level: AtomicU8::new(0),
+            size: Mutex::new((0, 0)),
         });
         let mut random = [0_u8; 4];
         getrandom::fill(&mut random).map_err(|error| anyhow!("cannot generate video stream identity: {error}"))?;
@@ -297,6 +309,11 @@ impl Sender {
         };
         let frames = Arc::new(FrameQueue::default());
         let capture: CaptureOwner = Arc::new(Mutex::new(None));
+        let reporter = tokio::spawn(report_rates(
+            Arc::clone(&state),
+            Arc::clone(&capture),
+            Arc::clone(&frames),
+        ));
         let task = tokio::spawn(run_media(MediaTask {
             connection: Arc::clone(&connection),
             state: Arc::clone(&state),
@@ -313,6 +330,7 @@ impl Sender {
             capture,
             frames,
             task: Mutex::new(Some(task)),
+            reporter: Mutex::new(Some(reporter)),
             signaling: tokio::sync::Mutex::new(Signaling::default()),
             runtime,
         })
@@ -388,8 +406,14 @@ impl Sender {
                 .context("display capture is not running")?
                 .resize(geometry)?;
         }
+        *lock(&self.state.size) = (geometry.width, geometry.height);
         self.frames.recover();
         Ok(())
+    }
+
+    /// Cumulative counts from screen capture to sent frames, for measuring rates.
+    pub fn counters(&self) -> VideoCounters {
+        counters(&self.state, &self.capture, &self.frames)
     }
 
     /// Stops capture and waits for the media task and peer connection to close.
@@ -497,6 +521,9 @@ impl Drop for Sender {
         if let Some(task) = lock(&self.task).take() {
             task.abort();
         }
+        if let Some(reporter) = lock(&self.reporter).take() {
+            reporter.abort();
+        }
         // Native Drop revokes and drains callbacks before freeing their context.
         // Never call this from a capture callback; callbacks only post owner events.
         drop(lock(&self.capture).take());
@@ -599,7 +626,9 @@ async fn send_frames(
         codec.rtp_codec.clock_rate == 90_000,
         "unexpected window video clock rate"
     );
-    validate_h264_answer(&codec.rtp_codec.sdp_fmtp_line)?;
+    let negotiated = validate_h264_answer(&codec.rtp_codec.sdp_fmtp_line)?;
+    state.negotiated_level.store(negotiated, Ordering::Relaxed);
+    log_negotiated_level(negotiated, *lock(&state.size));
     let payload_type = codec.payload_type;
     frames.restart();
     loop {
@@ -639,6 +668,7 @@ async fn send_frames(
                 _ = state.closed() => return Ok(()),
                 result = tokio::time::timeout(WRITE_TIMEOUT, track.sample_writer(ssrc, payload_type).write_sample(&sample)) => {
                     result.context("window video send timed out")??;
+                    frames.sent.fetch_add(1, Ordering::Relaxed);
                 }
             }
             continue;
@@ -664,7 +694,8 @@ fn handle_feedback(event: Option<TrackLocalEvent>, frames: &FrameQueue) -> Resul
     Ok(())
 }
 
-fn validate_h264_answer(fmtp: &str) -> Result<()> {
+/// Checks the receiver's H.264 parameters and returns its declared `level_idc`.
+fn validate_h264_answer(fmtp: &str) -> Result<u8> {
     let value = |name: &str| {
         fmtp.split(';').find_map(|item| {
             let (key, value) = item.trim().split_once('=')?;
@@ -689,7 +720,62 @@ fn validate_h264_answer(fmtp: &str) -> Result<()> {
         profile & 0xff >= 0x1f,
         "receiver's H.264 level cannot display 720p video"
     );
-    Ok(())
+    Ok((profile & 0xff) as u8)
+}
+
+/// Lowest H.264 `level_idc` whose frame size and macroblock rate limits
+/// (ITU-T H.264 Table A-1) cover `width × height` at `fps`; 0 if none does.
+fn h264_level_for(width: u32, height: u32, fps: u32) -> u8 {
+    const LEVELS: [(u8, u64, u64); 8] = [
+        (31, 108_000, 3_600),
+        (32, 216_000, 5_120),
+        (40, 245_760, 8_192),
+        (41, 245_760, 8_192),
+        (42, 522_240, 8_704),
+        (50, 589_824, 22_080),
+        (51, 983_040, 36_864),
+        (52, 2_073_600, 36_864),
+    ];
+    let macroblocks = u64::from(width.div_ceil(16)) * u64::from(height.div_ceil(16));
+    let rate = macroblocks * u64::from(fps);
+    LEVELS
+        .iter()
+        .find(|(_, max_rate, max_size)| macroblocks <= *max_size && rate <= *max_rate)
+        .map_or(0, |(level, _, _)| *level)
+}
+
+fn level_text(level_idc: u64) -> String {
+    if level_idc == 0 {
+        "-".into()
+    } else {
+        format!("{}.{}", level_idc / 10, level_idc % 10)
+    }
+}
+
+/// The offer keeps WebRTC's common 42e01f; with level-asymmetry-allowed the
+/// answer's level is what the receiver declares it can decode. Chromium and
+/// WebView2 typically declare 3.1 while decoding higher levels. Report a gap
+/// plainly instead of treating the declaration as proof of 60 fps playback.
+fn log_negotiated_level(negotiated: u8, (width, height): (u32, u32)) {
+    let required = h264_level_for(width, height, FRAME_RATE);
+    tracing::info!(
+        negotiated_level = %level_text(negotiated.into()),
+        required_level = %level_text(required.into()),
+        width,
+        height,
+        fps = FRAME_RATE,
+        "window video H.264 negotiated"
+    );
+    if required == 0 || negotiated < required {
+        tracing::warn!(
+            negotiated_level = %level_text(negotiated.into()),
+            required_level = %level_text(required.into()),
+            width,
+            height,
+            fps = FRAME_RATE,
+            "receiver declared a lower H.264 level than this stream needs; playback relies on decoding beyond the declaration"
+        );
+    }
 }
 
 async fn stop_capture(capture: &CaptureOwner) {
@@ -708,6 +794,13 @@ struct FrameQueue {
     state: Mutex<Frames>,
     changed: Notify,
     request_keyframe: AtomicBool,
+    /// Encoded frames queued for sending.
+    queued: AtomicU64,
+    /// Encoded frames never sent: superseded while waiting for a keyframe, or
+    /// flushed for recovery, overflow or a restart.
+    skipped: AtomicU64,
+    /// Frames handed to the peer connection.
+    sent: AtomicU64,
 }
 
 struct Frames {
@@ -747,6 +840,7 @@ impl FrameQueue {
             return Ok(());
         }
         if state.frames.len() == FRAME_QUEUE_LIMIT {
+            self.skipped.fetch_add(state.frames.len() as u64, Ordering::Relaxed);
             while let Some(old) = state.frames.pop_front() {
                 state.skipped_duration = state
                     .skipped_duration
@@ -757,9 +851,11 @@ impl FrameQueue {
             self.request_keyframe.store(true, Ordering::Release);
         }
         if state.awaiting_idr && !idr {
+            self.skipped.fetch_add(1, Ordering::Relaxed);
             state.skipped_duration = state.skipped_duration.saturating_add(frame.duration);
             self.request_keyframe.store(true, Ordering::Release);
         } else {
+            self.queued.fetch_add(1, Ordering::Relaxed);
             state.awaiting_idr = false;
             let skipped_duration = state.skipped_duration;
             state.skipped_duration = Duration::ZERO;
@@ -779,6 +875,7 @@ impl FrameQueue {
 
     fn recover(&self) {
         let mut state = lock(&self.state);
+        self.skipped.fetch_add(state.frames.len() as u64, Ordering::Relaxed);
         while let Some(old) = state.frames.pop_front() {
             state.skipped_duration = state
                 .skipped_duration
@@ -793,6 +890,7 @@ impl FrameQueue {
 
     fn restart(&self) {
         let mut state = lock(&self.state);
+        self.skipped.fetch_add(state.frames.len() as u64, Ordering::Relaxed);
         state.frames.clear();
         state.skipped_duration = Duration::ZERO;
         state.awaiting_idr = true;
@@ -807,6 +905,81 @@ impl FrameQueue {
         state.frames.clear();
         drop(state);
         self.changed.notify_waiters();
+    }
+}
+
+/// Cumulative counts along the pipeline: screen capture and encoding (native),
+/// then queueing and sending (this sender).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VideoCounters {
+    pub capture: capture::CaptureCounters,
+    pub queued: u64,
+    pub skipped: u64,
+    pub sent: u64,
+    /// The receiver's declared H.264 `level_idc`, 0 until negotiated.
+    pub negotiated_level: u8,
+}
+
+fn counters(state: &State, capture: &CaptureOwner, frames: &FrameQueue) -> VideoCounters {
+    VideoCounters {
+        capture: lock(capture).as_ref().map(CaptureSession::counters).unwrap_or_default(),
+        queued: frames.queued.load(Ordering::Relaxed),
+        skipped: frames.skipped.load(Ordering::Relaxed),
+        sent: frames.sent.load(Ordering::Relaxed),
+        negotiated_level: state.negotiated_level.load(Ordering::Relaxed),
+    }
+}
+
+/// Frames per second of one pipeline stage over a monotonic interval.
+fn rate(previous: u64, current: u64, elapsed: Duration) -> f64 {
+    let seconds = elapsed.as_secs_f64();
+    if seconds <= 0.0 {
+        return 0.0;
+    }
+    current.saturating_sub(previous) as f64 / seconds
+}
+
+/// Logs measured rates once per window: screen updates, encoded frames and
+/// sent frames are counted separately, and none of them is the configured target.
+async fn report_rates(state: Arc<State>, capture: CaptureOwner, frames: Arc<FrameQueue>) {
+    let mut previous = (Instant::now(), counters(&state, &capture, &frames));
+    loop {
+        tokio::select! {
+            _ = state.closed() => return,
+            _ = tokio::time::sleep(RATE_WINDOW) => {}
+        }
+        let current = (Instant::now(), counters(&state, &capture, &frames));
+        let elapsed = current.0.duration_since(previous.0);
+        let (a, b) = (previous.1, current.1);
+        let (width, height) = *lock(&state.size);
+        tracing::info!(
+            window_ms = elapsed.as_millis() as u64,
+            width,
+            height,
+            screen_fps = %format!("{:.1}", rate(a.capture.screen_frames, b.capture.screen_frames, elapsed)),
+            source_encoded_fps = %format!(
+                "{:.1}",
+                rate(
+                    a.capture.submitted - a.capture.repeated,
+                    b.capture.submitted - b.capture.repeated,
+                    elapsed
+                )
+            ),
+            encoded_fps = %format!("{:.1}", rate(a.capture.encoded, b.capture.encoded, elapsed)),
+            sent_fps = %format!("{:.1}", rate(a.sent, b.sent, elapsed)),
+            screen_frames = b.capture.screen_frames.saturating_sub(a.capture.screen_frames),
+            idle_repeats = b.capture.repeated.saturating_sub(a.capture.repeated),
+            encoded = b.capture.encoded.saturating_sub(a.capture.encoded),
+            sent = b.sent.saturating_sub(a.sent),
+            skipped = b.skipped.saturating_sub(a.skipped),
+            encoder_dropped = b.capture.encoder_dropped.saturating_sub(a.capture.encoder_dropped),
+            encoder_busy = b.capture.encoder_busy.saturating_sub(a.capture.encoder_busy),
+            sps_level = %level_text(b.capture.sps_level),
+            required_level = %level_text(h264_level_for(width, height, FRAME_RATE).into()),
+            negotiated_level = %level_text(b.negotiated_level.into()),
+            "window video rate"
+        );
+        previous = current;
     }
 }
 
@@ -907,6 +1080,75 @@ impl FrameMarkers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn required_h264_level_covers_size_and_60_fps() {
+        assert_eq!(h264_level_for(1280, 720, 30), 31);
+        assert_eq!(h264_level_for(1280, 720, 60), 32);
+        assert_eq!(h264_level_for(1600, 900, 60), 42);
+        assert_eq!(h264_level_for(1920, 1080, 60), 42);
+        assert_eq!(h264_level_for(2560, 1438, 60), 51);
+        assert_eq!(h264_level_for(2560, 1440, 60), 51);
+        assert_eq!(h264_level_for(3840, 2160, 60), 52);
+        assert_eq!(h264_level_for(7680, 4320, 60), 0);
+        assert_eq!((level_text(42), level_text(0)), ("4.2".to_string(), "-".to_string()));
+    }
+
+    #[test]
+    fn answer_validation_returns_the_receivers_declared_level() {
+        let fmtp = |level: &str| format!("level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e0{level}");
+        assert_eq!(validate_h264_answer(&fmtp("1f")).unwrap(), 31);
+        assert_eq!(validate_h264_answer(&fmtp("34")).unwrap(), 52);
+        assert!(validate_h264_answer(&fmtp("1e")).is_err());
+        assert!(validate_h264_answer("packetization-mode=0;profile-level-id=42e01f").is_err());
+    }
+
+    #[test]
+    fn rates_count_frames_over_the_measured_interval_only() {
+        assert_eq!(rate(100, 700, Duration::from_secs(10)), 60.0);
+        assert_eq!(rate(100, 400, Duration::from_millis(5000)), 60.0);
+        // A restarted capture session never yields a negative rate.
+        assert_eq!(rate(500, 20, Duration::from_secs(10)), 0.0);
+        assert_eq!(rate(0, 60, Duration::ZERO), 0.0);
+    }
+
+    #[test]
+    fn queue_counts_queued_and_never_sent_frames() {
+        let queue = FrameQueue::default();
+        let frame = |idr: bool| EncodedFrame {
+            data: if idr {
+                vec![0, 0, 0, 1, 0x65, 0]
+            } else {
+                vec![0, 0, 0, 1, 0x41, 0]
+            },
+            duration: Duration::from_micros(16_666),
+            timestamp: Instant::now(),
+            geometry: WindowGeometry {
+                revision: 1,
+                rtp_timestamp: None,
+                rect: oink_foundation::window_share::WindowRect {
+                    x: 0.,
+                    y: 0.,
+                    width: 1920.,
+                    height: 1080.,
+                },
+                width: 1920,
+                height: 1080,
+            },
+        };
+        queue.push(frame(false)).unwrap(); // waiting for a keyframe: skipped
+        queue.push(frame(true)).unwrap();
+        queue.push(frame(false)).unwrap();
+        assert_eq!(
+            (
+                queue.queued.load(Ordering::Relaxed),
+                queue.skipped.load(Ordering::Relaxed)
+            ),
+            (2, 1)
+        );
+        queue.recover(); // both queued frames are flushed unsent
+        assert_eq!(queue.skipped.load(Ordering::Relaxed), 3);
+    }
     use oink_foundation::window_share::WindowRect;
 
     #[test]
@@ -942,6 +1184,8 @@ mod tests {
             connection: watch::channel(ConnectionState::Pending).0,
             gathering: watch::channel(false).0,
             on_error: Arc::new(|_| {}),
+            negotiated_level: AtomicU8::new(0),
+            size: Mutex::new((0, 0)),
         });
         let connection: Arc<dyn PeerConnection> = Arc::new(
             PeerConnectionBuilder::new()

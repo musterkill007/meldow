@@ -45,6 +45,31 @@ pub(crate) struct ContentBounds {
     stage_height: f64,
 }
 
+/// Frames the viewer page actually presented in one sampling window.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PresentedRate {
+    window_ms: f64,
+    presented_frames: u64,
+    dropped_frames: u64,
+    width: u32,
+    height: u32,
+}
+impl PresentedRate {
+    fn valid(self) -> bool {
+        self.window_ms.is_finite()
+            && (100.0..=600_000.0).contains(&self.window_ms)
+            // No display presents faster than 1000 Hz; anything above is not a measurement.
+            && self.presented_frames as f64 <= self.window_ms
+            && self.dropped_frames <= 1_000_000
+            && self.width <= 16_384
+            && self.height <= 16_384
+    }
+    fn fps(self) -> f64 {
+        self.presented_frames as f64 * 1000.0 / self.window_ms
+    }
+}
+
 #[derive(Serialize)]
 pub(crate) struct Attached {
     session: WindowSession,
@@ -77,6 +102,7 @@ pub(crate) fn allows_command(command: &str) -> bool {
             | "viewer_bounds"
             | "viewer_stop"
             | "viewer_fullscreen"
+            | "viewer_stats"
             | "shell_ready"
             | "shell_close"
             | "frontend_error"
@@ -279,6 +305,32 @@ pub(crate) fn viewer_fullscreen(
             refresh_surface(app, &label);
         }
     });
+    Ok(())
+}
+
+/// Logs the page's measured presentation rate (counts and sizes only).
+#[tauri::command]
+pub(crate) fn viewer_stats(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u32,
+    rate: PresentedRate,
+) -> Result<(), ApiError> {
+    let current = session(&app, &window, generation)?;
+    if !rate.valid() {
+        return Err(invalid("invalid viewer presentation rate"));
+    }
+    tracing::info!(
+        view = window.label(),
+        session = &current.id[..8],
+        window_ms = rate.window_ms.round() as u64,
+        presented_frames = rate.presented_frames,
+        presented_fps = %format!("{:.1}", rate.fps()),
+        dropped_frames = rate.dropped_frames,
+        width = rate.width,
+        height = rate.height,
+        "viewer presented rate"
+    );
     Ok(())
 }
 
@@ -566,6 +618,29 @@ mod tests {
         }
     }
     #[test]
+    fn presented_rate_is_measured_frames_over_the_window_and_rejects_impossible_values() {
+        let rate = |window_ms, presented_frames| PresentedRate {
+            window_ms,
+            presented_frames,
+            dropped_frames: 0,
+            width: 1920,
+            height: 1080,
+        };
+        assert!(rate(10_000., 600).valid());
+        assert_eq!(rate(10_000., 600).fps(), 60.0);
+        assert_eq!(rate(10_000., 0).fps(), 0.0);
+        assert!(!rate(10_000., 10_001).valid());
+        assert!(!rate(f64::NAN, 1).valid());
+        assert!(!rate(50., 1).valid());
+        assert!(
+            serde_json::from_value::<PresentedRate>(serde_json::json!({
+                "window_ms": 10000.0, "presented_frames": 600, "dropped_frames": 0,
+                "width": 1920, "height": 1080, "content": "x"
+            }))
+            .is_err()
+        );
+    }
+    #[test]
     fn stage_size_reports_physical_pixels_and_scale_within_the_viewport() {
         assert_eq!(
             stage_size(bounds(), 1.5),
@@ -610,6 +685,7 @@ mod tests {
         assert!(allows_command("viewer_answer"));
         assert!(allows_command("viewer_bounds"));
         assert!(allows_command("viewer_fullscreen"));
+        assert!(allows_command("viewer_stats"));
         assert!(!allows_command("api_call"));
         assert!(!allows_command("shell_quit"));
         assert!(!allows_command("shell_uninstall"));
