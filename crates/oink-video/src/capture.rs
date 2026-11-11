@@ -138,8 +138,8 @@ mod platform {
         fn oink_vdisplay_resize(handle: *mut c_void, width: u32, height: u32, error: *mut *mut c_char) -> bool;
         fn oink_vdisplay_bounds(handle: *mut c_void) -> NativeRect;
         fn oink_vdisplay_destroy(handle: *mut c_void);
-        fn oink_vdisplay_is_oink(display: u32) -> bool;
-        fn oink_vdisplay_return_windows(handle: *mut c_void, moved: *mut u32, left: *mut u32);
+        fn oink_vdisplay_is_dedicated(display: u32) -> bool;
+        fn oink_vdisplay_return_windows(handle: *mut c_void, moved: *mut u32, left: *mut u32) -> i32;
         fn oink_video_start_display(
             display: u32,
             geometry: NativeGeometry,
@@ -363,21 +363,28 @@ mod platform {
             };
             rect.valid().then_some(rect)
         }
-        /// Blocking (about a second per unresponsive application): moves the
+        /// Blocking, off the main thread, a few seconds at most: moves the
         /// ordinary windows on this display to the main display, keeping their
-        /// offset from its top-left corner where they fit. Returns how many
-        /// moved and how many are left for macOS to relocate when the display goes.
-        pub fn return_windows(&self) -> (u32, u32) {
+        /// offset from its top-left corner where they fit. Each window's current
+        /// frame is checked again first, and nothing moves unless the display is
+        /// still a dedicated extended display. Windows left behind are relocated
+        /// by macOS when the display goes.
+        pub fn return_windows(&self) -> ReturnedWindows {
             let (mut moved, mut left) = (0, 0);
             // SAFETY: The native owner is alive; out-pointers valid for the call.
-            unsafe { oink_vdisplay_return_windows(self.native.as_ptr(), &mut moved, &mut left) };
-            (moved, left)
+            let outcome = unsafe { oink_vdisplay_return_windows(self.native.as_ptr(), &mut moved, &mut left) };
+            ReturnedWindows {
+                moved,
+                left,
+                outcome: ReturnOutcome::from_native(outcome),
+            }
         }
     }
-    /// True only for a display Oink itself created, never a physical screen.
+    /// True only for Oink's own extended display while it is dedicated: not
+    /// mirrored and not overlapping another screen. Unknown counts as false.
     pub fn is_extended_display(display: u32) -> bool {
         // SAFETY: A plain display id; the native side only reads display facts.
-        unsafe { oink_vdisplay_is_oink(display) }
+        unsafe { oink_vdisplay_is_dedicated(display) }
     }
     impl Drop for VirtualDisplay {
         fn drop(&mut self) {
@@ -519,6 +526,37 @@ pub use platform::{
     CaptureSession, VirtualDisplay, is_extended_display, move_window_to_display, restore_window, start_display, windows,
 };
 
+/// What happened to the windows on an extended display as it closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReturnedWindows {
+    pub moved: u32,
+    /// Seen on the display but not moved; macOS relocates them.
+    pub left: u32,
+    pub outcome: ReturnOutcome,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReturnOutcome {
+    Done,
+    /// Mirrored, overlapping or unconfirmed: no window was touched from then on.
+    NotDedicated,
+    /// The time budget ran out; the rest is left to macOS.
+    OutOfTime,
+    /// No Accessibility, main thread or no display: nothing was attempted.
+    #[default]
+    Skipped,
+}
+impl ReturnOutcome {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn from_native(value: i32) -> Self {
+        match value {
+            0 => Self::Done,
+            1 => Self::NotDedicated,
+            2 => Self::OutOfTime,
+            _ => Self::Skipped,
+        }
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 mod unavailable {
     use super::*;
@@ -548,8 +586,8 @@ mod unavailable {
         pub fn bounds(&self) -> Option<WindowRect> {
             None
         }
-        pub fn return_windows(&self) -> (u32, u32) {
-            (0, 0)
+        pub fn return_windows(&self) -> ReturnedWindows {
+            ReturnedWindows::default()
         }
     }
     pub fn is_extended_display(_: u32) -> bool {
@@ -621,6 +659,61 @@ mod tests {
         assert_eq!(place(Rect(1470., 0., 1600., 900.)), Rect(0., 33., 1470., 856.));
         // Partly above or left of the extended display: never placed above the menu bar.
         assert_eq!(place(Rect(1400., -50., 400., 300.)), Rect(0., 33., 400., 300.));
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mirrored_or_overlapping_extended_display_is_never_dedicated() {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Rect(f64, f64, f64, f64);
+        unsafe extern "C" {
+            fn oink_vdisplay_rect_clear(own: Rect, others: *const Rect, count: u32) -> bool;
+        }
+        let own = Rect(1470., 0., 1600., 900.);
+        let clear = |others: &[Rect]| {
+            // SAFETY: A pure native function over a slice it only reads.
+            unsafe { oink_vdisplay_rect_clear(own, others.as_ptr(), others.len() as u32) }
+        };
+        // Beside the built-in screen and a monitor above: touching edges only.
+        assert!(clear(&[Rect(0., 0., 1470., 956.), Rect(1470., -1080., 1920., 1080.)]));
+        assert!(clear(&[]));
+        // Mirrored: same rectangle as a physical screen.
+        assert!(!clear(&[Rect(0., 0., 1470., 956.), Rect(1470., 0., 1600., 900.)]));
+        // Moved so that it overlaps a physical screen.
+        assert!(!clear(&[Rect(0., 0., 1600., 956.)]));
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_window_dragged_back_since_the_snapshot_is_not_returned() {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Rect(f64, f64, f64, f64);
+        unsafe extern "C" {
+            fn oink_vdisplay_window_on(window: Rect, display: Rect) -> bool;
+        }
+        let display = Rect(1470., 0., 1600., 900.);
+        // SAFETY: A pure native function of two rectangles.
+        let on = |window| unsafe { oink_vdisplay_window_on(window, display) };
+        assert!(on(Rect(1600., 100., 800., 600.)));
+        // Now mostly on the built-in screen, even if it still reaches over.
+        assert!(!on(Rect(400., 100., 1200., 600.)));
+        assert!(!on(Rect(100., 100., 800., 600.)));
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_unconfirmed_display_is_never_captured() {
+        // The test harness never services the main queue, so the check times
+        // out: unknown counts as not dedicated, and the late block owns its storage.
+        assert!(!is_extended_display(1));
+        assert!(!is_extended_display(0));
+    }
+    #[test]
+    fn native_return_outcomes_map_to_their_meaning() {
+        assert_eq!(ReturnOutcome::from_native(0), ReturnOutcome::Done);
+        assert_eq!(ReturnOutcome::from_native(1), ReturnOutcome::NotDedicated);
+        assert_eq!(ReturnOutcome::from_native(2), ReturnOutcome::OutOfTime);
+        assert_eq!(ReturnOutcome::from_native(3), ReturnOutcome::Skipped);
+        assert_eq!(ReturnOutcome::from_native(-1), ReturnOutcome::Skipped);
     }
     #[test]
     fn avcc_preserves_whole_access_unit_and_prefixes_parameter_sets() {

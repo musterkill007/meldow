@@ -410,7 +410,7 @@ impl Owner {
                     let (screen, rect) = ExtendedScreen::open(peer, DEFAULT_SCREEN_POINTS)?;
                     // Capture only ever starts on the display created here.
                     if !oink_video::capture::is_extended_display(screen.display_id()) {
-                        return Err("The extended display could not be identified".to_string());
+                        return Err("extended_display_not_dedicated: the extended display is mirrored, overlaps another screen or could not be confirmed".to_string());
                     }
                     Ok((screen, rect))
                 })

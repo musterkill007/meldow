@@ -69,8 +69,13 @@ impl Drop for ExtendedScreen {
     /// removes the display.
     fn drop(&mut self) {
         if let Some(display) = &self.display {
-            let (moved, left) = display.return_windows();
-            tracing::info!(moved, left, "returned windows from the extended display");
+            let returned = display.return_windows();
+            tracing::info!(
+                moved = returned.moved,
+                left = returned.left,
+                outcome = ?returned.outcome,
+                "returned windows from the extended display"
+            );
         }
         // Assigning drops the display here, after the windows have moved.
         self.display = None;

@@ -10,5 +10,7 @@ it('explains actionable extended-display failures and keeps other errors verbati
     .toBe('The other device\'s Oink does not support extended displays. Update it, then try again.');
   expect(shareErrorText('virtual_display_unavailable: this macOS version does not support extended displays'))
     .toBe('This version of macOS does not support extended-display sharing.');
+  expect(shareErrorText('extended_display_not_dedicated: the extended display is mirrored or overlaps another screen'))
+    .toBe('The extended display was mirrored or overlapped another screen, so capture stopped. Turn off mirroring in System Settings › Displays on the Mac, then open it again.');
   expect(shareErrorText('The paired connection closed')).toBe('The paired connection closed');
 });

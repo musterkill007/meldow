@@ -6,6 +6,7 @@ const KNOWN: ReadonlyArray<readonly [string, MessageKey]> = [
   ['extended_display_busy', 'Mac 暂时没有响应，请稍后再共享'],
   ['virtual_display_unavailable', '此 macOS 版本不支持扩展屏共享'],
   ['extended_display_unsupported', '对方的 Oink 版本不支持扩展屏，请更新后再试'],
+  ['extended_display_not_dedicated', '扩展屏处于镜像或与其他屏幕重叠，已停止采集。请在 Mac 的“系统设置 › 显示器”中取消镜像后重新开启'],
   ['screen_recording_permission_required', '请在 Mac 的“系统设置 › 隐私与安全性 › 屏幕录制”中允许 Oink'],
 ];
 

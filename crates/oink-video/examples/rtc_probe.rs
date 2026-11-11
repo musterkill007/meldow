@@ -3,8 +3,6 @@
 //! Or create an extended display (optionally moving one window onto it) and stream it:
 //! rtc_probe --display [--window-id 123] [--size 1600x900]
 //! `POST resize?w=W&h=H&scale=S` then behaves like a viewer reporting its size.
-//! Or capture an existing display without creating one (capture/encode rates only):
-//! rtc_probe --display-id 1 [--encode 1920x1080]
 //! A fixture plays at `--fps` (default 60). `GET status` reports cumulative
 //! pipeline counts; the page reports frames it actually presented per window.
 //! A fixture must be 1280x720/30 H.264 constrained baseline with AUDs and repeated
@@ -24,7 +22,7 @@ fn main() -> anyhow::Result<()> {
             .build()?
             .block_on(probe::run())
     };
-    if matches!(std::env::args().nth(1).as_deref(), Some("--display" | "--display-id")) {
+    if matches!(std::env::args().nth(1).as_deref(), Some("--display")) {
         appkit_host::run(run)
     } else {
         run()
@@ -143,18 +141,6 @@ mod probe {
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::watch;
 
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct CgRect {
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-    }
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGDisplayBounds(display: u32) -> CgRect;
-    }
     const MAX_FIXTURE_BYTES: u64 = 32 * 1024 * 1024;
 
     /// The live extended display, its geometry revision and an optionally moved window.
@@ -186,47 +172,7 @@ mod probe {
         let on_geometry: Arc<dyn Fn(WindowGeometry) + Send + Sync> =
             Arc::new(move |value| *updates.lock().unwrap() = Some(value));
         let on_error: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |error| *errors.lock().unwrap() = error);
-        let (sender, fixture, extended) = if source == "--display-id" {
-            let display: u32 = args.next().context("--display-id requires a display id")?.parse()?;
-            let mut encode = None;
-            while let Some(flag) = args.next() {
-                let value = args.next().with_context(|| format!("{flag} requires a value"))?;
-                match flag.as_str() {
-                    "--encode" => {
-                        let (w, h) = value.split_once('x').context("--encode expects WxH")?;
-                        encode = Some((w.parse()?, h.parse()?));
-                    }
-                    _ => bail!("unknown option {flag}"),
-                }
-            }
-            // SAFETY: A plain CoreGraphics query by display id.
-            let bounds = unsafe { CGDisplayBounds(display) };
-            let rect = WindowRect {
-                x: bounds.x,
-                y: bounds.y,
-                width: bounds.width,
-                height: bounds.height,
-            };
-            ensure!(rect.valid(), "display {display} is not online");
-            let (width, height) = encode.unwrap_or_else(|| encode_size((rect.width as u32, rect.height as u32), None));
-            let geometry = WindowGeometry {
-                revision: 1,
-                rtp_timestamp: None,
-                rect,
-                width,
-                height,
-            };
-            eprintln!("capturing existing display {display} at {rect:?}, encoding {width}x{height}");
-            let sender = Sender::start(
-                display,
-                geometry,
-                std::net::SocketAddr::from(([127, 0, 0, 1], 9)),
-                on_geometry,
-                on_error,
-            )
-            .await?;
-            (sender, None, None)
-        } else if source == "--display" {
+        let (sender, fixture, extended) = if source == "--display" {
             let (mut window_id, mut points) = (None, DEFAULT_SCREEN_POINTS);
             while let Some(flag) = args.next() {
                 let value = args.next().with_context(|| format!("{flag} requires a value"))?;

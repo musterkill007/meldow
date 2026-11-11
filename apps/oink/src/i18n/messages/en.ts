@@ -22,6 +22,7 @@ export const en = {
   "无法停止扩展屏": "Could not stop the extended display",
   "扩展屏已中断": "The extended display was interrupted",
   "对方的 Oink 版本不支持扩展屏，请更新后再试": "The other device's Oink does not support extended displays. Update it, then try again.",
+  "扩展屏处于镜像或与其他屏幕重叠，已停止采集。请在 Mac 的“系统设置 › 显示器”中取消镜像后重新开启": "The extended display was mirrored or overlapped another screen, so capture stopped. Turn off mirroring in System Settings › Displays on the Mac, then open it again.",
   "正在连接扩展屏…": "Connecting to the extended display…",
   "扩展屏已结束": "The extended display has ended",
   "{0} 的扩展屏": "{0}'s extended display",

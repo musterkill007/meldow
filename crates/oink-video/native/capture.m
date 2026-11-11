@@ -621,14 +621,53 @@ OinkRect oink_vdisplay_bounds(void *handle) {
     return result;
 }
 
-// True only for a display Oink created: capture never starts on a physical screen.
-bool oink_vdisplay_is_oink(uint32_t displayID) {
-    __block bool owned = false;
-    on_main(2.0, ^{
-        owned = displayID != 0 && CGDisplayVendorNumber(displayID) == OinkDisplayVendor
-            && CGDisplayModelNumber(displayID) == 0x5653;
-    });
-    return owned;
+#define NOT_DEDICATED @"extended_display_not_dedicated: the extended display is mirrored or overlaps another screen; turn off mirroring for it in System Settings > Displays"
+
+// The extended display's rectangle shares no area with any other screen's;
+// a mirror has the same rectangle as the screen it mirrors.
+bool oink_vdisplay_rect_clear(OinkRect own, const OinkRect *others, uint32_t count) {
+    CGRect mine = CGRectMake(own.x, own.y, own.width, own.height);
+    for (uint32_t i = 0; i < count; i++) {
+        CGRect shared = CGRectIntersection(mine, CGRectMake(others[i].x, others[i].y, others[i].width, others[i].height));
+        if (!CGRectIsNull(shared) && shared.size.width > 0 && shared.size.height > 0) return false;
+    }
+    return true;
+}
+
+// Whether a window's current frame still belongs to the extended display.
+bool oink_vdisplay_window_on(OinkRect window, OinkRect display) {
+    return CGRectContainsPoint(CGRectMake(display.x, display.y, display.width, display.height),
+                               CGPointMake(window.x + window.width / 2, window.y + window.height / 2));
+}
+
+// Main thread only. True only for Oink's own extended display while it shows
+// nothing but itself: not mirrored either way and not overlapping another
+// screen. Anything else could put the real desktop in the picture, or make
+// "windows on the extended display" include windows on a physical screen.
+static BOOL display_dedicated(CGDirectDisplayID display) {
+    if (display == 0 || CGDisplayVendorNumber(display) != OinkDisplayVendor || CGDisplayModelNumber(display) != 0x5653
+        || !CGDisplayIsOnline(display) || !CGDisplayIsActive(display) || CGDisplayIsInMirrorSet(display)
+        || CGDisplayMirrorsDisplay(display) != kCGNullDirectDisplay) return NO;
+    CGRect own = CGDisplayBounds(display);
+    if (!valid_rect(own)) return NO;
+    CGDirectDisplayID ids[32];
+    uint32_t n = 0, count = 0;
+    if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return NO;
+    OinkRect others[32];
+    for (uint32_t i = 0; i < n; i++) {
+        if (ids[i] == display) continue;
+        if (CGDisplayMirrorsDisplay(ids[i]) == display) return NO;
+        CGRect b = CGDisplayBounds(ids[i]);
+        others[count++] = (OinkRect){ b.origin.x, b.origin.y, b.size.width, b.size.height };
+    }
+    return oink_vdisplay_rect_clear((OinkRect){ own.origin.x, own.origin.y, own.size.width, own.size.height }, others, count);
+}
+
+// Off the main thread. An unanswered check counts as not dedicated. The block
+// writes only storage it owns, so a late run after the timeout is harmless.
+bool oink_vdisplay_is_dedicated(uint32_t displayID) {
+    __block bool dedicated = false;
+    return on_main(2.0, ^{ dedicated = display_dedicated(displayID); }) && dedicated;
 }
 
 // Where a window from the extended display lands in the destination's visible
@@ -640,46 +679,68 @@ OinkRect oink_vdisplay_return_frame(OinkRect window, OinkRect from, OinkRect to)
     return (OinkRect){ to.x + dx, to.y + dy, width, height };
 }
 
-// The main display's area below the menu bar and beside the Dock, in global
-// points; another physical display if the extended one was made main.
-static BOOL return_destination(CGDirectDisplayID source, CGRect *from, CGRect *to) {
-    __block BOOL found = NO;
-    on_main(2.0, ^{
-        *from = CGDisplayBounds(source);
+// The extended display's rectangle and the main display's area below the menu
+// bar and beside the Dock, in global points (another physical display if the
+// extended one was made main). Only while the extended display is dedicated.
+// The main-thread block fills its own storage; the caller copies it out only
+// after the block has finished, never after a timeout.
+static BOOL return_plan(CGDirectDisplayID source, CGRect *from, CGRect *to) {
+    __block CGRect own = CGRectNull, visible = CGRectNull;
+    __block BOOL ready = NO;
+    BOOL done = on_main(1.0, ^{
+        if (!display_dedicated(source)) return;
         CGDirectDisplayID ids[32];
         uint32_t n = 0;
         if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return;
         CGDirectDisplayID target = CGMainDisplayID();
         if (CGDisplayVendorNumber(target) == OinkDisplayVendor) {
             target = 0;
-            for (uint32_t i = 0; i < n && !target; i++) if (CGDisplayVendorNumber(ids[i]) != OinkDisplayVendor) target = ids[i];
+            for (uint32_t i = 0; i < n && !target; i++)
+                if (CGDisplayVendorNumber(ids[i]) != OinkDisplayVendor && CGDisplayIsActive(ids[i])) target = ids[i];
         }
         if (!target) return;
-        *to = CGDisplayBounds(target);
+        own = CGDisplayBounds(source);
+        visible = CGDisplayBounds(target);
         NSArray<NSScreen *> *screens = NSScreen.screens;
         double primary = screens.count ? screens[0].frame.size.height : 0;
         for (NSScreen *screen in screens) {
             if ([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue] != target) continue;
-            NSRect visible = screen.visibleFrame;
-            *to = CGRectMake(visible.origin.x, primary - visible.origin.y - visible.size.height,
-                             visible.size.width, visible.size.height);
+            NSRect area = screen.visibleFrame;
+            visible = CGRectMake(area.origin.x, primary - area.origin.y - area.size.height, area.size.width, area.size.height);
         }
-        found = valid_rect(*from) && valid_rect(*to);
+        ready = valid_rect(own) && valid_rect(visible);
     });
-    return found;
+    if (!done || !ready) return NO;
+    *from = own;
+    *to = visible;
+    return YES;
 }
+
+// Accessibility messaging limits while windows return. Timeouts apply per
+// element (an application's does not carry over to its windows), so each one
+// gets its own; the whole pass has a budget, after which the display is
+// released anyway and macOS relocates what is left.
+static const float OinkReturnElementTimeout = 0.25f;
+static const CFAbsoluteTime OinkReturnBudget = 3.0;
+
+enum { OinkReturnDone = 0, OinkReturnNotDedicated = 1, OinkReturnOutOfTime = 2, OinkReturnSkipped = 3 };
 
 // Brings ordinary windows on the extended display back to the main display
 // before it is removed. Best effort: windows Accessibility cannot move (full
-// screen, other processes' panels, no permission) are left to macOS, which
-// relocates whatever remains when the display goes away. Oink's own windows
-// are left to macOS too: messaging this process from here could wait on it.
-void oink_vdisplay_return_windows(void *handle, uint32_t *moved, uint32_t *left) {
+// screen, panels, no permission, unresponsive applications) are left to macOS,
+// which relocates whatever remains when the display goes away. Oink's own
+// windows are left to macOS too: messaging this process from here could wait on
+// it. Never runs on the main thread, where an unresponsive application would
+// stall the interface.
+int32_t oink_vdisplay_return_windows(void *handle, uint32_t *moved, uint32_t *left) {
     @autoreleasepool {
         *moved = 0; *left = 0;
         OinkVirtualScreen *screen = (__bridge OinkVirtualScreen *)handle;
+        OinkGetWindow getWindow = window_id_function();
+        if ([NSThread isMainThread] || !screen || !getWindow || !AXIsProcessTrusted()) return OinkReturnSkipped;
+        CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + OinkReturnBudget;
         CGRect from = CGRectZero, to = CGRectZero;
-        if (!screen || !return_destination(screen.displayID, &from, &to)) return;
+        if (!return_plan(screen.displayID, &from, &to)) return OinkReturnNotDedicated;
         NSArray *records = CFBridgingRelease(CGWindowListCopyWindowInfo(
             kCGWindowListOptionAll | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
         NSMutableDictionary<NSNumber *, NSMutableSet<NSNumber *> *> *byProcess = [NSMutableDictionary dictionary];
@@ -691,23 +752,33 @@ void oink_vdisplay_return_windows(void *handle, uint32_t *moved, uint32_t *left)
             NSMutableSet *ids = byProcess[@(pid)] ?: (byProcess[@(pid)] = [NSMutableSet set]);
             [ids addObject:record[(id)kCGWindowNumber]];
         }
-        OinkGetWindow getWindow = window_id_function();
         OinkRect source = { from.origin.x, from.origin.y, from.size.width, from.size.height };
         OinkRect destination = { to.origin.x, to.origin.y, to.size.width, to.size.height };
+        int32_t outcome = OinkReturnDone;
         for (NSNumber *pid in byProcess) {
             NSMutableSet<NSNumber *> *ids = byProcess[pid];
-            if (!getWindow || !AXIsProcessTrusted()) { *left += (uint32_t)ids.count; continue; }
-            AXUIElementRef app = copy_ax_application(pid.intValue);
+            // The arrangement may have changed since the snapshot: once the
+            // display is mirrored or overlaps a screen, touch nothing more.
+            if (outcome == OinkReturnDone && CFAbsoluteTimeGetCurrent() >= deadline) outcome = OinkReturnOutOfTime;
+            if (outcome == OinkReturnDone && !return_plan(screen.displayID, &from, &to)) outcome = OinkReturnNotDedicated;
+            if (outcome != OinkReturnDone) { *left += (uint32_t)ids.count; continue; }
+            AXUIElementRef app = AXUIElementCreateApplication(pid.intValue);
+            AXUIElementSetMessagingTimeout(app, OinkReturnElementTimeout);
             CFArrayRef windows = copy_ax_windows(app);
             for (id candidate in (__bridge NSArray *)windows) {
+                if (CFAbsoluteTimeGetCurrent() >= deadline) { outcome = OinkReturnOutOfTime; break; }
                 AXUIElementRef window = (__bridge AXUIElementRef)candidate;
+                AXUIElementSetMessagingTimeout(window, OinkReturnElementTimeout);
                 CGWindowID windowID = 0;
                 if (getWindow(window, &windowID) != kAXErrorSuccess || ![ids containsObject:@(windowID)]) continue;
                 [ids removeObject:@(windowID)];
                 CGRect frame = CGRectZero;
                 if (ax_bool(window, CFSTR("AXFullScreen")) || !ax_movable_frame(window, &frame)) { (*left)++; continue; }
-                OinkRect target = oink_vdisplay_return_frame(
-                    (OinkRect){ frame.origin.x, frame.origin.y, frame.size.width, frame.size.height }, source, destination);
+                // The snapshot is only a candidate list: a window dragged back to
+                // a physical screen since then stays exactly where it is.
+                OinkRect current = { frame.origin.x, frame.origin.y, frame.size.width, frame.size.height };
+                if (!oink_vdisplay_window_on(current, source)) continue;
+                OinkRect target = oink_vdisplay_return_frame(current, source, destination);
                 if (ax_set_frame(window, CGRectMake(target.x, target.y, target.width, target.height))) (*moved)++;
                 else (*left)++;
             }
@@ -715,6 +786,7 @@ void oink_vdisplay_return_windows(void *handle, uint32_t *moved, uint32_t *left)
             if (windows) CFRelease(windows);
             CFRelease(app);
         }
+        return outcome;
     }
 }
 
@@ -759,6 +831,10 @@ typedef struct {
     atomic_bool forceKeyframe;
     atomic_uint inFlight;
     atomic_bool failed;
+    /// Frames are dropped while the display arrangement changes and until it
+    /// is confirmed that the captured display is still a dedicated extended one.
+    atomic_bool held;
+    atomic_bool checking;
     atomic_uint_fast64_t screenFrames, submitted, repeated, encodedFrames, encoderDropped, encoderBusy, spsLevel;
 }
 @property dispatch_queue_t queue;
@@ -779,7 +855,13 @@ typedef struct {
 @property BOOL fresh;
 /// The fresh picture was already counted as waiting for the encoder.
 @property BOOL waited;
+@property CGDirectDisplayID displayID;
+@property NSUInteger ticks;
+/// Registered for display reconfiguration; kept alive by its unregistration.
+@property id displayGuard;
 - (void)report:(NSString *)message;
+- (void)holdFrames;
+- (void)verifyDisplay:(BOOL)release;
 - (BOOL)makeEncoder:(NSString **)error;
 - (void)encodeLatest;
 - (void)resize:(OinkVideoGeometry)geometry;
@@ -815,6 +897,23 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
         && g.width >= 2 && g.height >= 2 && g.width <= 3840 && g.height <= 2160 && g.width % 2 == 0 && g.height % 2 == 0;
 }
 
+// Display reconfiguration callbacks hold the capture as soon as a change
+// begins (before mirroring or a move can reach the picture) and verify the
+// display once it completes. The guard only weakly refers to the capture.
+@interface OinkDisplayGuard : NSObject
+@property (weak) OinkDisplayCapture *capture;
+@end
+@implementation OinkDisplayGuard
+@end
+static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayChangeSummaryFlags flags, void *info) {
+    OinkDisplayCapture *capture = ((__bridge OinkDisplayGuard *)info).capture;
+    if (!capture) return;
+    if (flags & kCGDisplayBeginConfigurationFlag) { [capture holdFrames]; return; }
+    __weak OinkDisplayCapture *weak = capture;
+    dispatch_block_t verify = ^{ [weak verifyDisplay:YES]; };
+    if ([NSThread isMainThread]) verify(); else dispatch_async(dispatch_get_main_queue(), verify);
+}
+
 @implementation OinkDisplayCapture
 - (instancetype)init {
     self = [super init];
@@ -833,6 +932,21 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
     [self.callbackLock lock];
     if (self.onError && !atomic_load(&stopping)) self.onError(self.callbackContext, message.UTF8String);
     [self.callbackLock unlock];
+}
+- (void)holdFrames {
+    atomic_store(&held, true);
+    dispatch_async(self.queue, ^{ [self pauseFrames]; });
+}
+// Main thread only. A display that is no longer dedicated ends the capture;
+// only the end of a reconfiguration may release a hold set at its beginning.
+- (void)verifyDisplay:(BOOL)release {
+    if (atomic_load(&stopping) || atomic_load(&failed)) return;
+    if (display_dedicated(self.displayID)) {
+        if (release) atomic_store(&held, false);
+        return;
+    }
+    [self holdFrames];
+    [self report:NOT_DEDICATED];
 }
 - (void)clearLatest {
     if (self.latest) { CVPixelBufferRelease(self.latest); self.latest = NULL; }
@@ -887,7 +1001,7 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
     return YES;
 }
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
-    if (atomic_load(&stopping) || atomic_load(&failed) || type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sample)) return;
+    if (atomic_load(&stopping) || atomic_load(&failed) || atomic_load(&held) || type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sample)) return;
     NSArray *attachments = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(sample, false);
     NSDictionary *info = attachments.firstObject;
     NSNumber *status = info[SCStreamFrameInfoStatus];
@@ -944,7 +1058,7 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
 // Capture queue only: on each new screen picture, and from the 60 Hz timer to
 // retry a picture that waited for the encoder or to repeat a static screen.
 - (void)encodeLatest {
-    if (atomic_load(&stopping) || atomic_load(&failed) || !self.latest || !self.encoder || self.configuring) return;
+    if (atomic_load(&stopping) || atomic_load(&failed) || atomic_load(&held) || !self.latest || !self.encoder || self.configuring) return;
     CMTime pts = CMClockGetTime(CMClockGetHostTimeClock());
     if (!CMTIME_IS_NUMERIC(pts) || (CMTIME_IS_VALID(self.lastPTS) && CMTimeCompare(pts, self.lastPTS) <= 0)) return;
     uint64_t pts_us = (uint64_t)CMTimeConvertScale(pts, 1000000, kCMTimeRoundingMethod_Default).value;
@@ -1060,6 +1174,13 @@ static BOOL valid_geometry(OinkVideoGeometry g) {
 }
 - (void)stop {
     atomic_store(&stopping, true);
+    id displayGuard = self.displayGuard;
+    if (displayGuard) {
+        self.displayGuard = nil;
+        // The block keeps the guard alive until it is unregistered, even if
+        // this wait times out; callbacks and unregistration share the main thread.
+        on_main(2.0, ^{ CGDisplayRemoveReconfigurationCallback(display_reconfigured, (__bridge void *)displayGuard); });
+    }
     // Once this lock is acquired, all Rust callbacks have returned. Revoking
     // the pointers makes even a late framework callback safe for Rust Drop.
     [self.callbackLock lock];
@@ -1091,10 +1212,23 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
                                OinkVideoFrame onFrame, OinkVideoError onError, char **error) {
     @autoreleasepool {
         if (!valid_geometry(geometry)) { set_error(error, @"invalid display capture geometry"); return NULL; }
+        // Capture only ever starts on a dedicated Oink extended display.
+        if (!oink_vdisplay_is_dedicated(displayID)) { set_error(error, NOT_DEDICATED); return NULL; }
         SCDisplay *display = shareable_display(displayID, error);
         if (!display) return NULL;
         OinkDisplayCapture *capture = [OinkDisplayCapture new];
         capture.callbackContext = context; capture.onFrame = onFrame; capture.onError = onError;
+        capture.displayID = displayID;
+        OinkDisplayGuard *displayGuard = [OinkDisplayGuard new];
+        displayGuard.capture = capture;
+        __block BOOL guarded = NO;
+        on_main(2.0, ^{ guarded = CGDisplayRegisterReconfigurationCallback(display_reconfigured, (__bridge void *)displayGuard) == kCGErrorSuccess; });
+        if (!guarded) {
+            on_main(2.0, ^{ CGDisplayRemoveReconfigurationCallback(display_reconfigured, (__bridge void *)displayGuard); });
+            set_error(error, @"extended_display_busy: the Mac did not respond while preparing the extended display");
+            return NULL;
+        }
+        capture.displayGuard = displayGuard;
         capture.geometry = geometry;
         SCStreamConfiguration *configuration = [SCStreamConfiguration new];
         configuration.width = geometry.width; configuration.height = geometry.height;
@@ -1132,7 +1266,21 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
             capture.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, capture.queue);
             dispatch_source_set_timer(capture.timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / OINK_FRAME_RATE, 1 * NSEC_PER_MSEC);
             __weak OinkDisplayCapture *weakCapture = capture;
-            dispatch_source_set_event_handler(capture.timer, ^{ [weakCapture encodeLatest]; });
+            dispatch_source_set_event_handler(capture.timer, ^{
+                OinkDisplayCapture *strong = weakCapture;
+                if (!strong) return;
+                [strong encodeLatest];
+                // A safety net beside the reconfiguration callback, about twice a
+                // second; it never releases a hold, only ends a lost display.
+                if (++strong.ticks % (OINK_FRAME_RATE / 2) == 0 && !atomic_exchange(&strong->checking, true)) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        OinkDisplayCapture *current = weakCapture;
+                        if (!current) return;
+                        [current verifyDisplay:NO];
+                        atomic_store(&current->checking, false);
+                    });
+                }
+            });
             dispatch_resume(capture.timer);
         });
         return (__bridge_retained void *)capture;
