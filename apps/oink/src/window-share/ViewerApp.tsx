@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, OinkProvider } from 'oink-ui';
+import { Button, OinkProvider, Segmented } from 'oink-ui';
 import { setLanguage, tr, useLanguage } from '../i18n';
 import { shell } from '../api/client';
 import { revealWhenReady } from '../window/ready';
@@ -7,7 +7,7 @@ import { viewer } from './api';
 import { shareErrorText } from './errors';
 import { PRESENTED_WINDOW_MS, presentedSampler } from './presented';
 import { receiveWindow } from './receiver';
-import { frameMatchesGeometry, pictureRect, type WindowSession } from './types';
+import { frameMatchesGeometry, pictureRect, type ViewerTransport, type WindowSession } from './types';
 import './window-share.css';
 
 function retainInitialOffer(previous: WindowSession | null, next: WindowSession): WindowSession {
@@ -26,11 +26,12 @@ export function ViewerApp() {
   const [presentedRevision, setPresentedRevision] = useState(0);
   const [inputCompatible, setInputCompatible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
+  const [transport, setTransport] = useState<ViewerTransport>('follow');
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const lastFrame = useRef<{ width: number; height: number; rtpTimestamp?: number } | null>(null);
-  const state = useRef({ session, playing, error, presentedRevision });
-  state.current = { session, playing, error, presentedRevision };
+  const state = useRef({ session, playing, error, presentedRevision, transport });
+  state.current = { session, playing, error, presentedRevision, transport };
 
   const publishBounds = useCallback(() => {
     const element = video.current;
@@ -47,7 +48,7 @@ export function ViewerApp() {
         && revision === current.geometry.revision
         && current.state === 'ready' && element.videoWidth === current.geometry.width
         && element.videoHeight === current.geometry.height,
-      stage_width: area.width, stage_height: area.height,
+      stage_width: area.width, stage_height: area.height, transport: state.current.transport,
     }).catch(() => { /* A closing native window has already released its input. */ });
   }, []);
 
@@ -159,7 +160,7 @@ export function ViewerApp() {
       document.removeEventListener('visibilitychange', publishBounds);
     };
   }, [publishBounds]);
-  useEffect(publishBounds, [session, playing, error, presentedRevision, publishBounds]);
+  useEffect(publishBounds, [session, playing, error, presentedRevision, transport, publishBounds]);
 
   const status = error ?? (session?.state === 'failed' ? tr('窗口连接已中断')
     : session?.state === 'closed' ? tr('窗口共享已结束') : !playing ? tr('正在连接共享窗口…') : null);
@@ -179,6 +180,9 @@ export function ViewerApp() {
       <span title={session?.source_window.title}>{session?.source_window.app_name ?? 'Oink'}</span>
       {!inputCompatible && <span role="status">{tr('请更新系统浏览器组件以启用窗口控制')}</span>}
       <span className="window-viewer__actions">
+        <Segmented<ViewerTransport> size="sm" aria-label={tr('传输分辨率')} value={transport} disabled={ended}
+          onChange={setTransport}
+          options={[{ value: 'follow', label: tr('跟随窗口') }, { value: 'fixed_1080p', label: tr('固定 1080p') }]} />
         {!ended && <Button size="sm" onClick={() => {
           const next = !fullscreen;
           void viewer.fullscreen(next).then(() => setFullscreen(next)).catch(() => {});

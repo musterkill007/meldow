@@ -32,7 +32,10 @@ export interface ViewerBounds {
   /** The whole picture area in CSS pixels; the Mac's extended display follows it. */
   stage_width: number;
   stage_height: number;
+  transport: ViewerTransport;
 }
+/** Follow this window's picture area and DPI, or keep a 1920×1080 stream whatever the window does. */
+export type ViewerTransport = 'follow' | 'fixed_1080p';
 export type WindowShareEvent = { type: 'window_share'; data: { session: WindowSession } };
 
 /** Return the actual picture rectangle, excluding object-fit letterboxing. */

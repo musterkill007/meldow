@@ -23,6 +23,12 @@ vi.mock('oink-ui', () => ({
   OinkProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   Button: ({ children, onClick }: { children: ReactNode; onClick: () => void }) =>
     <button onClick={onClick}>{children}</button>,
+  Segmented: ({ options, value, onChange, disabled, 'aria-label': label }: {
+    options: { value: string; label: ReactNode }[]; value: string; onChange: (value: string) => void;
+    disabled?: boolean; 'aria-label'?: string;
+  }) => <div role="radiogroup" aria-label={label}>{options.map(option =>
+    <button key={option.value} role="radio" aria-checked={option.value === value} disabled={disabled}
+      onClick={() => onChange(option.value)}>{option.label}</button>)}</div>,
 }));
 
 class Peer extends EventTarget {
@@ -218,4 +224,30 @@ it('logs the frames the page actually presented per window and stops with the se
     delete (HTMLVideoElement.prototype as Partial<HTMLVideoElement>).requestVideoFrameCallback;
     delete (HTMLVideoElement.prototype as Partial<HTMLVideoElement>).cancelVideoFrameCallback;
   }
+});
+
+it('switches between following the window and a fixed 1080p stream in one session', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, width: 1600, height: 856 } as DOMRect);
+  const view = await openViewer();
+  const transport = () => native.bounds.mock.calls.at(-1)?.[0].transport;
+  expect(transport()).toBe('follow');
+  expect(view.getByRole('radio', { name: 'Follow window' }).getAttribute('aria-checked')).toBe('true');
+
+  await act(async () => { fireEvent.click(view.getByRole('radio', { name: 'Fixed 1080p' })); });
+  expect(transport()).toBe('fixed_1080p');
+  // Resizing the window and entering full screen keep the fixed stream.
+  await act(async () => { window.dispatchEvent(new Event('resize')); });
+  expect(transport()).toBe('fixed_1080p');
+  await act(async () => { fireEvent.click(view.getByText('Full screen')); });
+  expect(native.fullscreen).toHaveBeenCalledExactlyOnceWith(true);
+  await act(async () => { window.dispatchEvent(new Event('resize')); });
+  expect(transport()).toBe('fixed_1080p');
+
+  await act(async () => { fireEvent.click(view.getByRole('radio', { name: 'Follow window' })); });
+  expect(transport()).toBe('follow');
+  await act(async () => { fireEvent.click(view.getByRole('radio', { name: 'Fixed 1080p' })); });
+  expect(transport()).toBe('fixed_1080p');
+
+  await publishSession({ ...session(), state: 'closed', offer_sdp: null });
+  expect((view.getByRole('radio', { name: 'Fixed 1080p' }) as HTMLButtonElement).disabled).toBe(true);
 });

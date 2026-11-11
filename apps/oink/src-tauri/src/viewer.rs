@@ -43,7 +43,29 @@ pub(crate) struct ContentBounds {
     /// The video stage (the whole picture area) in CSS pixels.
     stage_width: f64,
     stage_height: f64,
+    /// What size the source should send; absent means following the window.
+    #[serde(default)]
+    transport: ViewerTransport,
 }
+
+/// The viewer's choice of transmitted picture size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ViewerTransport {
+    /// The extended display follows this window's picture area and DPI.
+    #[default]
+    Follow,
+    /// The extended display and stream stay 1920×1080 whatever the window does.
+    #[serde(rename = "fixed_1080p")]
+    Fixed1080p,
+}
+
+/// A 1080p extended display at 100 %: 1920×1080 points, encoded at 1920×1080.
+const FIXED_1080P: ViewerSize = ViewerSize {
+    width: 1920,
+    height: 1080,
+    scale: 1.0,
+};
 
 /// Frames the viewer page actually presented in one sampling window.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -349,6 +371,15 @@ fn record_native_visibility(window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The size this viewer asks the source to send. A fixed size is independent
+/// of the window size, its DPI and full screen; the picture is letterboxed.
+fn requested_size(bounds: ContentBounds, scale: f64) -> Option<ViewerSize> {
+    match bounds.transport {
+        ViewerTransport::Follow => stage_size(bounds, scale),
+        ViewerTransport::Fixed1080p => Some(FIXED_1080P),
+    }
+}
+
 /// The stage in physical pixels: what the source's extended display should match.
 fn stage_size(bounds: ContentBounds, scale: f64) -> Option<ViewerSize> {
     let size = ViewerSize {
@@ -439,7 +470,7 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
             && bounds.geometry_revision == entry.session.geometry.revision
             && bounds.media_ready;
         entry.surface_sequence = entry.surface_sequence.wrapping_add(1);
-        let resize = stage_size(bounds, scale)
+        let resize = requested_size(bounds, scale)
             .filter(|size| {
                 !entry.closing
                     && matches!(entry.session.state, WindowState::Connecting | WindowState::Ready)
@@ -615,7 +646,107 @@ mod tests {
             media_ready: true,
             stage_width: 640.,
             stage_height: 436.,
+            transport: ViewerTransport::Follow,
         }
+    }
+    /// What `refresh_surface` would send next: the requested size, once per change.
+    fn next(sent: &mut Option<ViewerSize>, bounds: ContentBounds, scale: f64) -> Option<ViewerSize> {
+        let size = requested_size(bounds, scale).filter(|size| *sent != Some(*size))?;
+        *sent = Some(size);
+        Some(size)
+    }
+    fn stage(css_width: f64, css_height: f64, transport: ViewerTransport) -> ContentBounds {
+        ContentBounds {
+            viewport_width: css_width,
+            viewport_height: css_height + 44.,
+            stage_width: css_width,
+            stage_height: css_height,
+            transport,
+            ..bounds()
+        }
+    }
+    #[test]
+    fn fixed_1080p_holds_through_full_screen_and_resizing_until_follow_resumes() {
+        use ViewerTransport::{Fixed1080p, Follow};
+        let mut sent = None;
+        // Follow: a 1600×900 window at 100 %.
+        assert_eq!(
+            next(&mut sent, stage(1600., 900., Follow), 1.0),
+            Some(ViewerSize {
+                width: 1600,
+                height: 900,
+                scale: 1.0
+            })
+        );
+        // Lock 1080p: one request, independent of the window.
+        assert_eq!(next(&mut sent, stage(1600., 900., Fixed1080p), 1.0), Some(FIXED_1080P));
+        // Full screen on a 2560×1440 monitor at 150 % (1706.67×960 CSS), then
+        // dragging the window smaller: nothing new is requested.
+        assert_eq!(next(&mut sent, stage(1706.67, 916., Fixed1080p), 1.5), None);
+        assert_eq!(next(&mut sent, stage(800., 450., Fixed1080p), 1.25), None);
+        // Back to follow in the same session: the current window size again.
+        assert_eq!(
+            next(&mut sent, stage(800., 450., Follow), 1.25),
+            Some(ViewerSize {
+                width: 1000,
+                height: 563,
+                scale: 1.25
+            })
+        );
+        // Locking again in the same session requests 1080p once more.
+        assert_eq!(next(&mut sent, stage(800., 450., Fixed1080p), 1.25), Some(FIXED_1080P));
+    }
+    #[test]
+    fn letterboxed_fixed_1080p_picture_maps_to_physical_pixels_in_full_screen() {
+        // Full screen on 2560×1600 at 150 %: the page measured a 1706.67×960 CSS
+        // picture with 31.33 CSS px bars above and below, under a 44 px toolbar.
+        let css = (2560. / 1.5, 1600. / 1.5);
+        let stage_height = css.1 - 44.;
+        let picture = ContentBounds {
+            rect: WindowRect {
+                x: 0.,
+                y: (stage_height - 960.) / 2.,
+                width: css.0,
+                height: 960.,
+            },
+            viewport_width: css.0,
+            viewport_height: css.1,
+            stage_width: css.0,
+            stage_height,
+            transport: ViewerTransport::Fixed1080p,
+            ..bounds()
+        };
+        let rect = screen_rect(picture, (0., 0.), (2560., 1600.)).unwrap();
+        assert!((rect.x - 0.).abs() < 1e-6 && (rect.width - 2560.).abs() < 1e-6);
+        assert!((rect.y - 47.).abs() < 1e-6 && (rect.height - 1440.).abs() < 1e-6);
+        // The stream is still requested at 1080p in full screen.
+        assert_eq!(requested_size(picture, 1.5), Some(FIXED_1080P));
+    }
+    #[test]
+    fn fixed_1080p_is_a_1080p_extended_display_and_stream_on_the_source() {
+        use oink_foundation::window_share::{encode_size, screen_points};
+        let points = screen_points(FIXED_1080P);
+        assert_eq!(points, (1920, 1080));
+        assert_eq!(encode_size(points, Some(FIXED_1080P)), (1920, 1080));
+    }
+    #[test]
+    fn transport_defaults_to_follow_for_older_pages_and_rejects_unknown_modes() {
+        let json = serde_json::json!({
+            "rect": { "x": 0.0, "y": 0.0, "width": 640.0, "height": 360.0 },
+            "viewport_width": 640.0, "viewport_height": 404.0, "geometry_revision": 1,
+            "media_ready": true, "stage_width": 640.0, "stage_height": 360.0
+        });
+        let parsed: ContentBounds = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(parsed.transport, ViewerTransport::Follow);
+        let mut fixed = json.clone();
+        fixed["transport"] = "fixed_1080p".into();
+        assert_eq!(
+            serde_json::from_value::<ContentBounds>(fixed).unwrap().transport,
+            ViewerTransport::Fixed1080p
+        );
+        let mut unknown = json;
+        unknown["transport"] = "fixed_4k".into();
+        assert!(serde_json::from_value::<ContentBounds>(unknown).is_err());
     }
     #[test]
     fn presented_rate_is_measured_frames_over_the_window_and_rejects_impossible_values() {
