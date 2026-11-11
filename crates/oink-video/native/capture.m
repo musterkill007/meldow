@@ -5,6 +5,8 @@
 #import <stdatomic.h>
 #import <math.h>
 #import <dlfcn.h>
+#import <errno.h>
+#import <signal.h>
 
 typedef struct {
     uint64_t revision;
@@ -90,16 +92,35 @@ static SCShareableContent *get_content(char **error) {
     return result.content;
 }
 
+static NSDictionary<NSNumber *, NSValue *> *ax_window_frames(pid_t pid);
+
+// Lists windows that sharing can actually take: ScreenCaptureKit also reports
+// windows no application exposes for control (for example a browser's offscreen
+// helper strips), which the share would then reject. With Accessibility, keep
+// exactly the windows the owning process exposes by window id, wherever they
+// are (background, minimized, Stage Manager strip), and report their real frame
+// rather than a strip thumbnail's; full-screen windows stay listed because the
+// share explains how to make them movable. Without Accessibility the share itself asks
+// for the permission, so the list stays unfiltered.
 char *oink_video_windows(char **error) {
     @autoreleasepool {
         SCShareableContent *content = get_content(error);
         if (!content) return NULL;
         NSMutableArray *windows = [NSMutableArray array];
+        NSMutableDictionary<NSNumber *, id> *controllable = [NSMutableDictionary dictionary];
         for (SCWindow *window in content.windows) {
             if (!shareable(window)) continue;
-            [windows addObject:@{ @"id": @(window.windowID), @"pid": @(window.owningApplication.processID),
+            NSNumber *pid = @(window.owningApplication.processID);
+            if (!controllable[pid]) controllable[pid] = ax_window_frames(pid.intValue) ?: (id)[NSNull null];
+            CGRect frame = window.frame;
+            if ([controllable[pid] isKindOfClass:NSDictionary.class]) {
+                NSValue *axFrame = ((NSDictionary *)controllable[pid])[@(window.windowID)];
+                if (!axFrame) continue;
+                frame = axFrame.rectValue;
+            }
+            [windows addObject:@{ @"id": @(window.windowID), @"pid": pid,
                 @"app_name": bounded_string(window.owningApplication.applicationName, 1024),
-                @"title": bounded_string(window.title, 4096), @"rect": rect_object(window.frame) }];
+                @"title": bounded_string(window.title, 4096), @"rect": rect_object(frame) }];
             if (windows.count == 256) break;
         }
         return json_string(windows, error);
@@ -149,50 +170,107 @@ static BOOL ax_is_focused(AXUIElementRef app, AXUIElementRef window) {
 
 // ───────────── Window placement (Accessibility) ─────────────
 
-// Locates the AX window behind one CG window id. On success the caller owns
-// (and releases) both *appOut and *windowOut; *frameOut is the CG frame.
+// Error messages start with a stable code the UI maps to localized guidance.
+#define WINDOW_UNAVAILABLE @"window_unavailable: the shared window is no longer available"
+#define WINDOW_NOT_CONTROLLABLE @"window_not_controllable: the shared window cannot be controlled through Accessibility"
+
+// The AX window's CG window id. Resolved at run time: without the SPI, window
+// identity falls back to the CG record, frame and title.
+typedef AXError (*OinkGetWindow)(AXUIElementRef, CGWindowID *);
+static OinkGetWindow window_id_function(void) {
+    static OinkGetWindow function = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ function = (OinkGetWindow)dlsym(RTLD_DEFAULT, "_AXUIElementGetWindow"); });
+    return function;
+}
+
+static AXUIElementRef copy_ax_application(pid_t pid) {
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    // A hung application must not stall the picker or the share.
+    AXUIElementSetMessagingTimeout(app, 1.0f);
+    return app;
+}
+
+static CFArrayRef copy_ax_windows(AXUIElementRef app) {
+    CFTypeRef value = NULL;
+    AXError status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &value);
+    if (status != kAXErrorSuccess || !value || CFGetTypeID(value) != CFArrayGetTypeID()) {
+        if (value) CFRelease(value);
+        return NULL;
+    }
+    return (CFArrayRef)value;
+}
+
+// A window sharing can take: its frame is readable and its position settable.
+// The picker and the share use this same test, so the list never offers a
+// window the share would then refuse.
+static BOOL ax_movable_frame(AXUIElementRef window, CGRect *frame) {
+    Boolean settable = false;
+    return ax_rect(window, frame)
+        && AXUIElementIsAttributeSettable(window, kAXPositionAttribute, &settable) == kAXErrorSuccess && settable;
+}
+
+// Window id -> AX frame for every window `pid` exposes for control, or nil when
+// controllability cannot be determined (no Accessibility trust or no SPI).
+static NSDictionary<NSNumber *, NSValue *> *ax_window_frames(pid_t pid) {
+    OinkGetWindow getWindow = window_id_function();
+    if (!getWindow || !AXIsProcessTrusted() || pid <= 0) return nil;
+    NSMutableDictionary<NSNumber *, NSValue *> *frames = [NSMutableDictionary dictionary];
+    AXUIElementRef app = copy_ax_application(pid);
+    CFArrayRef windows = copy_ax_windows(app);
+    for (id candidate in (__bridge NSArray *)windows) {
+        CGWindowID windowID = 0;
+        if (getWindow((__bridge AXUIElementRef)candidate, &windowID) != kAXErrorSuccess || windowID == 0) continue;
+        CGRect frame = CGRectZero;
+        if (!ax_movable_frame((__bridge AXUIElementRef)candidate, &frame)) continue;
+        frames[@(windowID)] = [NSValue valueWithRect:frame];
+    }
+    if (windows) CFRelease(windows);
+    CFRelease(app);
+    return frames;
+}
+
+// Locates exactly the AX window behind `windowID` in process `expectedPID`.
+// Never substitutes another window. On success the caller owns (and releases)
+// *appOut and *windowOut; *frameOut is the window's AX frame.
 static BOOL copy_ax_window(CGWindowID windowID, pid_t expectedPID, AXUIElementRef *appOut,
                            AXUIElementRef *windowOut, CGRect *frameOut, char **error) {
     if (!AXIsProcessTrusted()) {
         set_error(error, @"accessibility_permission_required: allow Oink to control this Mac in System Settings > Privacy & Security > Accessibility");
         return NO;
     }
-    NSDictionary *record = window_record(windowID);
-    CGRect expected = CGRectZero;
-    pid_t pid = [record[(id)kCGWindowOwnerPID] intValue];
-    if (!record_rect(record, &expected) || pid <= 0 || pid == getpid() || pid != expectedPID) {
-        set_error(error, @"the shared window is no longer available"); return NO;
-    }
-    NSString *title = record[(id)kCGWindowName] ?: @"";
-    AXUIElementRef app = AXUIElementCreateApplication(pid);
-    AXUIElementSetMessagingTimeout(app, 1.0f);
-    CFTypeRef value = NULL;
-    AXError status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &value);
-    if (status != kAXErrorSuccess || !value || CFGetTypeID(value) != CFArrayGetTypeID()) {
-        if (value) CFRelease(value);
+    if (windowID == 0 || expectedPID <= 0 || expectedPID == getpid()) { set_error(error, WINDOW_UNAVAILABLE); return NO; }
+    AXUIElementRef app = copy_ax_application(expectedPID);
+    CFArrayRef windows = copy_ax_windows(app);
+    if (!windows) {
         CFRelease(app);
-        set_error(error, @"the application does not expose accessible windows"); return NO;
+        // A process that exited has no windows left to share.
+        set_error(error, kill(expectedPID, 0) == 0 || errno == EPERM ? WINDOW_NOT_CONTROLLABLE : WINDOW_UNAVAILABLE);
+        return NO;
     }
     AXUIElementRef target = NULL;
-    NSUInteger matches = 0;
-    // Prefer the window id: Stage Manager shows shelved windows as thumbnails,
-    // so their CG frame no longer equals their AX frame. The SPI is resolved at
-    // run time; without it the frame-and-title match below still applies.
-    typedef AXError (*GetWindow)(AXUIElementRef, CGWindowID *);
-    static GetWindow getWindow = NULL;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ getWindow = (GetWindow)dlsym(RTLD_DEFAULT, "_AXUIElementGetWindow"); });
+    OinkGetWindow getWindow = window_id_function();
     if (getWindow) {
-        for (id candidate in (__bridge NSArray *)value) {
+        // Window ids are unique, so a missing id means the chosen window is gone
+        // (or never was controllable); stage and minimize state do not matter.
+        for (id candidate in (__bridge NSArray *)windows) {
             CGWindowID candidateID = 0;
             if (getWindow((__bridge AXUIElementRef)candidate, &candidateID) == kAXErrorSuccess && candidateID == windowID) {
-                target = (__bridge AXUIElementRef)candidate; matches = 1; break;
+                target = (__bridge AXUIElementRef)candidate; break;
             }
         }
-    }
-    if (!target) {
-        matches = 0;
-        for (id candidate in (__bridge NSArray *)value) {
+        if (!target) { CFRelease(windows); CFRelease(app); set_error(error, WINDOW_UNAVAILABLE); return NO; }
+    } else {
+        // Without the SPI: the window's own CG record, then one AX window with
+        // the same frame and title in the same process.
+        NSDictionary *record = window_record(windowID);
+        CGRect expected = CGRectZero;
+        if (!record_rect(record, &expected) || [record[(id)kCGWindowOwnerPID] intValue] != expectedPID) {
+            CFRelease(windows); CFRelease(app); set_error(error, WINDOW_UNAVAILABLE); return NO;
+        }
+        NSString *title = record[(id)kCGWindowName] ?: @"";
+        NSUInteger matches = 0;
+        for (id candidate in (__bridge NSArray *)windows) {
             AXUIElementRef window = (__bridge AXUIElementRef)candidate;
             CGRect frame = CGRectZero;
             if (!ax_rect(window, &frame) || fabs(frame.origin.x - expected.origin.x) > 2
@@ -205,17 +283,19 @@ static BOOL copy_ax_window(CGWindowID windowID, pid_t expectedPID, AXUIElementRe
             if (axTitle) CFRelease(axTitle);
             if (titleMatches) { target = window; matches++; }
         }
+        if (matches != 1) {
+            CFRelease(windows); CFRelease(app);
+            set_error(error, matches ? @"window_ambiguous: the shared window cannot be identified unambiguously" : WINDOW_NOT_CONTROLLABLE);
+            return NO;
+        }
     }
-    if (matches != 1) {
-        CFRelease(value); CFRelease(app);
-        set_error(error, matches ? @"the shared window cannot be identified unambiguously" : @"the shared window cannot be controlled through Accessibility");
-        return NO;
-    }
+    CGRect frame = CGRectZero;
+    if (!ax_movable_frame(target, &frame)) { CFRelease(windows); CFRelease(app); set_error(error, WINDOW_NOT_CONTROLLABLE); return NO; }
     CFRetain(target);
-    CFRelease(value);
+    CFRelease(windows);
     *appOut = app;
     *windowOut = target;
-    if (frameOut) *frameOut = expected;
+    if (frameOut) *frameOut = frame;
     return YES;
 }
 
@@ -278,14 +358,12 @@ char *oink_window_move_to_display(uint32_t windowID, int32_t expectedPID, double
         if (!valid_rect(display)) { set_error(error, @"invalid virtual display bounds"); return NULL; }
         AXUIElementRef app = NULL, window = NULL;
         CGRect original = CGRectZero;
+        // AX reports the real frame even for a Stage Manager thumbnail.
         if (!copy_ax_window(windowID, expectedPID, &app, &window, &original, error)) return NULL;
-        // A Stage Manager thumbnail has a tiny CG frame; AX reports the real one.
-        CGRect axFrame = CGRectZero;
-        if (ax_rect(window, &axFrame)) original = axFrame;
         char *result = NULL;
         do {
             if (ax_bool(window, CFSTR("AXFullScreen"))) {
-                set_error(error, @"exit full screen on the Mac before sharing this window"); break;
+                set_error(error, @"window_full_screen: exit full screen on the Mac before sharing this window"); break;
             }
             if (ax_bool(window, kAXMinimizedAttribute)) {
                 AXUIElementSetAttributeValue(window, kAXMinimizedAttribute, kCFBooleanFalse);
@@ -298,14 +376,14 @@ char *oink_window_move_to_display(uint32_t windowID, int32_t expectedPID, double
             CGRect target = CGRectMake(display.origin.x + floor((display.size.width - size.width) / 2.0),
                                        display.origin.y + top + floor((display.size.height - top - size.height) / 2.0),
                                        size.width, size.height);
-            if (!ax_set_frame(window, target)) { set_error(error, @"the shared window could not be moved"); break; }
+            if (!ax_set_frame(window, target)) { set_error(error, @"window_move_failed: the shared window could not be moved"); break; }
             CGRect placed = CGRectZero;
             BOOL moved = NO;
             for (int attempt = 0; attempt < 50 && !moved; attempt++) {
                 [NSThread sleepForTimeInterval:0.02];
-                moved = record_rect(window_record(windowID), &placed) && rect_inside(placed, display);
+                moved = ax_rect(window, &placed) && rect_inside(placed, display);
             }
-            if (!moved) { set_error(error, @"the shared window did not move to the extended display"); break; }
+            if (!moved) { set_error(error, @"window_move_failed: the shared window did not move to the extended display"); break; }
             // Stage Manager shelves a window that just changed displays until its
             // application is activated there.
             ax_activate(app, window);

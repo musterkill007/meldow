@@ -127,7 +127,7 @@ impl Handle {
             .map_err(|e| unavailable(e.to_string()))?
             .into_iter()
             .find(|w| w.id == window_id && w.valid())
-            .ok_or_else(|| invalid("The source window is no longer available"))?;
+            .ok_or_else(|| invalid("window_unavailable: The source window is no longer available"))?;
         self.request(|reply| Command::Start { peer, window, reply })
     }
     pub fn answer(&self, id: String, sdp: String) -> ApiResult<()> {

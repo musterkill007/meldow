@@ -5,6 +5,7 @@ import type { Device } from '../devices/types';
 import { ApiFailure } from '../api/client';
 import { tr } from '../i18n';
 import { windowShare } from './api';
+import { shareErrorText } from './errors';
 import type { SharedWindow } from './types';
 import './window-share.css';
 
@@ -35,7 +36,7 @@ export function WindowShareDialog({ device, container, onClose }: {
     if (!device || selected === null || pending) return;
     setPending(true); setError(null);
     try { await windowShare.start(device.id, selected); onClose(); }
-    catch (error) { setError(error instanceof ApiFailure && error.detail ? error.detail : tr('无法共享窗口，请确认两台设备均已连接并支持窗口共享。')); }
+    catch (error) { setError(error instanceof ApiFailure && error.detail ? shareErrorText(error.detail) : tr('无法共享窗口，请确认两台设备均已连接并支持窗口共享。')); }
     finally { setPending(false); }
   };
   const contained = { contained: true } as Partial<DialogProps>;
@@ -54,7 +55,7 @@ export function WindowShareDialog({ device, container, onClose }: {
         {windows.map(window => <label className="window-picker__item" key={window.id} data-selected={selected === window.id || undefined}>
           <input type="radio" name="window-share-source" value={window.id} checked={selected === window.id}
             disabled={pending} onChange={() => setSelected(window.id)}/>
-          <span><strong>{window.title || window.app_name}</strong><small>{window.app_name}</small></span>
+          <span><strong>{window.title || window.app_name}</strong><small>{tr('{0} · {1} × {2}', window.app_name, Math.round(window.rect.width), Math.round(window.rect.height))}</small></span>
         </label>)}
       </div>
     </div>
