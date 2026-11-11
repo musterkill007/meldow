@@ -3832,6 +3832,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "tao",
  "tauri",
  "tauri-build",
  "tempfile",

@@ -269,12 +269,31 @@ pub(crate) fn viewer_fullscreen(
     let label = window.label().to_owned();
     crate::app::on_main(&app, move |app| {
         if let Some(window) = app.get_webview_window(&label) {
+            #[cfg(windows)]
+            if let Err(error) = record_native_visibility(&window) {
+                tracing::warn!(%error, "viewer visibility could not be recorded before full screen");
+            }
             if let Err(error) = window.set_fullscreen(fullscreen) {
                 tracing::warn!(%error, "viewer full screen change failed");
             }
             refresh_surface(app, &label);
         }
     });
+    Ok(())
+}
+
+/// The viewer is revealed with a native `ShowWindow(SW_SHOWNOACTIVATE)` so a
+/// remote share never steals focus, which leaves Tao's own visibility flag
+/// unset. Tao rebuilds the window style from that flag when full screen
+/// changes and would hide the window (`SW_HIDE`), taking the exit button with
+/// it. Record the native visibility through Tao first. Full screen is only
+/// requested by a click in this foreground viewer, so the activation that
+/// Tao's show performs changes nothing for the user; once recorded it is a no-op.
+#[cfg(windows)]
+fn record_native_visibility(window: &WebviewWindow) -> tauri::Result<()> {
+    if window.is_visible()? {
+        window.show()?;
+    }
     Ok(())
 }
 
@@ -457,6 +476,73 @@ pub(crate) fn shutdown(app: &AppHandle) {
         for entry in entries.into_values() {
             let _ = api.window_share_stop(entry.session.id);
         }
+    }
+}
+
+/// Real Win32 windows through the same Tao 0.37.1 calls that Tauri makes for
+/// `show()` (`set_visible(true)`) and `set_fullscreen`. Needs an interactive
+/// desktop session, which Oink's Windows checks always have.
+#[cfg(all(test, windows))]
+mod full_screen_windows_tests {
+    use tao::{
+        event_loop::EventLoopBuilder,
+        platform::windows::{EventLoopBuilderExtWindows, WindowExtWindows},
+        window::{Fullscreen, Window, WindowBuilder},
+    };
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{
+            GWL_STYLE, GetWindowLongW, IsWindowVisible, SW_SHOWNOACTIVATE, ShowWindow, WS_VISIBLE,
+        },
+    };
+
+    fn hwnd(window: &Window) -> HWND {
+        HWND(window.hwnd() as _)
+    }
+    fn shown(window: &Window) -> bool {
+        // SAFETY: the window is alive for the duration of the call.
+        unsafe {
+            IsWindowVisible(hwnd(window)).as_bool()
+                && GetWindowLongW(hwnd(window), GWL_STYLE) as u32 & WS_VISIBLE.0 != 0
+        }
+    }
+    /// The viewer's own reveal: created hidden, then shown natively without activation.
+    fn revealed_viewer(event_loop: &tao::event_loop::EventLoop<()>) -> Window {
+        let window = WindowBuilder::new()
+            .with_visible(false)
+            .with_focused(false)
+            .build(event_loop)
+            .expect("test window");
+        // SAFETY: the HWND was just created on this thread.
+        unsafe {
+            let _ = ShowWindow(hwnd(&window), SW_SHOWNOACTIVATE);
+        }
+        assert!(shown(&window), "the native reveal must show the window");
+        window
+    }
+
+    #[test]
+    fn natively_revealed_viewer_stays_visible_through_full_screen_once_recorded() {
+        let event_loop = EventLoopBuilder::new().with_any_thread(true).build();
+
+        // The reported fault: Tao still believes the window is hidden and hides it.
+        let unrecorded = revealed_viewer(&event_loop);
+        unrecorded.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        assert!(
+            !shown(&unrecorded),
+            "Tao 0.37.1 hides a natively revealed window entering full screen"
+        );
+
+        // The fix: record the native visibility (what `record_native_visibility` does).
+        let viewer = revealed_viewer(&event_loop);
+        if viewer.is_visible() {
+            viewer.set_visible(true);
+        }
+        assert!(shown(&viewer));
+        viewer.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        assert!(shown(&viewer), "the viewer must stay visible in full screen");
+        viewer.set_fullscreen(None);
+        assert!(shown(&viewer), "the viewer must stay visible after leaving full screen");
     }
 }
 
