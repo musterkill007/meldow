@@ -1,4 +1,7 @@
 //! One owner for capture, paired signaling, viewer state and terminal input.
+//! A Mac source shares one extended display per device: it starts empty, any
+//! number of windows move on and off it, and only stopping the share ends it.
+//! A viewer also shows a single window from a Mac running the first release.
 //! The first release permits one share per device; identities remain session scoped.
 mod layout_restore;
 mod screen;
@@ -55,14 +58,30 @@ fn state_error(message: impl Into<String>) -> ApiError {
 }
 fn unsupported() -> ApiError {
     ApiError::Unsupported {
-        message: "The paired device must run a version with window sharing".into(),
+        message: "extended_display_unsupported: the paired device must update Oink to show this Mac's extended display"
+            .into(),
+    }
+}
+
+/// Describes the extended display in the offer's window slot: a viewer of the
+/// first release never receives it, as those peers lack the display capability.
+fn display_window(peer: DeviceId, name: &str, rect: WindowRect) -> WindowInfo {
+    let mut app_name = if name.trim().is_empty() { "Mac" } else { name }.to_string();
+    while app_name.len() > 1024 {
+        app_name.pop();
+    }
+    WindowInfo {
+        id: screen::display_serial(peer),
+        pid: i32::try_from(std::process::id()).unwrap_or(i32::MAX),
+        app_name,
+        title: "Extended display".into(),
+        rect,
     }
 }
 type Reply<T> = std::sync::mpsc::SyncSender<ApiResult<T>>;
 enum Command {
     Start {
         peer: DeviceId,
-        window: WindowInfo,
         reply: Reply<WindowSession>,
     },
     Answer {
@@ -105,9 +124,6 @@ pub(crate) struct Handle {
     wake: Arc<tokio::sync::Notify>,
 }
 impl Handle {
-    pub fn peers(&self) -> Vec<DeviceId> {
-        lock(&self.peers).clone()
-    }
     pub fn sessions(&self) -> Vec<WindowSession> {
         lock(&self.sessions).clone()
     }
@@ -119,16 +135,16 @@ impl Handle {
         rx.recv_timeout(Duration::from_secs(30))
             .map_err(|_| unavailable("Window sharing timed out"))?
     }
-    pub fn start(&self, peer: DeviceId, window_id: u32) -> ApiResult<WindowSession> {
-        if !self.peers().contains(&peer) {
+    /// Peers that can show this Mac's extended display.
+    pub fn display_peers(&self) -> Vec<DeviceId> {
+        lock(&self.peers).clone()
+    }
+    /// Opens an empty extended display shown on `peer`.
+    pub fn start(&self, peer: DeviceId) -> ApiResult<WindowSession> {
+        if !self.display_peers().contains(&peer) {
             return Err(unsupported());
         }
-        let window = oink_video::capture::windows()
-            .map_err(|e| unavailable(e.to_string()))?
-            .into_iter()
-            .find(|w| w.id == window_id && w.valid())
-            .ok_or_else(|| invalid("window_unavailable: The source window is no longer available"))?;
-        self.request(|reply| Command::Start { peer, window, reply })
+        self.request(|reply| Command::Start { peer, reply })
     }
     pub fn answer(&self, id: String, sdp: String) -> ApiResult<()> {
         if !valid_session_id(&id) || !wire::valid_sdp(&sdp) {
@@ -221,7 +237,7 @@ impl Handle {
 struct Session {
     view: WindowSession,
     sender: Option<Arc<oink_video::Sender>>,
-    /// Source only: the extended display and the window moved onto it.
+    /// Source only: the extended display.
     screen: Option<Arc<Mutex<ExtendedScreen>>>,
     /// Source only: restores the peer's layout position once the display is gone.
     layout: Option<LayoutGuard>,
@@ -315,19 +331,19 @@ impl Owner {
             self.retired.pop_front();
         }
     }
-    async fn begin(&mut self, peer: DeviceId, window: WindowInfo) -> ApiResult<WindowSession> {
+    async fn begin(&mut self, peer: DeviceId) -> ApiResult<WindowSession> {
         if !cfg!(target_os = "macos") {
             return Err(ApiError::Unsupported {
-                message: "Window capture requires macOS".into(),
+                message: "Extended displays require macOS".into(),
             });
         }
         if self.node.link_config().map(|g| g.applied().paused).unwrap_or(true) {
-            return Err(state_error("Resume sharing before opening a window"));
+            return Err(state_error("Resume sharing before opening the extended display"));
         }
         if self.session.is_some() {
-            return Err(state_error("Finish the active window share first"));
+            return Err(state_error("Stop the active extended display first"));
         }
-        if !self.streams.supported(peer) || !self.streams.peers().contains(&peer) {
+        if !self.streams.extends(peer) {
             return Err(unsupported());
         }
         let media_peer_address = self
@@ -345,22 +361,30 @@ impl Owner {
         let id = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         // Placeholder until the extended display exists; the offer carries its real rectangle.
         let (width, height) = encode_size(DEFAULT_SCREEN_POINTS, None);
+        let placeholder = WindowRect {
+            x: 0.,
+            y: 0.,
+            width: DEFAULT_SCREEN_POINTS.0 as f64,
+            height: DEFAULT_SCREEN_POINTS.1 as f64,
+        };
         let geometry = WindowGeometry {
             revision: 1,
             rtp_timestamp: None,
-            rect: window.rect,
+            rect: placeholder,
             width,
             height,
         };
+        let name = self.node.device_name(self.node.id());
         let view = WindowSession {
             id: id.clone(),
             peer,
-            source_window: window.clone(),
+            source_window: display_window(peer, &name, placeholder),
             geometry,
             direction: WindowDirection::Source,
             state: WindowState::Connecting,
             offer_sdp: None,
             error: None,
+            display: true,
         };
         let updates = self.updates.clone();
         let wake = self.update_wake.clone();
@@ -382,10 +406,16 @@ impl Owner {
             let result = tokio::time::timeout(Duration::from_secs(20), async {
                 // A detached blocking open still drops (and so cleans up) its screen
                 // if this task is cancelled or times out meanwhile.
-                let (screen, rect) =
-                    tokio::task::spawn_blocking(move || ExtendedScreen::open(peer, &window, DEFAULT_SCREEN_POINTS))
-                        .await
-                        .map_err(|e| e.to_string())??;
+                let (screen, rect) = tokio::task::spawn_blocking(move || {
+                    let (screen, rect) = ExtendedScreen::open(peer, DEFAULT_SCREEN_POINTS)?;
+                    // Capture only ever starts on the display created here.
+                    if !oink_video::capture::is_extended_display(screen.display_id()) {
+                        return Err("The extended display could not be identified".to_string());
+                    }
+                    Ok((screen, rect))
+                })
+                .await
+                .map_err(|e| e.to_string())??;
                 let geometry = WindowGeometry {
                     revision: 1,
                     rtp_timestamp: None,
@@ -478,6 +508,7 @@ impl Owner {
         // The extended display replaces the placeholder; an RTP-anchored copy of
         // the same revision may already have arrived from the sender.
         session.view.geometry = geometry;
+        session.view.source_window.rect = geometry.rect;
         if let Some(geometry) = latest
             && geometry_newer(session.view.geometry, geometry)
         {
@@ -508,17 +539,19 @@ impl Owner {
     }
     async fn command(&mut self, command: Command) {
         match command {
-            Command::Start { peer, window, reply } => {
-                let result = self.begin(peer, window).await;
+            Command::Start { peer, reply } => {
+                let result = self.begin(peer).await;
                 if reply.send(result).is_err() {
                     self.close(None, true).await;
                 }
             }
             Command::Prepared { id, result } => self.prepared(id, result).await,
             Command::ViewerSize { id, size } => {
+                // A Mac of the first release rejects viewer sizes; its window keeps its own size.
                 let Some(session) = self.session.as_mut().filter(|s| {
                     s.view.id == id
                         && s.view.direction == WindowDirection::Viewer
+                        && s.view.display
                         && matches!(s.view.state, WindowState::Connecting | WindowState::Ready)
                         && s.viewer != Some(size)
                 }) else {
@@ -644,7 +677,7 @@ impl Owner {
                     peer,
                     &Action::Close {
                         id,
-                        reason: Some("Another window is already shared".into()),
+                        reason: Some("Another share is already open".into()),
                     },
                 );
                 return;
@@ -659,6 +692,7 @@ impl Owner {
                     state: WindowState::Connecting,
                     offer_sdp: Some(sdp),
                     error: None,
+                    display: self.streams.extends(peer),
                 },
                 sender: None,
                 screen: None,
@@ -685,7 +719,7 @@ impl Owner {
                 if let Some(session) = self
                     .session
                     .as_mut()
-                    .filter(|s| s.view.direction == WindowDirection::Source)
+                    .filter(|s| s.view.direction == WindowDirection::Source && s.view.display)
                 {
                     session.viewer = Some(size);
                     self.resize_deadline = Some(tokio::time::Instant::now() + RESIZE_SETTLE);
@@ -795,6 +829,7 @@ impl Owner {
         }
         let session = self.session.as_mut().expect("validated resize session");
         session.view.geometry = geometry;
+        session.view.source_window.rect = geometry.rect;
         session.input_active = false;
         self.input(InputCommand::WindowShareRelease { session_id: id });
         self.publish();
@@ -986,7 +1021,7 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
             } else {
                 owner.streams.pause_changed(false);
             }
-            *lock(&owner.handle.peers) = owner.streams.peers();
+            *lock(&owner.handle.peers) = owner.streams.display_peers();
             for peer in owner.streams.take_closed() {
                 if owner.session.as_ref().is_some_and(|s| s.view.peer == peer) {
                     owner.close(Some("The paired connection closed".into()), false).await;
@@ -1087,6 +1122,7 @@ mod tests {
             state: WindowState::Ready,
             offer_sdp: None,
             error: None,
+            display: true,
         };
         let input = WindowInput {
             session_id: id,
@@ -1115,6 +1151,23 @@ mod tests {
         assert!(!geometry_newer(anchored, changed));
         changed.revision += 1;
         assert!(geometry_newer(anchored, changed));
+    }
+    #[test]
+    fn the_offer_describes_the_extended_display_as_a_valid_window_slot() {
+        let rect = WindowRect {
+            x: 1470.,
+            y: 0.,
+            width: 1600.,
+            height: 900.,
+        };
+        let peer = DeviceId([9; 32]);
+        let window = display_window(peer, "Studio Mac", rect);
+        assert!(window.valid());
+        assert_eq!(window.app_name, "Studio Mac");
+        assert_eq!(window.id, screen::display_serial(peer));
+        assert_eq!(display_window(peer, " ", rect).app_name, "Mac");
+        let long = display_window(peer, &"名".repeat(400), rect);
+        assert!(long.valid() && long.app_name.len() <= 1024);
     }
     #[test]
     fn releases_are_recognized_as_cleanup_only() {

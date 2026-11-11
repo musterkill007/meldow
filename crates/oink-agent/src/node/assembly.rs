@@ -364,6 +364,7 @@ fn offer_profile(components: super::Components) -> oink_network::negotiation::Of
     if !components.companions {
         removed.extend([
             "oink.window-share/1",
+            oink_foundation::window_share::DISPLAY_CAPABILITY,
             "oink.wallpaper/1",
             "oink.layout.projection/1",
             "oink.layout.preview/1",
@@ -415,6 +416,7 @@ fn application_profile() -> oink_network::negotiation::OfferProfile {
                 "oink.notify.microphone/1",
                 "oink.power/1",
                 "oink.window-share/1",
+                oink_foundation::window_share::DISPLAY_CAPABILITY,
                 "oink.wallpaper/1",
                 "oink.layout.projection/1",
                 "oink.layout.profiles/3",

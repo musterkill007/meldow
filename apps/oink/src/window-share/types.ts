@@ -22,6 +22,8 @@ export interface WindowSession {
   state: 'connecting' | 'ready' | 'closed' | 'failed';
   offer_sdp: string | null;
   error: string | null;
+  /** The source Mac's whole extended display; false for one window from an older Mac. */
+  display: boolean;
 }
 export interface ViewerBounds {
   rect: WindowRect;

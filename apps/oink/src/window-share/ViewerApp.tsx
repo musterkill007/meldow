@@ -162,12 +162,16 @@ export function ViewerApp() {
   }, [publishBounds]);
   useEffect(publishBounds, [session, playing, error, presentedRevision, transport, publishBounds]);
 
+  // A Mac of the first release shares one window and keeps its own size.
+  const display = session?.display ?? false;
   const status = error ?? (session?.state === 'failed' ? tr('窗口连接已中断')
-    : session?.state === 'closed' ? tr('窗口共享已结束') : !playing ? tr('正在连接共享窗口…') : null);
+    : session?.state === 'closed' ? (display ? tr('扩展屏已结束') : tr('窗口共享已结束'))
+    : !playing ? (display ? tr('正在连接扩展屏…') : tr('正在连接共享窗口…')) : null);
+  const name = session ? (display ? tr('{0} 的扩展屏', session.source_window.app_name) : session.source_window.app_name) : 'Oink';
   return <OinkProvider defaultTheme="dark" locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer">
     <div className="window-viewer__stage" ref={stage}>
       <video ref={video} autoPlay muted playsInline disablePictureInPicture
-        aria-label={session?.source_window.title || tr('共享窗口')}
+        aria-label={display ? name : session?.source_window.title || tr('共享窗口')}
         onPlaying={() => setPlaying(true)} onWaiting={() => setPlaying(false)}
         onResize={publishBounds} onLoadedMetadata={publishBounds}
         onContextMenu={event => event.preventDefault()} />
@@ -177,12 +181,12 @@ export function ViewerApp() {
       </div>}
     </div>
     <footer className="window-viewer__toolbar">
-      <span title={session?.source_window.title}>{session?.source_window.app_name ?? 'Oink'}</span>
+      <span title={display ? name : session?.source_window.title}>{name}</span>
       {!inputCompatible && <span role="status">{tr('请更新系统浏览器组件以启用窗口控制')}</span>}
       <span className="window-viewer__actions">
-        <Segmented<ViewerTransport> size="sm" aria-label={tr('传输分辨率')} value={transport} disabled={ended}
+        {display && <Segmented<ViewerTransport> size="sm" aria-label={tr('传输分辨率')} value={transport} disabled={ended}
           onChange={setTransport}
-          options={[{ value: 'follow', label: tr('跟随窗口') }, { value: 'fixed_1080p', label: tr('固定 1080p') }]} />
+          options={[{ value: 'follow', label: tr('跟随窗口') }, { value: 'fixed_1080p', label: tr('固定 1080p') }]} />}
         {!ended && <Button size="sm" onClick={() => {
           const next = !fullscreen;
           void viewer.fullscreen(next).then(() => setFullscreen(next)).catch(() => {});
@@ -190,7 +194,7 @@ export function ViewerApp() {
           {fullscreen ? tr('退出全屏') : tr('全屏')}
         </Button>}
         <Button size="sm" onClick={() => { void viewer.stop().catch(() => { void shell.close(); }); }}>
-          {ended ? tr('关闭') : tr('停止共享窗口')}
+          {ended ? tr('关闭') : display ? tr('停止扩展屏') : tr('停止共享窗口')}
         </Button>
       </span>
     </footer>

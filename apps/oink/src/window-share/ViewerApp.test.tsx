@@ -47,8 +47,8 @@ class Peer extends EventTarget {
 
 function session(id = 'a'.repeat(32), offer: string | null = 'source-offer'): WindowSession {
   return {
-    id, peer: 'b'.repeat(64), direction: 'viewer', state: 'connecting', offer_sdp: offer, error: null,
-    source_window: { id: 1, pid: 2, app_name: 'Editor', title: 'Notes', rect: { x: 0, y: 0, width: 800, height: 600 } },
+    id, peer: 'b'.repeat(64), direction: 'viewer', state: 'connecting', offer_sdp: offer, error: null, display: true,
+    source_window: { id: 1, pid: 2, app_name: 'Studio Mac', title: 'Extended display', rect: { x: 0, y: 0, width: 800, height: 600 } },
     geometry: { revision: 1, rect: { x: 0, y: 0, width: 800, height: 600 }, width: 800, height: 600, rtp_timestamp: 1 },
   };
 }
@@ -250,4 +250,24 @@ it('switches between following the window and a fixed 1080p stream in one sessio
 
   await publishSession({ ...session(), state: 'closed', offer_sdp: null });
   expect((view.getByRole('radio', { name: 'Fixed 1080p' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('names the Mac whose extended display it shows and stops the whole display', async () => {
+  const view = await openViewer();
+  expect(view.getByText("Studio Mac's extended display")).toBeTruthy();
+  await act(async () => { fireEvent.click(view.getByText('Stop extended display')); });
+  expect(native.stop).toHaveBeenCalledOnce();
+});
+
+it('shows one window from an older Mac without offering a size it would reject', async () => {
+  const legacy = { ...session(), display: false,
+    source_window: { id: 1, pid: 2, app_name: 'Editor', title: 'Notes', rect: { x: 0, y: 0, width: 800, height: 600 } } };
+  native.attach.mockResolvedValue({ session: legacy, language: 'en' });
+  native.answer.mockImplementation(async () => {
+    native.session?.({ payload: { ...legacy, state: 'ready', offer_sdp: null } });
+  });
+  const view = await openViewer();
+  expect(view.getByText('Editor')).toBeTruthy();
+  expect(view.queryByRole('radio', { name: 'Fixed 1080p' })).toBeNull();
+  expect(view.getByText('Stop sharing window')).toBeTruthy();
 });

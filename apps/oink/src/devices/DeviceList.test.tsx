@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OinkProvider } from 'oink-ui';
 import { setLanguage } from '../i18n';
-import { DeviceItem } from './DeviceList';
+import { DeviceItem, DeviceList } from './DeviceList';
 import { SideContextMenu } from './DeviceMenu';
 import type { Device } from './types';
 beforeAll(()=>{
@@ -176,6 +176,38 @@ describe('hidden screens mark', () => {
   });
 });
 
+
+describe('extended display entry', () => {
+  const online: Device = { ...device, unknown: false, group: 'online', screen: 'shared' };
+  const list = (d: Device, status: 'supported' | 'unsupported' | 'checking', active = false) => {
+    const onStart = vi.fn(), onStop = vi.fn();
+    render(<OinkProvider><DeviceList devices={[d]} selectedId={null} onSelect={() => {}} collapsed={false} now={0}
+      extendScreen={{ status: new Map([[d.id, status]]), active: new Set(active ? [d.id] : []), onStart, onStop }}/></OinkProvider>);
+    return { onStart, onStop };
+  };
+  it('opens and stops the extended display from the device card without a menu', () => {
+    const { onStart } = list(online, 'supported');
+    fireEvent.click(screen.getByRole('button', { name: 'Open extended display' }));
+    expect(onStart).toHaveBeenCalledExactlyOnceWith('remote');
+    cleanup();
+    const { onStop } = list(online, 'supported', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop extended display' }));
+    expect(onStop).toHaveBeenCalledExactlyOnceWith('remote');
+  });
+  it('tells an older Oink on Windows to update and offers nothing to other unsupported peers', () => {
+    const { onStart } = list(online, 'unsupported');
+    const button = screen.getByRole('button', { name: 'Open extended display (update Oink on this device)' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button);
+    expect(onStart).not.toHaveBeenCalled();
+    cleanup();
+    list({ ...online, os: 'mac' }, 'unsupported');
+    expect(screen.queryByRole('button', { name: /extended display/ })).toBeNull();
+    cleanup();
+    list(online, 'checking');
+    expect(screen.queryByRole('button', { name: /extended display/ })).toBeNull();
+  });
+});
 
 describe('Accessibility permission indicator',()=>{
   const tips = {

@@ -1,8 +1,8 @@
 # oink-v
 
-A modified version of [Oink](https://github.com/oinkvm/oink), maintained in this repository with application-window sharing from Mac to Windows.
+A modified version of [Oink](https://github.com/oinkvm/oink), maintained in this repository with a Mac extended display shown on Windows.
 
-The window-sharing implementation adds native Mac capture, hardware H.264 encoding, WebRTC video, independent receiver windows, and window-scoped input routing through Oink. It currently permits one session per device, with capture capped at 1280×720 and configured for 30 fps. The Mac capture and browser-receiver path has been tested; Windows native builds and two-device interaction still require validation. Both devices need builds from this repository to use the new capability.
+From a paired, online Windows device, the Mac opens an empty extended display (a virtual monitor). Drag any number of Mac windows onto it or back as with any monitor; it is captured alone, encoded with hardware H.264 at up to 60 fps, sent over WebRTC and shown in one Oink viewer window on Windows, which can follow its own size, keep a fixed 1080p stream, or go full screen. Input over the viewer is routed back to the Mac through Oink. Closing a window does not end the session; stopping the extended display does, and windows still on it move back to the main display (best effort, not their exact earlier positions). One session per device. Both devices need builds from this repository: a peer with only the earlier window-sharing release is told to update, and a Windows build from this repository still shows a single window shared by an earlier Mac build. Two-device acceptance of the extended display is in progress.
 
 This is an independently modified version. Original Oink attribution, commit history, licensing, and third-party notices are retained. The documentation below describes the upstream project.
 

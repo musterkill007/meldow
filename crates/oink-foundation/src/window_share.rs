@@ -6,7 +6,11 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+/// The W0 lane and its window-session messages, as first released.
 pub const CAPABILITY: &str = "oink.window-share/1";
+/// Sessions that show a Mac extended display: larger pictures, viewer sizes,
+/// no single source window. A peer with only [`CAPABILITY`] cannot take part.
+pub const DISPLAY_CAPABILITY: &str = "oink.display-extension/1";
 pub const MAX_SDP_BYTES: usize = 8 * 1024;
 
 /// Largest encoded frame; also the largest extended display in points.
@@ -142,6 +146,9 @@ pub struct WindowSession {
     pub state: WindowState,
     pub offer_sdp: Option<String>,
     pub error: Option<String>,
+    /// The session shows the source Mac's extended display rather than one window.
+    #[serde(default)]
+    pub display: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

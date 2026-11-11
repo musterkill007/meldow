@@ -621,6 +621,103 @@ OinkRect oink_vdisplay_bounds(void *handle) {
     return result;
 }
 
+// True only for a display Oink created: capture never starts on a physical screen.
+bool oink_vdisplay_is_oink(uint32_t displayID) {
+    __block bool owned = false;
+    on_main(2.0, ^{
+        owned = displayID != 0 && CGDisplayVendorNumber(displayID) == OinkDisplayVendor
+            && CGDisplayModelNumber(displayID) == 0x5653;
+    });
+    return owned;
+}
+
+// Where a window from the extended display lands in the destination's visible
+// area: the same offset from the top-left corner, shrunk and pulled in to fit.
+OinkRect oink_vdisplay_return_frame(OinkRect window, OinkRect from, OinkRect to) {
+    double width = fmin(window.width, to.width), height = fmin(window.height, to.height);
+    double dx = fmax(0, fmin(window.x - from.x, to.width - width));
+    double dy = fmax(0, fmin(window.y - from.y, to.height - height));
+    return (OinkRect){ to.x + dx, to.y + dy, width, height };
+}
+
+// The main display's area below the menu bar and beside the Dock, in global
+// points; another physical display if the extended one was made main.
+static BOOL return_destination(CGDirectDisplayID source, CGRect *from, CGRect *to) {
+    __block BOOL found = NO;
+    on_main(2.0, ^{
+        *from = CGDisplayBounds(source);
+        CGDirectDisplayID ids[32];
+        uint32_t n = 0;
+        if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return;
+        CGDirectDisplayID target = CGMainDisplayID();
+        if (CGDisplayVendorNumber(target) == OinkDisplayVendor) {
+            target = 0;
+            for (uint32_t i = 0; i < n && !target; i++) if (CGDisplayVendorNumber(ids[i]) != OinkDisplayVendor) target = ids[i];
+        }
+        if (!target) return;
+        *to = CGDisplayBounds(target);
+        NSArray<NSScreen *> *screens = NSScreen.screens;
+        double primary = screens.count ? screens[0].frame.size.height : 0;
+        for (NSScreen *screen in screens) {
+            if ([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue] != target) continue;
+            NSRect visible = screen.visibleFrame;
+            *to = CGRectMake(visible.origin.x, primary - visible.origin.y - visible.size.height,
+                             visible.size.width, visible.size.height);
+        }
+        found = valid_rect(*from) && valid_rect(*to);
+    });
+    return found;
+}
+
+// Brings ordinary windows on the extended display back to the main display
+// before it is removed. Best effort: windows Accessibility cannot move (full
+// screen, other processes' panels, no permission) are left to macOS, which
+// relocates whatever remains when the display goes away. Oink's own windows
+// are left to macOS too: messaging this process from here could wait on it.
+void oink_vdisplay_return_windows(void *handle, uint32_t *moved, uint32_t *left) {
+    @autoreleasepool {
+        *moved = 0; *left = 0;
+        OinkVirtualScreen *screen = (__bridge OinkVirtualScreen *)handle;
+        CGRect from = CGRectZero, to = CGRectZero;
+        if (!screen || !return_destination(screen.displayID, &from, &to)) return;
+        NSArray *records = CFBridgingRelease(CGWindowListCopyWindowInfo(
+            kCGWindowListOptionAll | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+        NSMutableDictionary<NSNumber *, NSMutableSet<NSNumber *> *> *byProcess = [NSMutableDictionary dictionary];
+        for (NSDictionary *record in records) {
+            CGRect frame = CGRectZero;
+            pid_t pid = [record[(id)kCGWindowOwnerPID] intValue];
+            if ([record[(id)kCGWindowLayer] intValue] != 0 || pid <= 0 || pid == getpid() || !record_rect(record, &frame)
+                || !CGRectContainsPoint(from, CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame)))) continue;
+            NSMutableSet *ids = byProcess[@(pid)] ?: (byProcess[@(pid)] = [NSMutableSet set]);
+            [ids addObject:record[(id)kCGWindowNumber]];
+        }
+        OinkGetWindow getWindow = window_id_function();
+        OinkRect source = { from.origin.x, from.origin.y, from.size.width, from.size.height };
+        OinkRect destination = { to.origin.x, to.origin.y, to.size.width, to.size.height };
+        for (NSNumber *pid in byProcess) {
+            NSMutableSet<NSNumber *> *ids = byProcess[pid];
+            if (!getWindow || !AXIsProcessTrusted()) { *left += (uint32_t)ids.count; continue; }
+            AXUIElementRef app = copy_ax_application(pid.intValue);
+            CFArrayRef windows = copy_ax_windows(app);
+            for (id candidate in (__bridge NSArray *)windows) {
+                AXUIElementRef window = (__bridge AXUIElementRef)candidate;
+                CGWindowID windowID = 0;
+                if (getWindow(window, &windowID) != kAXErrorSuccess || ![ids containsObject:@(windowID)]) continue;
+                [ids removeObject:@(windowID)];
+                CGRect frame = CGRectZero;
+                if (ax_bool(window, CFSTR("AXFullScreen")) || !ax_movable_frame(window, &frame)) { (*left)++; continue; }
+                OinkRect target = oink_vdisplay_return_frame(
+                    (OinkRect){ frame.origin.x, frame.origin.y, frame.size.width, frame.size.height }, source, destination);
+                if (ax_set_frame(window, CGRectMake(target.x, target.y, target.width, target.height))) (*moved)++;
+                else (*left)++;
+            }
+            *left += (uint32_t)ids.count;
+            if (windows) CFRelease(windows);
+            CFRelease(app);
+        }
+    }
+}
+
 void oink_vdisplay_destroy(void *handle) {
     @autoreleasepool {
         OinkVirtualScreen *screen = (__bridge_transfer OinkVirtualScreen *)handle;

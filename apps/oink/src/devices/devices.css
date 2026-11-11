@@ -307,6 +307,11 @@
 .dev__accessibility { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--ok-danger); line-height: 0; pointer-events: auto; }
 button.dev__accessibility { cursor: pointer; }
 .dev__accessibility svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.dev__extend { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; margin-left: auto; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ok-text-3); line-height: 0; cursor: pointer; pointer-events: auto; }
+.dev__extend:hover { color: var(--ok-text); }
+.dev__extend[data-active] { color: var(--ok-accent); }
+.dev__extend[aria-disabled="true"] { cursor: default; opacity: .45; }
+.dev__extend svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .devmenu__permission { position: relative; min-width: 0; }
 .devmenu__grant { position: absolute; inset: 0; border: 0; padding: 0; background: transparent; cursor: pointer; border-radius: 6px; }
 

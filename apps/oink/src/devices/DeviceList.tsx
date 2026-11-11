@@ -11,6 +11,7 @@ import type { SpeakerAction, MicrophoneAction } from './VolumeRow';
 import { PermissionHint, type PermissionHintKind } from '../permissions/PermissionHint';
 import './devices.css';
 import { useCardLatency } from './useCardLatency';
+import { extendScreenLabel, type ExtendScreenStatus } from '../window-share/extendScreen';
 type Tone = 'accent' | 'muted' | 'good' | 'bad' | 'warn';
 interface Indicator {
     glyph: GlyphName;
@@ -264,6 +265,24 @@ const GROUPS: Array<{
             return tr('离线');
         } },
 ];
+/** Mac: one click opens an empty extended display on this peer, or stops it. */
+export interface ExtendScreenEntry {
+    status?: ExtendScreenStatus;
+    active: boolean;
+    onStart: () => void;
+    onStop: () => void;
+}
+function ExtendScreenButton({ entry, paused, tabbable }: { entry: ExtendScreenEntry; paused: boolean; tabbable: boolean }) {
+    const label = entry.active ? tr('停止扩展屏') : extendScreenLabel(entry.status);
+    const disabled = !entry.active && (paused || entry.status !== 'supported');
+    return <Tooltip interactive={false} content={label}>
+      <button type="button" className="dev__extend ok-focusable" aria-label={label} aria-pressed={entry.active}
+        aria-disabled={disabled || undefined} data-active={entry.active || undefined} tabIndex={tabbable ? undefined : -1}
+        onClick={() => { if (disabled) return; if (entry.active) entry.onStop(); else entry.onStart(); }}>
+        <svg viewBox="0 0 16 16" aria-hidden><rect x="1.5" y="3" width="9" height="7" rx="1"/><path d="M4 13h4M6 10v3"/><path d="M12.5 5.5v5M10 8h5"/></svg>
+      </button>
+    </Tooltip>;
+}
 function AccessibilityIndicator({ local, onGrant, tabbable }: { local: boolean; onGrant?: () => void; tabbable: boolean }) {
     const glyph = <svg viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="5.5"/><path d="m4.1 4.1 7.8 7.8"/></svg>;
     return <PermissionHint kind="accessibility" local={local} onGrant={onGrant}>{({ label, onGrant: grant }) => grant
@@ -283,13 +302,29 @@ export interface DeviceListProps {
     onGrantAccessibility?: () => void;
     onGrantPermission?: (id: string, kind: 'input_monitoring' | 'microphone') => void;
     growIds?: ReadonlySet<string>;
+    /** Mac: extended-display entries for online peers. */
+    extendScreen?: {
+        status: ReadonlyMap<string, ExtendScreenStatus>;
+        active: ReadonlySet<string>;
+        onStart: (id: string) => void;
+        onStop: (id: string) => void;
+    };
     /** Hidden screens per device id (a device whose sharing is off counts all of its screens). */
     hiddenScreens?: ReadonlyMap<string, number>;
     collapsed: boolean;
     now?: number;
 }
-export function DeviceList({ devices, selectedId, onSelect, onToggle, onSpeaker, onMicrophone, onPause, onGrantAccessibility, onGrantPermission, growIds, hiddenScreens, collapsed, now = Date.now() }: DeviceListProps) {
+export function DeviceList({ devices, selectedId, onSelect, onToggle, onSpeaker, onMicrophone, onPause, onGrantAccessibility, onGrantPermission, growIds, extendScreen, hiddenScreens, collapsed, now = Date.now() }: DeviceListProps) {
     const exit = devices.find(d => d.group !== 'offline' && d.speaker.mode === 'exit');
+    // Offered on online peers that support it or are already extended; an older
+    // Oink on Windows shows a disabled entry that says it must update.
+    const extendEntry = (d: Device): ExtendScreenEntry | undefined => {
+        if (!extendScreen || d.group !== 'online') return undefined;
+        const status = extendScreen.status.get(d.id);
+        const active = extendScreen.active.has(d.id);
+        if (!active && status !== 'supported' && !(status === 'unsupported' && d.os === 'win')) return undefined;
+        return { status, active, onStart: () => extendScreen.onStart(d.id), onStop: () => extendScreen.onStop(d.id) };
+    };
     return (<div className="devs" data-collapsed={collapsed ? '' : undefined} role="group" aria-label={tr('设备')}>
       {GROUPS.map((g) => {
             const list = devices.filter((d) => d.group === g.id);
@@ -302,7 +337,7 @@ export function DeviceList({ devices, selectedId, onSelect, onToggle, onSpeaker,
             </h3>
             <ul className="devs__list">
               {list.map((d) => (<li key={d.id}>
-                  <DeviceItem onGrantPermission={onGrantPermission ? kind => onGrantPermission(d.id, kind) : undefined} onGrantAccessibility={onGrantAccessibility} d={d} now={now} selected={!collapsed && d.id === selectedId} collapsed={collapsed} exitName={exit?.name ?? null} onSelect={() => onSelect(d.id)} onToggle={onToggle ? (kind, mode) => onToggle(d.id, kind, mode) : undefined} onSpeaker={onSpeaker ? (a) => onSpeaker(d.id, a) : undefined} onPause={onPause ? (p) => onPause(d.id, p) : undefined} onMicrophone={onMicrophone ? a=>onMicrophone(d.id,a) : undefined} grow={collapsed && !!growIds?.has(d.id)} hiddenScreens={hiddenScreens?.get(d.id) ?? 0}/>
+                  <DeviceItem onGrantPermission={onGrantPermission ? kind => onGrantPermission(d.id, kind) : undefined} onGrantAccessibility={onGrantAccessibility} d={d} now={now} selected={!collapsed && d.id === selectedId} collapsed={collapsed} exitName={exit?.name ?? null} onSelect={() => onSelect(d.id)} onToggle={onToggle ? (kind, mode) => onToggle(d.id, kind, mode) : undefined} onSpeaker={onSpeaker ? (a) => onSpeaker(d.id, a) : undefined} onPause={onPause ? (p) => onPause(d.id, p) : undefined} onMicrophone={onMicrophone ? a=>onMicrophone(d.id,a) : undefined} grow={collapsed && !!growIds?.has(d.id)} hiddenScreens={hiddenScreens?.get(d.id) ?? 0} extend={extendEntry(d)}/>
                 </li>))}
             </ul>
           </section>);
@@ -326,7 +361,7 @@ function DeviceSignal({ d, shown }: { d: Device; shown: boolean }) {
     const latency = useCardLatency(d);
     return <SignalMark latency={latency} offline={d.group === 'offline'} shown={shown}/>;
 }
-export function DeviceItem({ d, now, selected, collapsed, exitName = null, onSelect, onToggle, onSpeaker, onMicrophone, volumeOpen = false, grow = false, hiddenScreens = 0, onGrantAccessibility, onGrantPermission }: {
+export function DeviceItem({ d, now, selected, collapsed, exitName = null, onSelect, onToggle, onSpeaker, onMicrophone, volumeOpen = false, grow = false, hiddenScreens = 0, onGrantAccessibility, onGrantPermission, extend }: {
     d: Device;
     now: number;
     selected: boolean;
@@ -343,6 +378,7 @@ export function DeviceItem({ d, now, selected, collapsed, exitName = null, onSel
     hiddenScreens?: number;
     onGrantAccessibility?: () => void;
     onGrantPermission?: (kind: 'input_monitoring' | 'microphone') => void;
+    extend?: ExtendScreenEntry;
 }) {
     selected = selected && !collapsed;
     const game = d.group !== 'offline' && gameActive(d) && (d.cursor === 'local' || d.cursor === 'locked');
@@ -359,7 +395,7 @@ export function DeviceItem({ d, now, selected, collapsed, exitName = null, onSel
                 : d.group !== 'offline' && (d.cursor === 'local' || d.cursor === 'locked') && <CursorMark locked={d.cursor === 'locked'} tooltip={!collapsed}/>}
       </span>
       <span className="dev__text">
-        <span className="dev__title"><span className="dev__name">{d.name}</span>{d.accessibilityMissing ? <AccessibilityIndicator local={d.group === 'self'} onGrant={onGrantAccessibility} tabbable={!collapsed}/> : hiddenScreens > 0 && <Tooltip interactive={false} content={tr('{0} 块屏幕已隐藏', hiddenScreens)}><span className="dev__hidden" role="img" aria-label={tr('{0} 块屏幕已隐藏', hiddenScreens)}><svg viewBox="0 0 16 16" aria-hidden><path d="M2 8s2.3-4.2 6-4.2S14 8 14 8s-2.3 4.2-6 4.2S2 8 2 8Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 3l10 10"/></svg></span></Tooltip>}</span>
+        <span className="dev__title"><span className="dev__name">{d.name}</span>{d.accessibilityMissing ? <AccessibilityIndicator local={d.group === 'self'} onGrant={onGrantAccessibility} tabbable={!collapsed}/> : hiddenScreens > 0 && <Tooltip interactive={false} content={tr('{0} 块屏幕已隐藏', hiddenScreens)}><span className="dev__hidden" role="img" aria-label={tr('{0} 块屏幕已隐藏', hiddenScreens)}><svg viewBox="0 0 16 16" aria-hidden><path d="M2 8s2.3-4.2 6-4.2S14 8 14 8s-2.3 4.2-6 4.2S2 8 2 8Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 3l10 10"/></svg></span></Tooltip>}{extend && <ExtendScreenButton entry={extend} paused={!!d.paused} tabbable={!collapsed}/>}</span>
         <MetaLine onGrantPermission={onGrantPermission} onSelect={selected ? () => {} : onSelect} onSpeaker={onSpeaker} onMicrophone={onMicrophone} d={d} now={now} onToggle={onToggle} interactive={!collapsed} tabbable exitName={exitName}/>
       </span>
       <Connection d={d}/>

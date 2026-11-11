@@ -60,7 +60,7 @@ import { problemText, tr, useLanguage } from './i18n';
 import { version } from './version';
 import { windowShare } from './window-share/api';
 import { shareErrorText } from './window-share/errors';
-import { WindowShareDialog } from './window-share/WindowShareDialog';
+import type { ExtendScreenStatus } from './window-share/extendScreen';
 import type { WindowSession } from './window-share/types';
 import './settings/settings.css';
 async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close') {
@@ -125,7 +125,7 @@ export function App() {
     // next toggle from the newest intent, never a captured render's old value.
     const currentDevices=()=>presentControls(agent.get().cards,controls.targets(),agent.get().permissions);
     const self = devices.find(d => d.group === 'self');
-    const [shareWindowTo, setShareWindowTo] = useState<string | null>(null);
+    const [startingExtended, setStartingExtended] = useState<ReadonlySet<string>>(new Set());
     const [sourceWindows, setSourceWindows] = useState<ReadonlyMap<string, WindowSession>>(new Map());
     useEffect(() => {
         if (platform !== 'mac' || view !== 'main') return;
@@ -141,7 +141,7 @@ export function App() {
                 else next.set(session.id, session);
                 return next;
             });
-            if (session.state === 'failed') toast.danger({ title: tr('无法共享窗口'), description: session.error ? shareErrorText(session.error) : tr('窗口连接已中断') });
+            if (session.state === 'failed') toast.danger({ title: tr('扩展屏已中断'), description: session.error ? shareErrorText(session.error) : tr('窗口连接已中断') });
         });
         void windowShare.sessions().then(sessions => {
             if (active) setSourceWindows(previous => {
@@ -154,7 +154,7 @@ export function App() {
         return () => { active = false; unsubscribe(); };
     }, [platform, view]);
     const activeSourceWindows = [...sourceWindows.values()].filter(session => session.state === 'connecting' || session.state === 'ready');
-    const [windowShareStatus, setWindowShareStatus] = useState<ReadonlyMap<string, 'checking' | 'supported' | 'unsupported' | 'unavailable'>>(new Map());
+    const [windowShareStatus, setWindowShareStatus] = useState<ReadonlyMap<string, ExtendScreenStatus>>(new Map());
     const onlineWindowPeers = devices.filter(d => d.group === 'online').map(d => d.id).sort().join(',');
     useEffect(() => {
         if (platform !== 'mac' || view !== 'main') return;
@@ -634,6 +634,16 @@ export function App() {
     });
     const hiddenScreens = new Map<string, number>();
     for (const s of menuScreens) if (s.hidden) hiddenScreens.set(s.device, (hiddenScreens.get(s.device) ?? 0) + 1);
+    const activeExtendedScreens = new Set([...activeSourceWindows.map(session => session.peer), ...startingExtended]);
+    /** Opens an empty extended display for the peer; windows are dragged onto it on the Mac. */
+    const startExtendedScreen = (id: string) => {
+        if (activeExtendedScreens.has(id)) return;
+        setStartingExtended(ids => new Set([...ids, id]));
+        void windowShare.start(id)
+            .catch(error => toast.danger({ title: tr('无法开启扩展屏'),
+                description: error instanceof ApiFailure && error.detail ? shareErrorText(error.detail) : failureText(error) }))
+            .finally(() => setStartingExtended(ids => new Set([...ids].filter(other => other !== id))));
+    };
     const menu: Omit<SideContextMenuProps, 'children'> = {
         devices, screens: menuScreens,
         screenEditPending: savingLayout,
@@ -666,11 +676,11 @@ export function App() {
         onGameMode: (id, mode) => { void invoke(id, 'game', mode); }, onSpeaker: speaker, onMicrophone: microphone, onGrantPermission: grantDevicePermission,
         onPause: (id, paused) => { void invoke(id, 'pause', paused); }, onLeave: setLeaveId,
         onEditAddress: id => { const device=devices.find(d=>d.id===id); if(device)void address.open(device); },
-        onWindowShare: platform === 'mac' && view === 'main' ? setShareWindowTo : undefined,
-        onStopWindowShare: id => { void Promise.all(activeSourceWindows.filter(session => session.peer === id).map(session => windowShare.stop(session.id)))
-            .catch(error => toast.danger({ title: tr('停止共享窗口'), description: failureText(error) })); },
-        activeWindowShares: new Set(activeSourceWindows.map(session => session.peer)),
-        windowShareStatus,
+        onExtendScreen: platform === 'mac' && view === 'main' ? startExtendedScreen : undefined,
+        onStopExtendScreen: id => { void Promise.all(activeSourceWindows.filter(session => session.peer === id).map(session => windowShare.stop(session.id)))
+            .catch(error => toast.danger({ title: tr('无法停止扩展屏'), description: failureText(error) })); },
+        activeExtendedScreens,
+        extendScreenStatus: windowShareStatus,
         onShowWindow: () => { void shell.open('main').catch(fail); }, onAbout: () => { void shell.open('about').catch(fail); },
         onQuit: () => { void shell.quit().catch(fail); },
         onAccept: req => { if(view==='panel')void shell.open('main').then(()=>pairing.actions.accept(req)).catch(fail);else pairing.actions.accept(req); }, onReject: req => { void pairing.actions.reject(req).catch(fail); },
@@ -725,7 +735,7 @@ export function App() {
                     } }} version={state.boot?.version ?? version} sideExtra={navMode === 'add' ? <SelfInfo container={winEl}/> : null} titleEnd={<><UpgradeButton/><PromoArea sponsor={!prefs.presentation.hide_sponsor} container={winEl}/></>} titleCenter={self?.paused ? <span className="win__paused"><PauseGlyph/>{tr('共享已暂停')}</span> : null} navBack={platform === 'win' && navMode !== 'devices' ? { title: navMode === 'add' ? tr('添加设备') : tr('设置'), label: tr('返回设备列表'), onBack: () => setNavMode('devices') } : null} nav={collapsed => <>
           <div className="nav-stack">
             {platform === 'win' && <RequestsGroup pairing={pairing} collapsed={collapsed} onExpand={() => setNavOpen(true)} hidden={navMode === 'settings'}/>}
-            <div className="nav-view" key={navMode} data-view={navMode} data-anim={navSwitched ? '' : undefined}>{platform === 'mac' && <><AddHead open={navMode !== 'devices'} title={navMode === 'add' ? tr('添加设备') : tr('设置')} onBack={() => setNavMode('devices')}/><RequestsGroup pairing={pairing} collapsed={collapsed} onExpand={() => setNavOpen(true)} hidden={navMode === 'settings'}/></>}{navMode === 'add' ? <AddPanel pairing={pairing}/> : navMode === 'settings' ? <SettingsNav platform={platform} query={query} onQuery={setQuery} active={section} onJump={id => setJump({ section: id, n: Date.now() })}/> : <DeviceList onGrantPermission={grantDevicePermission} onGrantAccessibility={() => { void accessibilityGrant.grant('accessibility'); }} devices={devices} selectedId={selectedDevice} onSelect={id => { setNavOpen(true); selectDevice(id); }} onToggle={toggle} onPause={menu.onPause} onSpeaker={menu.onSpeaker} onMicrophone={microphone} hiddenScreens={hiddenScreens} collapsed={collapsed} now={Date.now()}/>}</div>
+            <div className="nav-view" key={navMode} data-view={navMode} data-anim={navSwitched ? '' : undefined}>{platform === 'mac' && <><AddHead open={navMode !== 'devices'} title={navMode === 'add' ? tr('添加设备') : tr('设置')} onBack={() => setNavMode('devices')}/><RequestsGroup pairing={pairing} collapsed={collapsed} onExpand={() => setNavOpen(true)} hidden={navMode === 'settings'}/></>}{navMode === 'add' ? <AddPanel pairing={pairing}/> : navMode === 'settings' ? <SettingsNav platform={platform} query={query} onQuery={setQuery} active={section} onJump={id => setJump({ section: id, n: Date.now() })}/> : <DeviceList onGrantPermission={grantDevicePermission} onGrantAccessibility={() => { void accessibilityGrant.grant('accessibility'); }} devices={devices} selectedId={selectedDevice} onSelect={id => { setNavOpen(true); selectDevice(id); }} onToggle={toggle} onPause={menu.onPause} onSpeaker={menu.onSpeaker} onMicrophone={microphone} extendScreen={menu.onExtendScreen && menu.onStopExtendScreen ? { status: windowShareStatus, active: activeExtendedScreens, onStart: menu.onExtendScreen, onStop: menu.onStopExtendScreen } : undefined} hiddenScreens={hiddenScreens} collapsed={collapsed} now={Date.now()}/>}</div>
           </div>
         </>}>
         <div className="disp" data-hidden={navMode === 'settings' ? '' : undefined} aria-hidden={navMode === 'settings' || undefined} inert={navMode === 'settings'}>
@@ -754,7 +764,6 @@ export function App() {
       {view === 'main' && <div className="win-shadow" aria-hidden="true"><div className="win-shadow__shape"/></div>}
       {body}{view === 'main' && !maximized && <ResizeEdges platform={platform}/>}{(view==='main'||view==='panel')&&!packageDrag&&<StatusNotices/>}
       {winEl && <>{!onboarding && <PairDialog pairing={pairing} container={winEl}/>}<BlockListDialog loading={state.blocked === null} pending={unblocking} error={blockError} open={blockedOpen} blocked={pairing.blocked} container={winEl} onClose={() => setBlockedOpen(false)} onRemove={p => { setBlockError(null); setUnblocking(ids => [...ids,p.id]); void pairing.actions.unblock(p).catch(() => setBlockError(problemText('unavailable'))).finally(() => setUnblocking(ids => ids.filter(id => id !== p.id))); }}/>
-        {view === 'main' && <WindowShareDialog device={devices.find(d => d.id === shareWindowTo) ?? null} container={winEl} onClose={() => setShareWindowTo(null)}/>}
         {view === 'main' && <UpgradeDialog container={winEl}/>}
         {view === 'main' && <CreateProfileDialog open={createOpen} state={profiles} container={winEl} onClose={() => setCreateOpen(false)} onSubmit={createProfile}/>}
         <FileProviderDialog {...fileProvider.dialog} container={winEl}/>

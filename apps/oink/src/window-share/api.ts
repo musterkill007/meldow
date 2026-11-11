@@ -1,12 +1,13 @@
 import { call } from '../api/client';
 import { transport } from '../api/transport';
 import type { PresentedRate } from './presented';
-import type { SharedWindow, ViewerBounds, WindowSession } from './types';
+import type { ViewerBounds, WindowSession } from './types';
 
 export const windowShare = {
+  /** Paired devices that can show this Mac's extended display. */
   peers: () => call<string[]>('window_share_peers'),
-  windows: () => call<SharedWindow[]>('window_share_windows'),
-  start: (peer: string, windowId: number) => call<WindowSession>('window_share_start', { peer, window_id: windowId }),
+  /** Opens an empty extended display shown on `peer`. */
+  start: (peer: string) => call<WindowSession>('window_share_start', { peer }),
   sessions: () => call<WindowSession[]>('window_share_sessions'),
   stop: (sessionId: string) => call<null>('window_share_stop', { session_id: sessionId }),
 };

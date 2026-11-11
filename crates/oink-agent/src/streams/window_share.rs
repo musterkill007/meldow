@@ -51,24 +51,31 @@ impl WindowStreams {
     pub fn wake(&self) -> Arc<tokio::sync::Notify> {
         self.wake.clone()
     }
-    pub fn supported(&self, peer: DeviceId) -> bool {
+    fn agreed(&self, peer: DeviceId, capability: &str) -> bool {
         self.peers.get(&peer).is_some_and(|state| {
             self.links.links().links.iter().any(|entry| {
                 entry.peer == peer
                     && entry.link == state.link
                     && entry.state == oink_network::link::LinkState::Ready
-                    && entry.agreement.contains(oink_foundation::window_share::CAPABILITY)
+                    && entry.agreement.contains(capability)
             })
-        }) && self
-            .config
-            .peer_agreement(peer)
-            .is_some_and(|a| a.contains(oink_foundation::window_share::CAPABILITY))
+        }) && self.config.peer_agreement(peer).is_some_and(|a| a.contains(capability))
     }
-    pub fn peers(&self) -> Vec<DeviceId> {
+    /// The W0 lane: window sessions as first released.
+    pub fn supported(&self, peer: DeviceId) -> bool {
+        self.agreed(peer, oink_foundation::window_share::CAPABILITY)
+    }
+    /// The peer also understands extended-display sessions. The old capability
+    /// alone never qualifies: such a peer rejects the larger pictures and sizes.
+    pub fn extends(&self, peer: DeviceId) -> bool {
+        self.supported(peer) && self.agreed(peer, oink_foundation::window_share::DISPLAY_CAPABILITY)
+    }
+    /// Peers that can show this Mac's extended display.
+    pub fn display_peers(&self) -> Vec<DeviceId> {
         if self.paused {
             return Vec::new();
         }
-        self.peers.keys().copied().filter(|p| self.supported(*p)).collect()
+        self.peers.keys().copied().filter(|p| self.extends(*p)).collect()
     }
     pub fn send(&mut self, peer: DeviceId, action: &Action) -> Result<(), PostError> {
         if self.paused || !self.supported(peer) {

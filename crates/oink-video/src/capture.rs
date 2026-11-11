@@ -138,6 +138,8 @@ mod platform {
         fn oink_vdisplay_resize(handle: *mut c_void, width: u32, height: u32, error: *mut *mut c_char) -> bool;
         fn oink_vdisplay_bounds(handle: *mut c_void) -> NativeRect;
         fn oink_vdisplay_destroy(handle: *mut c_void);
+        fn oink_vdisplay_is_oink(display: u32) -> bool;
+        fn oink_vdisplay_return_windows(handle: *mut c_void, moved: *mut u32, left: *mut u32);
         fn oink_video_start_display(
             display: u32,
             geometry: NativeGeometry,
@@ -361,6 +363,21 @@ mod platform {
             };
             rect.valid().then_some(rect)
         }
+        /// Blocking (about a second per unresponsive application): moves the
+        /// ordinary windows on this display to the main display, keeping their
+        /// offset from its top-left corner where they fit. Returns how many
+        /// moved and how many are left for macOS to relocate when the display goes.
+        pub fn return_windows(&self) -> (u32, u32) {
+            let (mut moved, mut left) = (0, 0);
+            // SAFETY: The native owner is alive; out-pointers valid for the call.
+            unsafe { oink_vdisplay_return_windows(self.native.as_ptr(), &mut moved, &mut left) };
+            (moved, left)
+        }
+    }
+    /// True only for a display Oink itself created, never a physical screen.
+    pub fn is_extended_display(display: u32) -> bool {
+        // SAFETY: A plain display id; the native side only reads display facts.
+        unsafe { oink_vdisplay_is_oink(display) }
     }
     impl Drop for VirtualDisplay {
         fn drop(&mut self) {
@@ -498,7 +515,9 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-pub use platform::{CaptureSession, VirtualDisplay, move_window_to_display, restore_window, start_display, windows};
+pub use platform::{
+    CaptureSession, VirtualDisplay, is_extended_display, move_window_to_display, restore_window, start_display, windows,
+};
 
 #[cfg(not(target_os = "macos"))]
 mod unavailable {
@@ -529,6 +548,12 @@ mod unavailable {
         pub fn bounds(&self) -> Option<WindowRect> {
             None
         }
+        pub fn return_windows(&self) -> (u32, u32) {
+            (0, 0)
+        }
+    }
+    pub fn is_extended_display(_: u32) -> bool {
+        false
     }
     pub fn windows() -> Result<Vec<WindowInfo>> {
         bail!("window capture is available on macOS only")
@@ -575,6 +600,27 @@ mod tests {
             assert_eq!(oink_video_bitrate(2560, 1438), 15_461_376);
             assert_eq!(oink_video_bitrate(3840, 2160), 30_000_000);
         }
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn windows_return_at_the_same_offset_and_are_pulled_in_to_fit() {
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        struct Rect(f64, f64, f64, f64);
+        unsafe extern "C" {
+            fn oink_vdisplay_return_frame(window: Rect, from: Rect, to: Rect) -> Rect;
+        }
+        let from = Rect(1470., 0., 1600., 900.);
+        let to = Rect(0., 33., 1470., 856.);
+        // SAFETY: A pure native function of three rectangles.
+        let place = |window| unsafe { oink_vdisplay_return_frame(window, from, to) };
+        assert_eq!(place(Rect(1570., 100., 800., 600.)), Rect(100., 133., 800., 600.));
+        // Near the far edge: pulled back so the whole window is visible.
+        assert_eq!(place(Rect(2770., 700., 300., 200.)), Rect(1170., 689., 300., 200.));
+        // Larger than the destination: shrunk to it, at its corner.
+        assert_eq!(place(Rect(1470., 0., 1600., 900.)), Rect(0., 33., 1470., 856.));
+        // Partly above or left of the extended display: never placed above the menu bar.
+        assert_eq!(place(Rect(1400., -50., 400., 300.)), Rect(0., 33., 400., 300.));
     }
     #[test]
     fn avcc_preserves_whole_access_unit_and_prefixes_parameter_sets() {
