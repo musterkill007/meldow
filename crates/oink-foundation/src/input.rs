@@ -354,6 +354,15 @@ pub enum InjectEvent {
         code: KeyCode,
         pressed: bool,
     },
+    /// A DOWN for a button this device's own physical mouse still holds, whose
+    /// original DOWN was routed to a peer and has come back (a window-share
+    /// viewer returning the press to its source Mac). macOS drops a native HID
+    /// duplicate of a held button before the session, so it needs its own
+    /// delivery. Its release is an ordinary `Button` UP. Local injection
+    /// metadata, never a wire identity; other platforms inject a plain DOWN.
+    ReturnedPress {
+        button: MouseButton,
+    },
 }
 
 /// Existing scroll delivery, retained alongside precision touchpad metadata.

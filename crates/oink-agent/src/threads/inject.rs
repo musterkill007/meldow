@@ -1286,6 +1286,13 @@ impl Held {
                 },
                 *pressed,
             ),
+            InjectEvent::ReturnedPress { button } => (
+                InjectEvent::Button {
+                    button: *button,
+                    pressed: false,
+                },
+                true,
+            ),
             _ => return,
         };
         let held = self.0.entry(owner).or_default();
@@ -1315,6 +1322,27 @@ impl Held {
 
 #[cfg(all(test, debug_assertions))]
 mod tests {
+    #[test]
+    fn a_returned_press_is_held_and_released_like_an_ordinary_press() {
+        use super::*;
+        use oink_input::MouseButton;
+        let owner = Some(DeviceId([4; 32]));
+        let up = InjectEvent::Button {
+            button: MouseButton::Left,
+            pressed: false,
+        };
+        let mut held = Held::default();
+        held.record(
+            owner,
+            &InjectEvent::ReturnedPress {
+                button: MouseButton::Left,
+            },
+        );
+        assert_eq!(held.0.get(&owner), Some(&vec![up.clone()]));
+        // Its ordinary UP clears it.
+        held.record(owner, &up);
+        assert!(held.0.is_empty());
+    }
     #[test]
     fn windows_lock_native_queue_orders_releases_and_rejects_revoked_or_duplicate_authority() {
         use super::*;

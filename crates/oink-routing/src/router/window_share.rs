@@ -792,7 +792,15 @@ impl Router {
                     let refs = self.button_refs.entry(button).or_default();
                     *refs += 1;
                     if *refs == 1 {
-                        self.out.push(Output::Inject(InjectEvent::Button { button, pressed }));
+                        // This device's own press, routed to the viewer and back: its
+                        // physical button is still held here. The injector delivers it so
+                        // that the application receives the DOWN its drag motion follows.
+                        let returned = origin == self.me();
+                        self.out.push(Output::Inject(if returned {
+                            InjectEvent::ReturnedPress { button }
+                        } else {
+                            InjectEvent::Button { button, pressed }
+                        }));
                     }
                 } else if terminal.buttons.remove(&(origin, button)) {
                     self.release_button_ref(button);
@@ -1083,6 +1091,67 @@ mod tests {
                 pressed: false
             })]
         ));
+    }
+    #[test]
+    fn a_mac_press_returned_by_the_viewer_is_injected_as_a_returned_press_paired_with_its_drag() {
+        let mut mac = router(MAC);
+        mac.holder = WIN;
+        mac.claim = WIN;
+        mac.set_window_share_source(SESSION.into(), WIN, geometry());
+        let mut sequence = 0;
+        let mut send = |mac: &mut Router, origin: DeviceId, event: WindowInputEvent| {
+            sequence += 1;
+            mac.out.clear();
+            mac.window_share_input(WindowInput {
+                session_id: SESSION.into(),
+                sequence,
+                origin: boot(origin),
+                geometry_revision: geometry().revision,
+                event,
+            });
+            std::mem::take(&mut mac.out)
+        };
+        let left = MouseButton::Left;
+        for (origin, returned) in [(MAC, true), (WIN, false)] {
+            send(&mut mac, origin, WindowInputEvent::Pointer { u: 0.5, v: 0.05 });
+            let down = send(
+                &mut mac,
+                origin,
+                WindowInputEvent::Button {
+                    button: left,
+                    pressed: true,
+                },
+            );
+            // The DOWN lands where the pointer is; only this Mac's own press is a returned press.
+            assert!(matches!(down.first(), Some(Output::Inject(InjectEvent::MoveTo { .. }))));
+            let press = down.last().unwrap();
+            if returned {
+                assert!(matches!(press, Output::Inject(InjectEvent::ReturnedPress { button }) if *button == left));
+            } else {
+                assert!(
+                    matches!(press, Output::Inject(InjectEvent::Button { button, pressed: true }) if *button == left)
+                );
+            }
+            // Held motion stays ordinary absolute motion after the DOWN; the UP is an ordinary release.
+            let drag = send(&mut mac, origin, WindowInputEvent::Pointer { u: 0.6, v: 0.2 });
+            assert!(matches!(&drag[..], [Output::Inject(InjectEvent::MoveTo { .. })]));
+            let up = send(
+                &mut mac,
+                origin,
+                WindowInputEvent::Button {
+                    button: left,
+                    pressed: false,
+                },
+            );
+            assert!(up.iter().any(
+                |o| matches!(o, Output::Inject(InjectEvent::Button { button, pressed: false }) if *button == left)
+            ));
+            assert!(
+                !up.iter()
+                    .any(|o| matches!(o, Output::Inject(InjectEvent::ReturnedPress { .. })))
+            );
+            assert_eq!(mac.holder, WIN);
+        }
     }
     #[test]
     fn window_share_windows_physical_keys_enter_terminal_route_and_leave_cleanly() {

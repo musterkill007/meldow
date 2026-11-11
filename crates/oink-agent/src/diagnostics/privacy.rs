@@ -170,6 +170,7 @@ impl SafeInput {
             },
             InjectEvent::MoveRelative { dx, dy } => Self::Motion { dx, dy, raw: true },
             InjectEvent::Button { button, pressed } => Self::Button { button, pressed },
+            InjectEvent::ReturnedPress { button } => Self::Button { button, pressed: true },
             InjectEvent::Scroll { dx, dy, unit, phase } => Self::Scroll { dx, dy, unit, phase },
             InjectEvent::TouchpadScroll {
                 dx,
