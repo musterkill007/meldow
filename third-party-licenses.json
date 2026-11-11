@@ -2958,7 +2958,8 @@
       "selectedLicense": "MIT",
       "modified": false,
       "scope": [
-        "runtime"
+        "runtime",
+        "test"
       ],
       "platforms": [
         "macos-arm64",
@@ -3911,7 +3912,8 @@
       "selectedLicense": "Apache-2.0 AND MIT",
       "modified": false,
       "scope": [
-        "runtime"
+        "runtime",
+        "test"
       ],
       "platforms": [
         "macos-arm64",
@@ -10970,7 +10972,8 @@
       "selectedLicense": "MIT",
       "modified": false,
       "scope": [
-        "runtime"
+        "runtime",
+        "test"
       ],
       "platforms": [
         "macos-arm64",
@@ -14477,7 +14480,8 @@
       "selectedLicense": "Apache-2.0",
       "modified": false,
       "scope": [
-        "runtime"
+        "runtime",
+        "test"
       ],
       "platforms": [
         "macos-arm64",
@@ -16134,7 +16138,8 @@
       "selectedLicense": "MIT",
       "modified": false,
       "scope": [
-        "runtime"
+        "runtime",
+        "test"
       ],
       "platforms": [
         "windows-x64"
@@ -17474,7 +17479,8 @@
       "selectedLicense": "MIT",
       "modified": false,
       "scope": [
-        "runtime"
+        "runtime",
+        "test"
       ],
       "platforms": [
         "windows-x64"
