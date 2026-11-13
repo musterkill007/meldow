@@ -137,6 +137,7 @@ mod platform {
         ) -> *mut c_void;
         fn oink_vdisplay_resize(handle: *mut c_void, width: u32, height: u32, error: *mut *mut c_char) -> bool;
         fn oink_vdisplay_bounds(handle: *mut c_void) -> NativeRect;
+        fn oink_vdisplay_refresh_rate(handle: *mut c_void) -> f64;
         fn oink_vdisplay_destroy(handle: *mut c_void);
         fn oink_vdisplay_is_dedicated(display: u32) -> bool;
         fn oink_vdisplay_return_windows(handle: *mut c_void, moved: *mut u32, left: *mut u32) -> i32;
@@ -329,6 +330,9 @@ mod platform {
             let native = NonNull::new(raw).ok_or_else(|| {
                 anyhow::anyhow!(problem.unwrap_or_else(|| "the extended display could not be created".into()))
             })?;
+            // SAFETY: The native owner was just created and is alive.
+            let refresh_hz = unsafe { oink_vdisplay_refresh_rate(native.as_ptr()) };
+            tracing::info!(display = id, refresh_hz, "extended display created");
             Ok(Self {
                 native,
                 id,

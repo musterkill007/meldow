@@ -10,7 +10,8 @@ use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MediaEng
 use rtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest;
 use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
 use rtc::rtp_transceiver::rtp_sender::{
-    RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters, RtpCodecKind,
+    RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters,
+    RTCRtpHeaderExtensionCapability, RtpCodecKind,
 };
 use rtc::sansio::Protocol;
 use std::collections::VecDeque;
@@ -31,6 +32,13 @@ use webrtc::peer_connection::{
 use webrtc::rtp_transceiver::RtpSender;
 
 const FRAME_QUEUE_LIMIT: usize = 2;
+/// Header extension that tells a browser receiver how long to hold frames.
+const PLAYOUT_DELAY_URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
+/// Minimum and maximum playout delay of zero: decode and show each frame as
+/// soon as it is complete. On loopback this cut Chrome's jitter buffer from
+/// 10 ms to 1 ms; with a 20 ms maximum Chrome presented only 240 to 260 of
+/// every 300 frames.
+const PLAYOUT_DELAY_NONE: [u8; 3] = [0, 0, 0];
 const MAX_ACCESS_UNIT_BYTES: usize = 4 * 1024 * 1024;
 const SIGNAL_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -149,6 +157,8 @@ pub struct Sender {
     reporter: Mutex<Option<JoinHandle<()>>>,
     signaling: tokio::sync::Mutex<Signaling>,
     runtime: tokio::runtime::Handle,
+    #[cfg(feature = "test-support")]
+    wire_loss: Arc<AtomicU64>,
 }
 
 impl fmt::Debug for Sender {
@@ -174,7 +184,7 @@ impl Sender {
         on_geometry: GeometryCallback,
         on_error: ErrorCallback,
     ) -> Result<Self> {
-        let bind = super::route::media_bind_address(peer_address).context("cannot select a route for window video")?;
+        let bind = crate::route::media_bind_address(peer_address).context("cannot select a route for window video")?;
         tracing::info!(%peer_address, requested_bind = %bind, "window video route selected");
         let sender = Self::new(bind, on_geometry, on_error).await?;
         *lock(&sender.state.size) = (geometry.width, geometry.height);
@@ -252,7 +262,28 @@ impl Sender {
         };
         let mut media_engine = MediaEngine::default();
         media_engine.register_codec(codec.clone(), RtpCodecKind::Video)?;
-        let registry = register_default_interceptors(Registry::new(), &mut media_engine)?.with(
+        media_engine.register_header_extension(
+            RTCRtpHeaderExtensionCapability {
+                uri: PLAYOUT_DELAY_URI.to_owned(),
+            },
+            RtpCodecKind::Video,
+            None,
+        )?;
+        let playout_delay_id = Arc::new(AtomicU8::new(0));
+        let registry = register_default_interceptors(Registry::new(), &mut media_engine)?;
+        #[cfg(feature = "test-support")]
+        let wire_loss = Arc::new(AtomicU64::new(0));
+        // Wire-most: packets are dropped after the retransmission buffer kept them.
+        #[cfg(feature = "test-support")]
+        let registry = registry.with(
+            Slot::from(500),
+            WireLoss {
+                read: VecDeque::new(),
+                write: VecDeque::new(),
+                remaining: Arc::clone(&wire_loss),
+            },
+        );
+        let registry = registry.with(
             Slot::from(14_000),
             MediaObserver {
                 read: VecDeque::new(),
@@ -263,6 +294,7 @@ impl Sender {
                 markers: Arc::clone(&markers),
                 on_geometry,
                 state: Arc::clone(&state),
+                playout_delay_id: Arc::clone(&playout_delay_id),
             },
         );
         let connection: Arc<dyn PeerConnection> = Arc::new(
@@ -323,6 +355,7 @@ impl Sender {
             rtp_sender,
             ssrc,
             markers,
+            playout_delay_id,
         }));
         Ok(Self {
             connection,
@@ -333,6 +366,8 @@ impl Sender {
             reporter: Mutex::new(Some(reporter)),
             signaling: tokio::sync::Mutex::new(Signaling::default()),
             runtime,
+            #[cfg(feature = "test-support")]
+            wire_loss,
         })
     }
 
@@ -436,6 +471,7 @@ impl Sender {
         let input = EncodedInput {
             frames: Arc::clone(&sender.frames),
             state: Arc::clone(&sender.state),
+            wire_loss: Arc::clone(&sender.wire_loss),
         };
         Ok((sender, input))
     }
@@ -539,6 +575,7 @@ impl Drop for Sender {
 pub struct EncodedInput {
     frames: Arc<FrameQueue>,
     state: Arc<State>,
+    wire_loss: Arc<AtomicU64>,
 }
 
 #[cfg(feature = "test-support")]
@@ -554,6 +591,62 @@ impl EncodedInput {
         self.state.check_open()?;
         self.frames.push(frame).map_err(|error| anyhow!(error))
     }
+
+    /// Drops the next `count` media packets on their way to the network, after
+    /// the sender has kept them for retransmission: what a lossy link does.
+    pub fn lose_packets(&self, count: u64) {
+        self.wire_loss.store(count, Ordering::Release);
+    }
+}
+
+/// Test-only packet loss at the network edge of the sender.
+#[cfg(feature = "test-support")]
+struct WireLoss {
+    read: VecDeque<TaggedPacket>,
+    write: VecDeque<TaggedPacket>,
+    remaining: Arc<AtomicU64>,
+}
+
+#[cfg(feature = "test-support")]
+impl Protocol<TaggedPacket, TaggedPacket, ()> for WireLoss {
+    type Rout = TaggedPacket;
+    type Wout = TaggedPacket;
+    type Eout = ();
+    type Error = rtc::shared::error::Error;
+    type Time = Instant;
+
+    fn handle_read(&mut self, packet: TaggedPacket) -> std::result::Result<(), Self::Error> {
+        self.read.push_back(packet);
+        Ok(())
+    }
+
+    fn poll_read(&mut self) -> Option<Self::Rout> {
+        self.read.pop_front()
+    }
+
+    fn handle_write(&mut self, packet: TaggedPacket) -> std::result::Result<(), Self::Error> {
+        let lost = matches!(packet.message.packet, Packet::Rtp(_))
+            && self
+                .remaining
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1))
+                .is_ok();
+        if !lost {
+            self.write.push_back(packet);
+        }
+        Ok(())
+    }
+
+    fn poll_write(&mut self) -> Option<Self::Wout> {
+        self.write.pop_front()
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Interceptor for WireLoss {
+    fn bind_local_stream(&mut self, _info: &StreamInfo) {}
+    fn unbind_local_stream(&mut self, _info: &StreamInfo) {}
+    fn bind_remote_stream(&mut self, _info: &StreamInfo) {}
+    fn unbind_remote_stream(&mut self, _info: &StreamInfo) {}
 }
 
 struct MediaTask {
@@ -565,6 +658,7 @@ struct MediaTask {
     rtp_sender: Arc<dyn RtpSender>,
     ssrc: u32,
     markers: Arc<FrameMarkers>,
+    playout_delay_id: Arc<AtomicU8>,
 }
 
 async fn run_media(task: MediaTask) {
@@ -577,8 +671,19 @@ async fn run_media(task: MediaTask) {
         rtp_sender,
         ssrc,
         markers,
+        playout_delay_id,
     } = task;
-    if let Err(error) = send_frames(&state, &capture, &frames, &track, &rtp_sender, ssrc, &markers).await {
+    let media = Media {
+        state: &state,
+        capture: &capture,
+        frames: &frames,
+        track: &track,
+        rtp_sender: &rtp_sender,
+        ssrc,
+        markers: &markers,
+        playout_delay_id: &playout_delay_id,
+    };
+    if let Err(error) = send_frames(media).await {
         state.fail(error.to_string());
     }
     log_selected_pair_summary(connection.as_ref()).await;
@@ -587,15 +692,28 @@ async fn run_media(task: MediaTask) {
     let _ = connection.close().await;
 }
 
-async fn send_frames(
-    state: &State,
-    capture: &CaptureOwner,
-    frames: &FrameQueue,
-    track: &TrackLocalStaticSample,
-    rtp_sender: &Arc<dyn RtpSender>,
+struct Media<'a> {
+    state: &'a State,
+    capture: &'a CaptureOwner,
+    frames: &'a FrameQueue,
+    track: &'a TrackLocalStaticSample,
+    rtp_sender: &'a Arc<dyn RtpSender>,
     ssrc: u32,
-    markers: &FrameMarkers,
-) -> Result<()> {
+    markers: &'a FrameMarkers,
+    playout_delay_id: &'a AtomicU8,
+}
+
+async fn send_frames(media: Media<'_>) -> Result<()> {
+    let Media {
+        state,
+        capture,
+        frames,
+        track,
+        rtp_sender,
+        ssrc,
+        markers,
+        playout_delay_id,
+    } = media;
     let mut connection = state.connection.subscribe();
     let connected = tokio::time::timeout(CONNECT_TIMEOUT, async {
         loop {
@@ -614,10 +732,21 @@ async fn send_frames(
     if !connected {
         return Ok(());
     }
-    let codec = rtp_sender
-        .get_parameters()
-        .await?
-        .rtp_parameters
+    let parameters = rtp_sender.get_parameters().await?.rtp_parameters;
+    // Zero while the receiver did not accept the extension; it then buffers as it sees fit.
+    let playout_delay = parameters
+        .header_extensions
+        .iter()
+        .find(|extension| extension.uri == PLAYOUT_DELAY_URI)
+        .and_then(|extension| u8::try_from(extension.id).ok())
+        .filter(|id| (1..=14).contains(id))
+        .unwrap_or(0);
+    playout_delay_id.store(playout_delay, Ordering::Release);
+    tracing::info!(
+        immediate_playout = playout_delay != 0,
+        "window video receiver playout negotiated"
+    );
+    let codec = parameters
         .codecs
         .into_iter()
         .find(|codec| codec.rtp_codec.mime_type.eq_ignore_ascii_case(MIME_TYPE_H264))
@@ -1003,6 +1132,8 @@ struct MediaObserver {
     markers: Arc<FrameMarkers>,
     on_geometry: GeometryCallback,
     state: Arc<State>,
+    /// The negotiated playout-delay extension ID, 0 while there is none.
+    playout_delay_id: Arc<AtomicU8>,
 }
 
 impl Protocol<TaggedPacket, TaggedPacket, ()> for MediaObserver {
@@ -1028,10 +1159,20 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for MediaObserver {
         self.read.pop_front()
     }
 
-    fn handle_write(&mut self, packet: TaggedPacket) -> std::result::Result<(), Self::Error> {
+    fn handle_write(&mut self, mut packet: TaggedPacket) -> std::result::Result<(), Self::Error> {
+        let retransmission = packet.message.has(&Attribute::Retransmission);
+        let playout_delay_id = self.playout_delay_id.load(Ordering::Acquire);
+        if playout_delay_id != 0
+            && !retransmission
+            && let Packet::Rtp(rtp) = &mut packet.message.packet
+            && rtp.header.ssrc == self.ssrc
+        {
+            rtp.header
+                .set_extension(playout_delay_id, PLAYOUT_DELAY_NONE.to_vec().into())?;
+        }
         if let Packet::Rtp(rtp) = &packet.message.packet
             && rtp.header.ssrc == self.ssrc
-            && !packet.message.has(&Attribute::Retransmission)
+            && !retransmission
             && self.last_timestamp != Some(rtp.header.timestamp)
         {
             let Some(geometry) = lock(&self.markers.0).pop_front() else {

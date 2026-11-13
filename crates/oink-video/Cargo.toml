@@ -15,7 +15,8 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+# The Mac sends an extended display; a Windows viewer receives it natively.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 async-trait = "0.1"
 getrandom = "0.3"
 webrtc = { version = "=0.21.1", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
@@ -29,6 +30,10 @@ test-support = []
 
 [[example]]
 name = "rtc_probe"
+required-features = ["test-support"]
+
+[[test]]
+name = "receiver_loopback"
 required-features = ["test-support"]
 
 [lints]

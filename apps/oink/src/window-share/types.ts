@@ -36,6 +36,20 @@ export interface ViewerBounds {
   stage_height: number;
   transport: ViewerTransport;
 }
+/**
+ * The native picture of a session that the viewer window receives and shows
+ * itself, in place of this page's receiver and video element.
+ */
+export interface NativeStatus {
+  /** Counts the changes; statuses can arrive out of order, and the highest one is current. */
+  sequence: number;
+  /** A picture has been presented. */
+  playing: boolean;
+  /** The geometry revision the presented picture belongs to, 0 if none. */
+  presented_revision: number;
+  /** Why presentation ended. */
+  error: string | null;
+}
 /** Follow this window's picture area and DPI, or keep a 1920×1080 stream whatever the window does. */
 export type ViewerTransport = 'follow' | 'fixed_1080p';
 export type WindowShareEvent = { type: 'window_share'; data: { session: WindowSession } };
@@ -58,4 +72,9 @@ export function frameMatchesGeometry(geometry: WindowGeometry, frame: { width: n
       || anchor < 0 || anchor > 0xffffffff || timestamp < 0 || timestamp > 0xffffffff) return false;
   return frame.width === geometry.width && frame.height === geometry.height
     && ((timestamp - anchor) >>> 0) < 0x80000000;
+}
+
+/** The more recent of two native statuses. */
+export function newerNativeStatus(current: NativeStatus | null, next: NativeStatus): NativeStatus {
+  return current && current.sequence >= next.sequence ? current : next;
 }

@@ -1,4 +1,5 @@
 //! A native viewer owns exactly one remote session and a narrow IPC surface.
+use crate::native_viewer::{self, NativeViewer};
 use oink_agent::api::{AgentApi, ApiError};
 use oink_foundation::window_share::{
     ViewerSize, WindowDirection, WindowRect, WindowSession, WindowState, WindowSurface,
@@ -30,6 +31,10 @@ struct Entry {
     sending: Arc<Mutex<()>>,
     /// The picture-area size last reported to the source's extended display.
     sent_size: Option<ViewerSize>,
+    /// Receives and presents the stream natively instead of the page.
+    native: Option<NativeViewer>,
+    /// A native start is in flight; a second attach must not start another.
+    native_starting: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -96,6 +101,9 @@ impl PresentedRate {
 pub(crate) struct Attached {
     session: WindowSession,
     language: oink_agent::config::UiLanguage,
+    /// Present when this window shows the stream natively and has answered the
+    /// offer itself: the page must not open its own receiver.
+    native: Option<native_viewer::Status>,
 }
 
 fn invalid(message: &str) -> ApiError {
@@ -156,9 +164,12 @@ pub(crate) fn preparing(app: &AppHandle, label: &str, generation: u32) -> Option
 
 pub(crate) fn creation_failed(app: &AppHandle, label: &str) {
     let entry = app.state::<Viewers>().entries.lock().unwrap().remove(label);
-    if let Some(entry) = entry
+    if let Some(mut entry) = entry
         && let Ok(api) = api(app)
     {
+        if let Some(native) = entry.native.take() {
+            native.close();
+        }
         tauri::async_runtime::spawn_blocking(move || {
             let _ = api.window_share_stop(entry.session.id);
         });
@@ -169,7 +180,7 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
     if value.direction != WindowDirection::Viewer || !oink_foundation::window_share::valid_session_id(&value.id) {
         return;
     }
-    let (label, create) = {
+    let (label, create, native_geometry) = {
         let registry = app.state::<Viewers>();
         if registry
             .retired
@@ -186,7 +197,11 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
             .find(|(_, e)| e.session.id == value.id && e.session.peer == value.peer)
         {
             entry.session = value.clone();
-            (label.clone(), false)
+            let ended = matches!(value.state, WindowState::Closed | WindowState::Failed);
+            if ended && let Some(native) = entry.native.take() {
+                native.close();
+            }
+            (label.clone(), false, entry.native.as_ref().map(NativeViewer::geometry))
         } else {
             if matches!(value.state, WindowState::Closed | WindowState::Failed) {
                 return;
@@ -203,11 +218,17 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
                     surface_sequence: 0,
                     sending: Arc::new(Mutex::new(())),
                     sent_size: None,
+                    native: None,
+                    native_starting: false,
                 },
             );
-            (label, true)
+            (label, true, None)
         }
     };
+    // Outside the registry's lock: a changed status refreshes the surface.
+    if let Some(native) = native_geometry {
+        native.changed(value.geometry);
+    }
     if create {
         crate::shell::open_viewer(app, label.clone());
     }
@@ -226,10 +247,135 @@ pub(crate) async fn viewer_attach(
     let language = tauri::async_runtime::spawn_blocking(move || api.ui_preferences().map(|p| p.ui_language))
         .await
         .map_err(|e| ApiError::Internal { message: e.to_string() })??;
+    let native = attach_native(&app, &window).await;
     Ok(Attached {
         session: current,
         language,
+        native,
     })
+}
+
+#[cfg(windows)]
+fn native_parent(window: &WebviewWindow) -> Option<isize> {
+    window.hwnd().ok().map(|hwnd| hwnd.0 as isize)
+}
+#[cfg(not(windows))]
+fn native_parent(_: &WebviewWindow) -> Option<isize> {
+    None
+}
+
+/// How long a second attach waits for a native start that is already in flight.
+const NATIVE_START_PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Starts native presentation for a session that is still waiting for its
+/// answer, or reports the one already running. `None` leaves the stream to
+/// the page; nothing has been answered natively in that case.
+async fn attach_native(app: &AppHandle, window: &WebviewWindow) -> Option<native_viewer::Status> {
+    let label = window.label().to_owned();
+    let waiting_since = std::time::Instant::now();
+    let session = loop {
+        {
+            let registry = app.state::<Viewers>();
+            let mut entries = registry.entries.lock().unwrap();
+            let entry = entries.get_mut(&label)?;
+            if let Some(native) = &entry.native {
+                return Some(native.status());
+            }
+            if !entry.native_starting {
+                if entry.closing
+                    || !native_viewer::allowed()
+                    || !entry.session.display
+                    || entry.session.state != WindowState::Connecting
+                    || entry.session.offer_sdp.is_none()
+                {
+                    return None;
+                }
+                entry.native_starting = true;
+                break entry.session.clone();
+            }
+        }
+        // A reloaded page attached while the first start is in flight: its
+        // outcome is this attach's too. `viewer_answer` refuses meanwhile.
+        if waiting_since.elapsed() >= NATIVE_START_PATIENCE {
+            return None;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    };
+    let started = start_native(app, window, &label, &session).await;
+    let (status, installed) = {
+        let registry = app.state::<Viewers>();
+        let mut entries = registry.entries.lock().unwrap();
+        let entry = entries.get_mut(&label);
+        match (started, entry) {
+            (Ok(native), Some(entry))
+                if !entry.closing && !matches!(entry.session.state, WindowState::Closed | WindowState::Failed) =>
+            {
+                entry.native_starting = false;
+                let follow = (native.geometry(), entry.session.geometry);
+                let status = native.status();
+                entry.native = Some(native);
+                (Some(status), Some(follow))
+            }
+            (Ok(native), entry) => {
+                // The window or its session ended while the pipeline started.
+                if let Some(entry) = entry {
+                    entry.native_starting = false;
+                }
+                native.close();
+                (Some(native_viewer::Status::default()), None)
+            }
+            (Err(error), entry) => {
+                if let Some(entry) = entry {
+                    entry.native_starting = false;
+                }
+                tracing::info!(view = %label, error = %format!("{error:#}"),
+                    "extended display is shown by the page; native presentation did not start");
+                (None, None)
+            }
+        }
+    };
+    if let Some((native, geometry)) = installed {
+        // The session may have moved on while the pipeline started, and the
+        // page may have published its picture area before there was a picture.
+        native.changed(geometry);
+        crate::app::on_main(app, move |app| refresh_surface(app, &label));
+    }
+    status
+}
+
+/// Creates the picture window and the pipeline, answers the offer natively
+/// and delivers the answer. Any failure leaves the offer unanswered.
+async fn start_native(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    label: &str,
+    current: &WindowSession,
+) -> anyhow::Result<NativeViewer> {
+    use anyhow::Context;
+    let parent = native_parent(window).context("the viewer has no native window")?;
+    let offer = current.offer_sdp.as_deref().context("the session has no offer")?;
+    // The picture window belongs to the viewer window's thread; everything
+    // after it must run elsewhere so that thread keeps answering messages.
+    let (created, picture) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = created.send(oink_present::Window::create(parent));
+    })?;
+    let picture = picture.await.context("the viewer window closed")??;
+    let (native, answer) = NativeViewer::start(app, label, picture, current.geometry, offer).await?;
+    let api = api(app).map_err(|error| anyhow::anyhow!("{error:?}"));
+    let id = current.id.clone();
+    let delivered = match api {
+        Ok(api) => tauri::async_runtime::spawn_blocking(move || api.window_share_answer(id, answer))
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|result| result.map_err(|error| anyhow::anyhow!("{error:?}"))),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = delivered {
+        native.close();
+        return Err(error.context("the native answer could not be delivered"));
+    }
+    Ok(native)
 }
 
 #[tauri::command]
@@ -245,6 +391,17 @@ pub(crate) async fn viewer_answer(
     }
     if sdp.len() > oink_foundation::window_share::MAX_SDP_BYTES {
         return Err(invalid("answer exceeds the session limit"));
+    }
+    // One offer, one answer: a window that presents natively answers itself.
+    if app
+        .state::<Viewers>()
+        .entries
+        .lock()
+        .unwrap()
+        .get(window.label())
+        .is_some_and(|entry| entry.native.is_some() || entry.native_starting)
+    {
+        return Err(invalid("this viewer answers natively"));
     }
     let api = api(&app)?;
     tauri::async_runtime::spawn_blocking(move || api.window_share_answer(current.id, sdp))
@@ -463,12 +620,35 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
             return;
         };
         entry.last_rect = Some(rect);
+        if let Some(native) = &entry.native {
+            // The picture window covers exactly the picture, in client pixels,
+            // from before its first picture; it is visible only with one.
+            let shown = visible
+                && !entry.closing
+                && matches!(entry.session.state, WindowState::Connecting | WindowState::Ready);
+            native.place(
+                native_geometry
+                    .and_then(|(_, size)| screen_rect(bounds, (0., 0.), size))
+                    .map(|rect| oink_present::Rect {
+                        x: rect.x.round() as i32,
+                        y: rect.y.round() as i32,
+                        width: rect.width.round() as i32,
+                        height: rect.height.round() as i32,
+                    }),
+                shown,
+            );
+        }
         let ready = measured.is_some()
             && !entry.closing
             && entry.session.state == WindowState::Ready
             && entry.session.geometry.rtp_timestamp.is_some()
             && bounds.geometry_revision == entry.session.geometry.revision
-            && bounds.media_ready;
+            && bounds.media_ready
+            // The page relays the native picture's revision; trust only the picture itself.
+            && entry
+                .native
+                .as_ref()
+                .is_none_or(|native| native.status().presented_revision == entry.session.geometry.revision);
         entry.surface_sequence = entry.surface_sequence.wrapping_add(1);
         let resize = requested_size(bounds, scale)
             .filter(|size| {
@@ -524,7 +704,10 @@ pub(crate) fn window_event(app: &AppHandle, label: &str, event: &tauri::WindowEv
         return;
     }
     if matches!(event, tauri::WindowEvent::Destroyed) {
-        let entry = app.state::<Viewers>().entries.lock().unwrap().remove(label);
+        let mut entry = app.state::<Viewers>().entries.lock().unwrap().remove(label);
+        if let Some(native) = entry.as_mut().and_then(|entry| entry.native.take()) {
+            native.close();
+        }
         if let Some(entry) = entry
             && let Ok(api) = api(app)
         {
@@ -554,7 +737,10 @@ pub(crate) fn window_event(app: &AppHandle, label: &str, event: &tauri::WindowEv
 }
 
 pub(crate) fn shutdown(app: &AppHandle) {
-    let entries = std::mem::take(&mut *app.state::<Viewers>().entries.lock().unwrap());
+    let mut entries = std::mem::take(&mut *app.state::<Viewers>().entries.lock().unwrap());
+    for native in entries.values_mut().filter_map(|entry| entry.native.take()) {
+        native.close();
+    }
     if let Ok(api) = api(app) {
         for entry in entries.into_values() {
             let _ = api.window_share_stop(entry.session.id);

@@ -1,7 +1,7 @@
 import { call } from '../api/client';
 import { transport } from '../api/transport';
 import type { PresentedRate } from './presented';
-import type { ViewerBounds, WindowSession } from './types';
+import type { NativeStatus, ViewerBounds, WindowSession } from './types';
 
 export const windowShare = {
   /** Paired devices that can show this Mac's extended display. */
@@ -14,7 +14,9 @@ export const windowShare = {
 
 const generation = () => (window as Window & { __OINK_WINDOW_GENERATION__?: number }).__OINK_WINDOW_GENERATION__ ?? 0;
 export const viewer = {
-  attach: () => transport.shell<{ session: WindowSession; language: string }>('viewer_attach', { generation: generation() }),
+  /** `native` is set when the window shows the stream itself and has already answered the offer. */
+  attach: () => transport.shell<{ session: WindowSession; language: string; native?: NativeStatus | null }>(
+    'viewer_attach', { generation: generation() }),
   answer: (sdp: string) => transport.shell<void>('viewer_answer', { generation: generation(), sdp }),
   bounds: (bounds: ViewerBounds) => transport.shell<void>('viewer_bounds', { generation: generation(), bounds }),
   stop: (closeWindow = true) => transport.shell<void>('viewer_stop', { generation: generation(), closeWindow }),

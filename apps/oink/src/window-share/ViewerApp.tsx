@@ -7,7 +7,10 @@ import { viewer } from './api';
 import { shareErrorText } from './errors';
 import { PRESENTED_WINDOW_MS, presentedSampler } from './presented';
 import { receiveWindow } from './receiver';
-import { frameMatchesGeometry, pictureRect, type ViewerTransport, type WindowSession } from './types';
+import {
+  frameMatchesGeometry, newerNativeStatus, pictureRect,
+  type NativeStatus, type ViewerTransport, type WindowSession,
+} from './types';
 import './window-share.css';
 
 function retainInitialOffer(previous: WindowSession | null, next: WindowSession): WindowSession {
@@ -27,15 +30,23 @@ export function ViewerApp() {
   const [inputCompatible, setInputCompatible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [transport, setTransport] = useState<ViewerTransport>('follow');
+  // Who receives the stream: unknown until attached, then the window itself
+  // (a native picture above this page) or this page's own receiver.
+  const [receiver, setReceiver] = useState<'native' | 'page' | null>(null);
+  const [nativeStatus, setNativeStatus] = useState<NativeStatus | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const lastFrame = useRef<{ width: number; height: number; rtpTimestamp?: number } | null>(null);
-  const state = useRef({ session, playing, error, presentedRevision, transport });
-  state.current = { session, playing, error, presentedRevision, transport };
+  const native = receiver === 'native';
+  // The native picture is the only witness of what it shows.
+  const showing = native ? !!nativeStatus?.playing && !nativeStatus.error : playing;
+  const shownRevision = native ? nativeStatus?.presented_revision ?? 0 : presentedRevision;
+  const state = useRef({ session, playing: showing, error, presentedRevision: shownRevision, transport, native });
+  state.current = { session, playing: showing, error, presentedRevision: shownRevision, transport, native };
 
   const publishBounds = useCallback(() => {
     const element = video.current;
-    const { session: current, playing: ready, error: failure, presentedRevision: revision } = state.current;
+    const { session: current, playing: ready, error: failure, presentedRevision: revision, native: nativePicture } = state.current;
     if (!element || !current) return;
     const box = element.getBoundingClientRect();
     const area = (stage.current ?? element).getBoundingClientRect();
@@ -45,9 +56,10 @@ export function ViewerApp() {
     void viewer.bounds({ rect, viewport_width: window.innerWidth, viewport_height: window.innerHeight,
       geometry_revision: current.geometry.revision,
       media_ready: ready && !failure && document.visibilityState === 'visible'
-        && revision === current.geometry.revision
-        && current.state === 'ready' && element.videoWidth === current.geometry.width
-        && element.videoHeight === current.geometry.height,
+        && revision === current.geometry.revision && current.state === 'ready'
+        // A native picture reports its revision only for a picture of the geometry's size.
+        && (nativePicture || (element.videoWidth === current.geometry.width
+          && element.videoHeight === current.geometry.height)),
       stage_width: area.width, stage_height: area.height, transport: state.current.transport,
     }).catch(() => { /* A closing native window has already released its input. */ });
   }, []);
@@ -55,6 +67,7 @@ export function ViewerApp() {
   useEffect(() => {
     let stopped = false;
     let unlisten: (() => void) | undefined;
+    let unlistenNative: (() => void) | undefined;
     let pending: WindowSession | null = null;
     const stopReveal = revealWhenReady(() => { void shell.ready(); });
     document.documentElement.dataset.view = 'viewer';
@@ -65,19 +78,29 @@ export function ViewerApp() {
         if (!stopped) setSession(current => retainInitialOffer(current, event.payload));
       });
       if (stopped) { unlisten(); return; }
+      // Sent only while the window presents natively, from more than one
+      // thread: the highest sequence is the truth, whatever arrives last.
+      unlistenNative = await listen<NativeStatus>('viewer-native', event => {
+        if (!stopped) setNativeStatus(current => newerNativeStatus(current, event.payload));
+      });
+      if (stopped) { unlistenNative(); return; }
       const attached = await viewer.attach();
       if (stopped) return;
       setLanguage(attached.language);
+      // A status event may have overtaken this reply's snapshot.
+      const snapshot = attached.native;
+      if (snapshot) setNativeStatus(current => newerNativeStatus(current, snapshot));
+      setReceiver(attached.native ? 'native' : 'page');
       setSession(current => retainInitialOffer(current,
         pending ? retainInitialOffer(attached.session, pending) : attached.session));
     })().catch(() => { if (!stopped) setError(tr('无法打开共享窗口')); });
-    return () => { stopped = true; stopReveal(); unlisten?.(); };
+    return () => { stopped = true; stopReveal(); unlisten?.(); unlistenNative?.(); };
   }, []);
 
   const ended = session?.state === 'closed' || session?.state === 'failed';
   useEffect(() => {
     const element = video.current;
-    if (!element || !session?.id || ended) return;
+    if (receiver !== 'page' || !element || !session?.id || ended) return;
     setPresentedRevision(0);
     lastFrame.current = null;
     if (typeof element.requestVideoFrameCallback !== 'function') {
@@ -107,7 +130,7 @@ export function ViewerApp() {
     };
     callback = element.requestVideoFrameCallback(presented);
     return () => { stopped = true; clearInterval(report); element.cancelVideoFrameCallback(callback); };
-  }, [session?.id, ended]);
+  }, [receiver, session?.id, ended]);
   useEffect(() => {
     if (!session) return;
     setPresentedRevision(lastFrame.current && frameMatchesGeometry(session.geometry, lastFrame.current)
@@ -118,7 +141,23 @@ export function ViewerApp() {
     setPlaying(false);
   }, [session?.id]);
   useEffect(() => {
-    if (!session?.offer_sdp || ended) return;
+    // The native picture ended (decoder, device or connection): so does the session.
+    if (!native || !nativeStatus?.error || ended) return;
+    setError(tr('窗口连接已中断'));
+    void viewer.stop(false).catch(() => {});
+  }, [native, nativeStatus?.error, ended]);
+  useEffect(() => {
+    // The same patience as the page's receiver has for its first picture.
+    if (!native || showing || ended || error) return;
+    const deadline = setTimeout(() => {
+      setError(tr('窗口连接已中断'));
+      void viewer.stop(false).catch(() => {});
+    }, 30_000);
+    return () => clearTimeout(deadline);
+  }, [native, showing, ended, error]);
+  useEffect(() => {
+    // Not before the window says who receives: a native picture has answered the offer already.
+    if (receiver !== 'page' || !session?.offer_sdp || ended) return;
     const controller = new AbortController();
     const failed = () => {
       if (controller.signal.aborted) return;
@@ -146,7 +185,7 @@ export function ViewerApp() {
       controller.abort();
       if (element) element.srcObject = null;
     };
-  }, [session?.id, session?.offer_sdp, ended]);
+  }, [receiver, session?.id, session?.offer_sdp, ended]);
 
   useEffect(() => {
     const observer = new ResizeObserver(publishBounds);
@@ -160,13 +199,13 @@ export function ViewerApp() {
       document.removeEventListener('visibilitychange', publishBounds);
     };
   }, [publishBounds]);
-  useEffect(publishBounds, [session, playing, error, presentedRevision, transport, publishBounds]);
+  useEffect(publishBounds, [session, showing, error, shownRevision, transport, native, publishBounds]);
 
   // A Mac of the first release shares one window and keeps its own size.
   const display = session?.display ?? false;
   const status = error ?? (session?.state === 'failed' ? tr('窗口连接已中断')
     : session?.state === 'closed' ? (display ? tr('扩展屏已结束') : tr('窗口共享已结束'))
-    : !playing ? (display ? tr('正在连接扩展屏…') : tr('正在连接共享窗口…')) : null);
+    : !showing ? (display ? tr('正在连接扩展屏…') : tr('正在连接共享窗口…')) : null);
   const name = session ? (display ? tr('{0} 的扩展屏', session.source_window.app_name) : session.source_window.app_name) : 'Oink';
   return <OinkProvider defaultTheme="dark" locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer">
     <div className="window-viewer__stage" ref={stage}>

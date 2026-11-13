@@ -46,6 +46,8 @@ mod main_window_windows;
 mod native_controls;
 #[cfg(any(target_os = "macos", windows))]
 mod native_menu;
+#[cfg(any(target_os = "macos", windows))]
+mod native_viewer;
 #[cfg(target_os = "macos")]
 mod panel_macos;
 #[cfg(any(target_os = "macos", windows))]

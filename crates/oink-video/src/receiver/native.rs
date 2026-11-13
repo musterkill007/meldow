@@ -1,0 +1,454 @@
+//! The WebRTC side of the receiver: answers the source's offer and turns the
+//! video track's packets into frames.
+
+use super::assembly::{Assembler, AssemblyCounters, Frame, Output, Packet};
+use super::h264;
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use oink_foundation::window_share::MAX_SDP_BYTES;
+use rtc::ice::mdns::MulticastDnsMode;
+use rtc::interceptor::Registry;
+use rtc::peer_connection::configuration::interceptor_registry::register_default_interceptors;
+use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MediaEngine};
+use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
+use rtc::rtcp::transport_feedbacks::transport_layer_nack::{TransportLayerNack, nack_pairs_from_sequence_numbers};
+use rtc::rtp_transceiver::rtp_sender::{RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RtpCodecKind};
+use rtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit};
+use std::fmt;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
+use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
+use webrtc::peer_connection::{
+    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCIceGatheringState, RTCPeerConnectionState,
+    RTCSessionDescription, SettingEngineBuilder,
+};
+
+const SIGNAL_TIMEOUT: Duration = Duration::from_secs(10);
+/// The source opens with a keyframe by itself; ask only if none has arrived by then.
+const FIRST_KEYFRAME_GRACE: Duration = Duration::from_millis(500);
+/// Ask again while no keyframe has arrived. Each request makes the source
+/// encode a fresh one, so this stays well above one round trip plus one frame.
+const KEYFRAME_RETRY: Duration = Duration::from_millis(250);
+/// The sender's SSRC in feedback from a receiver that sends no media.
+const FEEDBACK_SSRC: u32 = 1;
+
+/// One complete frame, in decoding order after the previous one.
+#[derive(Clone, Debug)]
+pub struct ReceivedFrame {
+    /// An Annex-B access unit; a keyframe carries its parameter sets.
+    pub data: Vec<u8>,
+    pub rtp_timestamp: u32,
+    pub keyframe: bool,
+    /// Picture size declared by the stream's latest keyframe.
+    pub width: u32,
+    pub height: u32,
+    /// Arrival of the frame's first and last packets.
+    pub first_packet: Instant,
+    pub completed: Instant,
+}
+
+/// Cumulative counts since the receiver started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReceiverCounters {
+    pub assembly: AssemblyCounters,
+    /// Keyframes asked of the source.
+    pub keyframe_requests: u64,
+    pub packets: u64,
+    pub bytes: u64,
+}
+
+pub type FrameCallback = Arc<dyn Fn(ReceivedFrame) + Send + Sync>;
+pub type ErrorCallback = Arc<dyn Fn(String) + Send + Sync>;
+
+struct State {
+    closed: AtomicBool,
+    stopping: Notify,
+    gathering: watch::Sender<bool>,
+    on_frame: FrameCallback,
+    on_error: ErrorCallback,
+    /// The decoder cannot continue from the frames it was given.
+    keyframe_wanted: Notify,
+    counters: Mutex<ReceiverCounters>,
+    keyframe_requests: AtomicU64,
+    reader: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl State {
+    fn fail(&self, error: impl Into<String>) {
+        if !self.closed.swap(true, Ordering::AcqRel) {
+            let error = error.into();
+            tracing::warn!(reason = %error, "window video receiver failed");
+            self.stopping.notify_waiters();
+            (self.on_error)(error);
+        }
+    }
+}
+
+struct Handler(Arc<State>);
+
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for Handler {
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        if state == RTCIceGatheringState::Complete {
+            self.0.gathering.send_replace(true);
+        }
+    }
+
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        tracing::info!(?state, "window video receiver connection state");
+        match state {
+            RTCPeerConnectionState::Disconnected | RTCPeerConnectionState::Failed => {
+                self.0.fail("window video connection was interrupted");
+            }
+            RTCPeerConnectionState::Closed => self.0.fail("window video connection closed"),
+            _ => {}
+        }
+    }
+
+    async fn on_track(&self, track: Arc<dyn TrackRemote>) {
+        if track.kind().await != RtpCodecKind::Video || self.0.closed.load(Ordering::Acquire) {
+            return;
+        }
+        let state = Arc::clone(&self.0);
+        let mut reader = lock(&self.0.reader);
+        if reader.is_none() {
+            *reader = Some(tokio::spawn(async move {
+                read_track(&state, track).await;
+                state.fail("window video track ended");
+            }));
+        }
+    }
+}
+
+/// Receives the single video track of one extended display. SDP strings are
+/// plain SDP; callers must authenticate the peer before exchanging them.
+pub struct Receiver {
+    connection: Arc<dyn PeerConnection>,
+    state: Arc<State>,
+    runtime: tokio::runtime::Handle,
+}
+
+impl fmt::Debug for Receiver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Receiver")
+            .field("closed", &self.state.closed.load(Ordering::Acquire))
+            .finish_non_exhaustive()
+    }
+}
+
+impl Receiver {
+    /// Answers `offer` and returns the complete, non-trickle answer. Frames
+    /// start arriving once the source has applied it. `on_frame` runs on the
+    /// receive task: it must hand the frame on and return.
+    pub async fn answer(offer: &str, on_frame: FrameCallback, on_error: ErrorCallback) -> Result<(Self, String)> {
+        ensure!(
+            !offer.is_empty() && offer.len() <= MAX_SDP_BYTES,
+            "invalid window video offer size"
+        );
+        let runtime = tokio::runtime::Handle::try_current().context("window video needs an async runtime")?;
+        let source = offered_host(offer).context("the window video offer has no usable address")?;
+        let bind = crate::route::media_bind_address(source).context("cannot select a route for window video")?;
+        let (gathering, _) = watch::channel(false);
+        let state = Arc::new(State {
+            closed: AtomicBool::new(false),
+            stopping: Notify::new(),
+            gathering,
+            on_frame,
+            on_error,
+            keyframe_wanted: Notify::new(),
+            counters: Mutex::new(ReceiverCounters::default()),
+            keyframe_requests: AtomicU64::new(0),
+            reader: Mutex::new(None),
+        });
+        let mut media_engine = MediaEngine::default();
+        media_engine.register_codec(
+            RTCRtpCodecParameters {
+                rtp_codec: RTCRtpCodec {
+                    mime_type: MIME_TYPE_H264.to_owned(),
+                    clock_rate: 90_000,
+                    channels: 0,
+                    // The source's own offer; this stack answers with the offered level.
+                    sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f".into(),
+                    rtcp_feedback: vec![RTCPFeedback {
+                        typ: "ccm".into(),
+                        parameter: "fir".into(),
+                    }],
+                },
+                payload_type: 102,
+            },
+            RtpCodecKind::Video,
+        )?;
+        let registry = register_default_interceptors(Registry::new(), &mut media_engine)?;
+        let connection: Arc<dyn PeerConnection> = Arc::new(
+            PeerConnectionBuilder::new()
+                .with_media_engine(media_engine)
+                .with_interceptor_registry(registry)
+                .with_handler(Arc::new(Handler(Arc::clone(&state))))
+                .with_setting_engine(
+                    // Both ends exchange concrete addresses over the paired link.
+                    SettingEngineBuilder::new()
+                        .with_multicast_dns_mode(MulticastDnsMode::Disabled)
+                        .build(),
+                )
+                // One kernel-selected route to the authenticated source; never
+                // wildcard binds across unrelated VPN or virtual interfaces.
+                .with_udp_addrs(vec![bind])
+                .build()
+                .await?,
+        );
+        let receiver = Self {
+            connection,
+            state,
+            runtime,
+        };
+        match receiver.negotiate(offer).await {
+            Ok(answer) => Ok((receiver, answer)),
+            Err(error) => {
+                receiver.close().await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn negotiate(&self, offer: &str) -> Result<String> {
+        self.connection
+            .add_transceiver_from_kind(
+                RtpCodecKind::Video,
+                Some(RTCRtpTransceiverInit {
+                    direction: RTCRtpTransceiverDirection::Recvonly,
+                    ..Default::default()
+                }),
+            )
+            .await?;
+        let offer = RTCSessionDescription::offer(offer.to_owned()).context("invalid window video offer")?;
+        self.connection.set_remote_description(offer).await?;
+        let answer = self.connection.create_answer(None).await?;
+        self.connection.set_local_description(answer).await?;
+        let mut gathering = self.state.gathering.subscribe();
+        tokio::time::timeout(SIGNAL_TIMEOUT, async {
+            while !*gathering.borrow_and_update() {
+                gathering.changed().await.context("video candidate gathering stopped")?;
+            }
+            Ok::<(), anyhow::Error>(())
+        })
+        .await
+        .context("window video candidate gathering timed out")??;
+        let answer = self
+            .connection
+            .local_description()
+            .await
+            .context("video answer is unavailable")?
+            .sdp;
+        ensure!(
+            answer.len() <= MAX_SDP_BYTES,
+            "window video answer exceeds the signaling limit"
+        );
+        ensure!(
+            answer.lines().any(|line| line.starts_with("a=candidate:")),
+            "window video answer has no address"
+        );
+        Ok(answer)
+    }
+
+    /// The decoder cannot continue: drop what is held and ask for a keyframe.
+    pub fn request_keyframe(&self) {
+        self.state.keyframe_wanted.notify_one();
+    }
+
+    pub fn counters(&self) -> ReceiverCounters {
+        ReceiverCounters {
+            keyframe_requests: self.state.keyframe_requests.load(Ordering::Relaxed),
+            ..*lock(&self.state.counters)
+        }
+    }
+
+    /// Stops receiving and closes the peer connection. No error is reported for it.
+    pub async fn close(&self) {
+        self.state.closed.store(true, Ordering::Release);
+        self.state.stopping.notify_waiters();
+        let reader = lock(&self.state.reader).take();
+        if let Some(reader) = reader {
+            reader.abort();
+            let _ = reader.await;
+        }
+        let _ = self.connection.close().await;
+    }
+}
+
+impl Drop for Receiver {
+    fn drop(&mut self) {
+        self.state.closed.store(true, Ordering::Release);
+        if let Some(reader) = lock(&self.state.reader).take() {
+            reader.abort();
+        }
+        let connection = Arc::clone(&self.connection);
+        self.runtime.spawn(async move {
+            let _ = connection.close().await;
+        });
+    }
+}
+
+/// The first concrete host address the source offered.
+fn offered_host(offer: &str) -> Result<SocketAddr> {
+    for line in offer
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("a=candidate:"))
+    {
+        let fields: Vec<_> = line.split_whitespace().take(8).collect();
+        if fields.len() == 8
+            && fields[2].eq_ignore_ascii_case("udp")
+            && fields[6] == "typ"
+            && fields[7] == "host"
+            && let (Ok(address), Ok(port)) = (fields[4].parse::<IpAddr>(), fields[5].parse::<u16>())
+            && port != 0
+        {
+            return Ok(SocketAddr::new(address, port));
+        }
+    }
+    bail!("no numeric UDP host candidate")
+}
+
+async fn read_track(state: &State, track: Arc<dyn TrackRemote>) {
+    let media_ssrc = track.ssrcs().await.first().copied().unwrap_or_default();
+    let mut assembler = Assembler::new();
+    let mut size = (0, 0);
+    let mut asked_at: Option<Instant> = None;
+    let started = Instant::now();
+    let stopping = state.stopping.notified();
+    tokio::pin!(stopping);
+    loop {
+        if state.closed.load(Ordering::Acquire) {
+            return;
+        }
+        let keyframe_due = assembler
+            .waiting_for_keyframe()
+            .then(|| asked_at.map_or(started + FIRST_KEYFRAME_GRACE, |asked| asked + KEYFRAME_RETRY));
+        let wake = assembler.deadline().into_iter().chain(keyframe_due).min();
+        let mut outputs = tokio::select! {
+            _ = &mut stopping => return,
+            event = track.poll() => match event {
+                Some(TrackRemoteEvent::OnRtpPacket(packet)) => {
+                    {
+                        let mut counters = lock(&state.counters);
+                        counters.packets += 1;
+                        counters.bytes += packet.payload.len() as u64;
+                    }
+                    assembler.push(
+                        Packet {
+                            sequence: packet.header.sequence_number,
+                            timestamp: packet.header.timestamp,
+                            marker: packet.header.marker,
+                            payload: packet.payload,
+                        },
+                        Instant::now(),
+                    )
+                }
+                Some(TrackRemoteEvent::OnEnded) | None => return,
+                Some(_) => continue,
+            },
+            _ = tokio::time::sleep_until(wake.unwrap_or(started).into()), if wake.is_some() => {
+                assembler.poll(Instant::now())
+            }
+            _ = state.keyframe_wanted.notified() => {
+                assembler.require_keyframe();
+                vec![Output::KeyframeNeeded]
+            }
+        };
+        let now = Instant::now();
+        if assembler.waiting_for_keyframe()
+            && keyframe_due.is_some_and(|due| now >= due)
+            && !outputs.iter().any(|output| matches!(output, Output::KeyframeNeeded))
+        {
+            outputs.push(Output::KeyframeNeeded);
+        }
+        for output in outputs {
+            let feedback: Box<dyn rtc::rtcp::Packet> = match output {
+                Output::Frame(frame) => {
+                    if let Err(error) = deliver(state, frame, &mut size) {
+                        state.fail(error.to_string());
+                        return;
+                    }
+                    continue;
+                }
+                Output::Retransmit(mut sequences) => {
+                    sequences.sort_unstable();
+                    Box::new(TransportLayerNack {
+                        sender_ssrc: FEEDBACK_SSRC,
+                        media_ssrc,
+                        nacks: nack_pairs_from_sequence_numbers(&sequences),
+                    })
+                }
+                Output::KeyframeNeeded => {
+                    asked_at = Some(now);
+                    state.keyframe_requests.fetch_add(1, Ordering::Relaxed);
+                    Box::new(PictureLossIndication {
+                        sender_ssrc: FEEDBACK_SSRC,
+                        media_ssrc,
+                    })
+                }
+            };
+            if track.write_rtcp(vec![feedback]).await.is_err() {
+                return;
+            }
+        }
+        lock(&state.counters).assembly = assembler.counters();
+    }
+}
+
+fn deliver(state: &State, frame: Frame, size: &mut (u32, u32)) -> Result<()> {
+    let Frame {
+        mut unit,
+        rtp_timestamp,
+        keyframe,
+        first_packet,
+        completed,
+    } = frame;
+    if keyframe {
+        let sps = unit.sps().context("keyframe without a sequence parameter set")?;
+        let (sps, immediate) = h264::inspect_sps(sps).ok_or_else(|| anyhow!("unsupported H.264 parameter set"))?;
+        *size = (sps.width, sps.height);
+        if let Some(immediate) = immediate {
+            unit.replace_sps(&immediate);
+        }
+    }
+    (state.on_frame)(ReceivedFrame {
+        data: unit.data,
+        rtp_timestamp,
+        keyframe,
+        width: size.0,
+        height: size.1,
+        first_packet,
+        completed,
+    });
+    Ok(())
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_route_follows_the_sources_first_numeric_udp_host_candidate() {
+        let offer = concat!(
+            "v=0\r\n",
+            "a=candidate:1 1 udp 2130706431 hidden-name.local 5000 typ host\r\n",
+            "a=candidate:2 1 tcp 1671430143 192.0.2.9 9 typ host tcptype active\r\n",
+            "a=candidate:3 1 udp 1694498815 198.51.100.4 5001 typ srflx raddr 0.0.0.0 rport 0\r\n",
+            "a=candidate:4 1 UDP 2130706431 192.0.2.7 50123 typ host\r\n",
+            "a=candidate:5 1 udp 2130706431 2001:db8::7 50124 typ host\r\n",
+        );
+        assert_eq!(
+            offered_host(offer).unwrap(),
+            "192.0.2.7:50123".parse::<SocketAddr>().unwrap()
+        );
+        assert!(offered_host("v=0\r\na=candidate:1 1 udp 1 hidden.local 5000 typ host\r\n").is_err());
+        assert!(offered_host("v=0\r\na=candidate:1 1 udp 1 192.0.2.7 0 typ host\r\n").is_err());
+    }
+}

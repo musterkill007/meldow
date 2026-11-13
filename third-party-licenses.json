@@ -255,7 +255,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2019 MobileCoin, LLC",
@@ -289,7 +290,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2018 Artyom Pavlov"
@@ -714,7 +716,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2017 Pierre Chifflier"
@@ -747,7 +750,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -774,7 +778,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2017 Pierre Chifflier"
@@ -807,7 +812,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2020 Yoshua Wuyts",
@@ -841,7 +847,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -1505,7 +1512,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2023 David Koloski"
@@ -1534,7 +1542,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2020 David Koloski"
@@ -1929,7 +1938,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2020 The RustCrypto Project Developers"
@@ -2099,7 +2109,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2016-2020 RustCrypto Developers"
@@ -2356,7 +2367,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -2831,7 +2843,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2019 Akhil Velagapudi"
@@ -2860,7 +2873,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2017-2025 Zack Owens"
@@ -2928,7 +2942,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2017 crc-rs Developers"
@@ -3197,7 +3212,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2018 Artyom Pavlov",
@@ -3422,7 +3438,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2015-2020 Julien Cretin",
@@ -3514,7 +3531,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2017 Pierre Chifflier"
@@ -4397,7 +4415,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -4428,7 +4447,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -5339,7 +5359,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2016 Alex Crichton",
@@ -6758,7 +6779,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2022 Artyom Pavlov",
@@ -7450,7 +7472,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2006-2009 Graydon Hoare",
@@ -8044,7 +8067,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2024 David Koloski"
@@ -8073,7 +8097,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2024 David Koloski"
@@ -8320,7 +8345,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2014 The Rust Project Developers"
@@ -8420,7 +8446,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2014 The Rust Project Developers"
@@ -8976,7 +9003,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2017 Pierre Chifflier"
@@ -9228,7 +9256,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2014-2020 The Rust Project Developers"
@@ -9432,7 +9461,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2016 Jonathan Creekmore"
@@ -10152,7 +10182,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2021 David Koloski"
@@ -10181,7 +10212,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2021 David Koloski"
@@ -10415,7 +10447,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2018 The quinn Developers"
@@ -10517,7 +10550,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2023 David Koloski"
@@ -11050,7 +11084,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2019-2026 est31 <MTest31@outlook.com> and contributors"
@@ -11190,7 +11225,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2021 David Koloski"
@@ -11436,7 +11472,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2021 David Koloski"
@@ -11465,7 +11502,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2021 David Koloski"
@@ -11533,7 +11571,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11560,7 +11599,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11587,7 +11627,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11614,7 +11655,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11641,7 +11683,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11668,7 +11711,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11695,7 +11739,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11722,7 +11767,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11749,7 +11795,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11776,7 +11823,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11803,7 +11851,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11830,7 +11879,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11857,7 +11907,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11884,7 +11935,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11911,7 +11963,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -11938,7 +11991,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2021 WebRTC.rs"
@@ -12040,7 +12094,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2017 Pierre Chifflier"
@@ -12404,7 +12459,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2021 WebRTC.rs"
@@ -13260,7 +13316,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2006-2009 Graydon Hoare",
@@ -14116,7 +14173,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2021 Anders Evensen"
@@ -14356,7 +14414,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright 2016 Nika Layzell"
@@ -14856,7 +14915,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -14921,7 +14981,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [],
       "licenseFiles": [
@@ -16040,7 +16101,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2014-2026 Sean McArthur"
@@ -16717,7 +16779,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2021 WebRTC.rs"
@@ -17759,7 +17822,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2017 Pierre Chifflier"
@@ -17852,7 +17916,8 @@
         "runtime"
       ],
       "platforms": [
-        "macos-arm64"
+        "macos-arm64",
+        "windows-x64"
       ],
       "copyright": [
         "Copyright (c) 2016 Masaki Hara"

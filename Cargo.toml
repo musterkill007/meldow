@@ -16,6 +16,7 @@ members = [
     "crates/oink-crash",
     "crates/oink-audio",
     "crates/oink-video",
+    "crates/oink-present",
     "crates/oink-autostart",
     "apps/oink/src-tauri",
     "tests/support",
@@ -45,6 +46,7 @@ oink-telemetry = { path = "crates/oink-telemetry" }
 oink-crash = { path = "crates/oink-crash" }
 oink-audio = { path = "crates/oink-audio" }
 oink-video = { path = "crates/oink-video" }
+oink-present = { path = "crates/oink-present" }
 oink-autostart = { path = "crates/oink-autostart" }
 
 # 各模块共用的第三方依赖。模块专用的依赖写在各自 crate 的 Cargo.toml 里。

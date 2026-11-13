@@ -3,19 +3,21 @@ import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ViewerApp } from './ViewerApp';
-import type { WindowSession } from './types';
+import type { NativeStatus, WindowSession } from './types';
 
 const native = vi.hoisted(() => ({
   attach: vi.fn(), answer: vi.fn(), bounds: vi.fn(), stop: vi.fn(), fullscreen: vi.fn(), stats: vi.fn(),
   ready: vi.fn(), close: vi.fn(), unlisten: vi.fn(),
   session: null as null | ((event: { payload: WindowSession }) => void),
+  picture: null as null | ((event: { payload: NativeStatus }) => void),
 }));
 vi.mock('./api', () => ({ viewer: native }));
 vi.mock('../api/client', () => ({ shell: { ready: native.ready, close: native.close } }));
 vi.mock('../window/ready', () => ({ revealWhenReady: () => () => {} }));
 vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn(async (_name: string, callback: (event: { payload: WindowSession }) => void) => {
-    native.session = callback;
+  listen: vi.fn(async (name: string, callback: (event: { payload: WindowSession & NativeStatus }) => void) => {
+    if (name === 'viewer-session') native.session = callback as (event: { payload: WindowSession }) => void;
+    if (name === 'viewer-native') native.picture = callback as (event: { payload: NativeStatus }) => void;
     return native.unlisten;
   }),
 }));
@@ -58,6 +60,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   Peer.instances = [];
   native.session = null;
+  native.picture = null;
+  sequence = 0;
   native.attach.mockResolvedValue({ session: session(), language: 'en' });
   native.answer.mockImplementation(async () => {
     native.session?.({ payload: { ...session(), state: 'ready', offer_sdp: null } });
@@ -270,4 +274,86 @@ it('shows one window from an older Mac without offering a size it would reject',
   expect(view.getByText('Editor')).toBeTruthy();
   expect(view.queryByRole('radio', { name: 'Fixed 1080p' })).toBeNull();
   expect(view.getByText('Stop sharing window')).toBeTruthy();
+});
+
+const waiting: NativeStatus = { sequence: 0, playing: false, presented_revision: 0, error: null };
+let sequence = 0;
+/** Publishes a native status as the next change, or with an explicit sequence. */
+async function publishPicture(status: Omit<NativeStatus, 'sequence'> & { sequence?: number }) {
+  sequence += 1;
+  await act(async () => { native.picture?.({ payload: { sequence, ...status } }); });
+}
+
+it('leaves a natively presented stream to the window: no page receiver, no second answer', async () => {
+  native.attach.mockResolvedValue({ session: session(), language: 'en', native: waiting });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, width: 800, height: 600 } as DOMRect);
+  const view = await openViewer();
+  expect(Peer.instances).toHaveLength(0);
+  expect(native.answer).not.toHaveBeenCalled();
+  expect(view.getByRole('status').textContent).toBe('Connecting to the extended display…');
+  // The window answered: the session is ready, and its picture arrives.
+  await publishSession({ ...session(), state: 'ready', offer_sdp: null });
+  expect(Peer.instances).toHaveLength(0);
+  expect(native.bounds.mock.calls.at(-1)?.[0].media_ready).toBe(false);
+  await publishPicture({ playing: true, presented_revision: 0, error: null });
+  expect(view.container.querySelector('.window-viewer__status')).toBeNull();
+  expect(native.bounds.mock.calls.at(-1)?.[0].media_ready).toBe(false);
+  await publishPicture({ playing: true, presented_revision: 1, error: null });
+  expect(native.bounds.mock.calls.at(-1)?.[0]).toMatchObject({
+    media_ready: true, geometry_revision: 1, rect: { x: 0, y: 0, width: 800, height: 600 },
+  });
+  // The source resized: the picture of the previous geometry no longer admits input.
+  const resized = { ...session().geometry, revision: 2, width: 1600, height: 900, rtp_timestamp: 9000 };
+  await publishSession({ ...session(), state: 'ready', offer_sdp: null, geometry: resized });
+  expect(native.bounds.mock.calls.at(-1)?.[0]).toMatchObject({ media_ready: false, geometry_revision: 2 });
+  await publishPicture({ playing: true, presented_revision: 2, error: null });
+  expect(native.bounds.mock.calls.at(-1)?.[0]).toMatchObject({ media_ready: true, geometry_revision: 2 });
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(native.stop).not.toHaveBeenCalled();
+  expect(native.stats).not.toHaveBeenCalled();
+});
+
+it('keeps a native status that overtook the attach reply', async () => {
+  let attached!: (value: { session: WindowSession; language: string; native: NativeStatus }) => void;
+  native.attach.mockReturnValue(new Promise(resolve => { attached = resolve; }));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, width: 800, height: 600 } as DOMRect);
+  const view = await openViewer();
+  await publishPicture({ playing: true, presented_revision: 1, error: null });
+  await act(async () => { attached({ session: { ...session(), state: 'ready', offer_sdp: null }, language: 'en', native: waiting }); });
+  expect(view.container.querySelector('.window-viewer__status')).toBeNull();
+  expect(native.bounds.mock.calls.at(-1)?.[0].media_ready).toBe(true);
+  expect(Peer.instances).toHaveLength(0);
+});
+
+it('keeps the newest native status when an older one arrives after it', async () => {
+  native.attach.mockResolvedValue({ session: session(), language: 'en', native: waiting });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, width: 800, height: 600 } as DOMRect);
+  await openViewer();
+  await publishSession({ ...session(), state: 'ready', offer_sdp: null });
+  // The geometry change (no picture of it yet) was computed first but is delivered last.
+  await publishPicture({ sequence: 3, playing: true, presented_revision: 1, error: null });
+  await publishPicture({ sequence: 2, playing: true, presented_revision: 0, error: null });
+  expect(native.bounds.mock.calls.at(-1)?.[0].media_ready).toBe(true);
+});
+
+it('ends the session when the native picture fails or never appears', async () => {
+  native.attach.mockResolvedValue({ session: session(), language: 'en', native: waiting });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, width: 800, height: 600 } as DOMRect);
+  const view = await openViewer();
+  await publishSession({ ...session(), state: 'ready', offer_sdp: null });
+  await publishPicture({ playing: true, presented_revision: 1, error: null });
+  expect(native.bounds.mock.calls.at(-1)?.[0].media_ready).toBe(true);
+  await publishPicture({ playing: true, presented_revision: 1, error: 'the H.264 decoder keeps failing' });
+  expect(native.stop).toHaveBeenCalledExactlyOnceWith(false);
+  expect(view.getByRole('alert').textContent).toBe('The window connection was lost');
+  expect(native.bounds.mock.calls.at(-1)?.[0].media_ready).toBe(false);
+  cleanup();
+
+  native.stop.mockClear();
+  const silent = await openViewer();
+  await act(async () => { await vi.advanceTimersByTimeAsync(29_999); });
+  expect(native.stop).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(native.stop).toHaveBeenCalledExactlyOnceWith(false);
+  expect(silent.getByRole('alert')).toBeTruthy();
 });

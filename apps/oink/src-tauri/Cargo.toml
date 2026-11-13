@@ -23,11 +23,15 @@ oink-agent.workspace = true
 # 登录时自动启动：本次是否由登录项启动（不弹主窗口）、Windows 登录项的 `--autostart` 参数
 oink-autostart.workspace = true
 oink-foundation.workspace = true
+# Windows 上的扩展屏 Viewer：原生收流（oink-video）与硬件解码、直出显示（oink-present）
+oink-present.workspace = true
+oink-video.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 # Vector-only icon rendering: no fonts or external raster-image loaders.
 resvg = { version = "0.45.1", default-features = false }
+anyhow.workspace = true
 tokio.workspace = true
 base64 = "0.22"
 # Cloud sponsor assets: only bounded PNG/JPEG decoding.

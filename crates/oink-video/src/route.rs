@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
 /// UDP connect selects the route without sending a datagram. The temporary
 /// socket's port is discarded; WebRTC binds its own socket on the selected IP.
-pub(super) fn media_bind_address(peer: SocketAddr) -> io::Result<SocketAddr> {
+pub(crate) fn media_bind_address(peer: SocketAddr) -> io::Result<SocketAddr> {
     media_bind_address_with(peer, |peer| {
         let unspecified = match peer {
             SocketAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),

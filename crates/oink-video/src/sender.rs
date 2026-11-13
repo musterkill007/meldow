@@ -4,8 +4,6 @@
 #[cfg(target_os = "macos")]
 mod native;
 #[cfg(target_os = "macos")]
-mod route;
-#[cfg(target_os = "macos")]
 pub use native::{Sender, VideoCounters};
 
 #[cfg(all(target_os = "macos", feature = "test-support"))]
