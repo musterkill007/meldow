@@ -50,12 +50,14 @@ impl ExtendedScreen {
     }
 
     /// Changes the display's size in points and returns its new rectangle.
-    pub(crate) fn resize(&mut self, points: (u32, u32)) -> Result<WindowRect, String> {
+    pub(crate) fn resize(&mut self, points: (u32, u32), density: u32) -> Result<WindowRect, String> {
         let display = self
             .display
             .as_ref()
             .ok_or_else(|| "The extended display is closed".to_string())?;
-        display.resize(points).map_err(|e| e.to_string())?;
+        display
+            .resize_with_density(points, density)
+            .map_err(|e| e.to_string())?;
         self.points = points;
         display
             .bounds()

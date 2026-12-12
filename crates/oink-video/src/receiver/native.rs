@@ -2,7 +2,8 @@
 //! video track's packets into frames.
 
 use super::assembly::{Assembler, AssemblyCounters, Frame, Output, Packet};
-use super::h264;
+use super::{CURSOR_SDP_HINT, h264};
+use crate::cursor::{CHANNEL_LABEL, CursorInbox, CursorMessage, CursorSample};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use oink_foundation::window_share::MAX_SDP_BYTES;
 use rtc::ice::mdns::MulticastDnsMode;
@@ -15,11 +16,12 @@ use rtc::rtp_transceiver::rtp_sender::{RTCPFeedback, RTCRtpCodec, RTCRtpCodecPar
 use rtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
+use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
 use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCIceGatheringState, RTCPeerConnectionState,
@@ -34,6 +36,7 @@ const FIRST_KEYFRAME_GRACE: Duration = Duration::from_millis(500);
 const KEYFRAME_RETRY: Duration = Duration::from_millis(250);
 /// The sender's SSRC in feedback from a receiver that sends no media.
 const FEEDBACK_SSRC: u32 = 1;
+const CURSOR_READY_RETRY: Duration = Duration::from_millis(35);
 
 /// One complete frame, in decoding order after the previous one.
 #[derive(Clone, Debug)]
@@ -62,6 +65,8 @@ pub struct ReceiverCounters {
 
 pub type FrameCallback = Arc<dyn Fn(ReceivedFrame) + Send + Sync>;
 pub type ErrorCallback = Arc<dyn Fn(String) + Send + Sync>;
+/// The newest cursor sample in its source geometry, or `None` to clear the overlay.
+pub type CursorCallback = Arc<dyn Fn(Option<(u64, CursorSample)>) + Send + Sync>;
 
 struct State {
     closed: AtomicBool,
@@ -69,11 +74,12 @@ struct State {
     gathering: watch::Sender<bool>,
     on_frame: FrameCallback,
     on_error: ErrorCallback,
+    on_cursor: Option<CursorCallback>,
     /// The decoder cannot continue from the frames it was given.
     keyframe_wanted: Notify,
     counters: Mutex<ReceiverCounters>,
-    keyframe_requests: AtomicU64,
     reader: Mutex<Option<JoinHandle<()>>>,
+    cursor_reader: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl State {
@@ -121,6 +127,67 @@ impl PeerConnectionEventHandler for Handler {
             }));
         }
     }
+
+    async fn on_data_channel(&self, channel: Arc<dyn DataChannel>) {
+        let Some(on_cursor) = self.0.on_cursor.clone() else {
+            return;
+        };
+        // The driver dispatches OnOpen after this callback returns.
+        if !channel.label().await.is_ok_and(|label| label == CHANNEL_LABEL) {
+            return;
+        }
+        let mut reader = lock(&self.0.cursor_reader);
+        if reader.is_none() && !self.0.closed.load(Ordering::Acquire) {
+            *reader = Some(tokio::spawn(read_cursor(Arc::clone(&self.0), channel, on_cursor)));
+        }
+    }
+}
+
+async fn read_cursor(state: Arc<State>, channel: Arc<dyn DataChannel>, on_cursor: CursorCallback) {
+    let mut retry = tokio::time::interval(CURSOR_READY_RETRY);
+    retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut inbox = CursorInbox::default();
+    let mut open = false;
+    let mut active = false;
+    while !state.closed.load(Ordering::Acquire) {
+        tokio::select! {
+            _ = state.stopping.notified() => break,
+            event = channel.poll() => match event {
+                Some(DataChannelEvent::OnOpen) => {
+                    open = true;
+                    retry.reset_immediately();
+                }
+                Some(DataChannelEvent::OnMessage(message)) if !message.is_string => {
+                    if let Some(message) = CursorMessage::decode(&message.data) {
+                        // An ACK lost on the unordered channel is safe to repeat.
+                        if let CursorMessage::Image { id, .. } = &message {
+                            let ack = CursorMessage::ImageAck { id: *id }.encode();
+                            let _ = channel.try_send(ack.as_slice().into()).await;
+                        }
+                        match message {
+                            CursorMessage::Disabled => break,
+                            CursorMessage::Ready | CursorMessage::ImageAck { .. } => {}
+                            message => {
+                                active = true;
+                                if let Some(sample) = inbox.update(message) {
+                                    on_cursor(Some(sample));
+                                }
+                            }
+                        }
+                    }
+                }
+                Some(DataChannelEvent::OnClose | DataChannelEvent::OnClosing) | None => break,
+                _ => {}
+            },
+            _ = retry.tick(), if open && !active => {
+                let ready = CursorMessage::Ready.encode();
+                if channel.try_send(ready.as_slice().into()).await.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+    on_cursor(None);
 }
 
 /// Receives the single video track of one extended display. SDP strings are
@@ -144,6 +211,25 @@ impl Receiver {
     /// start arriving once the source has applied it. `on_frame` runs on the
     /// receive task: it must hand the frame on and return.
     pub async fn answer(offer: &str, on_frame: FrameCallback, on_error: ErrorCallback) -> Result<(Self, String)> {
+        Self::answer_with_optional_cursor(offer, on_frame, on_error, None).await
+    }
+
+    /// Answers an offer with an independent cursor overlay available to the receiver.
+    pub async fn answer_with_cursor(
+        offer: &str,
+        on_frame: FrameCallback,
+        on_error: ErrorCallback,
+        on_cursor: CursorCallback,
+    ) -> Result<(Self, String)> {
+        Self::answer_with_optional_cursor(offer, on_frame, on_error, Some(on_cursor)).await
+    }
+
+    async fn answer_with_optional_cursor(
+        offer: &str,
+        on_frame: FrameCallback,
+        on_error: ErrorCallback,
+        on_cursor: Option<CursorCallback>,
+    ) -> Result<(Self, String)> {
         ensure!(
             !offer.is_empty() && offer.len() <= MAX_SDP_BYTES,
             "invalid window video offer size"
@@ -158,10 +244,11 @@ impl Receiver {
             gathering,
             on_frame,
             on_error,
+            on_cursor,
             keyframe_wanted: Notify::new(),
             counters: Mutex::new(ReceiverCounters::default()),
-            keyframe_requests: AtomicU64::new(0),
             reader: Mutex::new(None),
+            cursor_reader: Mutex::new(None),
         });
         let mut media_engine = MediaEngine::default();
         media_engine.register_codec(
@@ -214,6 +301,7 @@ impl Receiver {
     }
 
     async fn negotiate(&self, offer: &str) -> Result<String> {
+        let advertise_cursor = self.state.on_cursor.is_some() && offer.lines().any(data_media_section);
         self.connection
             .add_transceiver_from_kind(
                 RtpCodecKind::Video,
@@ -236,7 +324,7 @@ impl Receiver {
         })
         .await
         .context("window video candidate gathering timed out")??;
-        let answer = self
+        let mut answer = self
             .connection
             .local_description()
             .await
@@ -250,6 +338,16 @@ impl Receiver {
             answer.lines().any(|line| line.starts_with("a=candidate:")),
             "window video answer has no address"
         );
+        if advertise_cursor
+            && answer.lines().any(data_media_section)
+            && answer.len() + CURSOR_SDP_HINT.len() + 4 <= MAX_SDP_BYTES
+        {
+            if !answer.ends_with('\n') {
+                answer.push_str("\r\n");
+            }
+            answer.push_str(CURSOR_SDP_HINT);
+            answer.push_str("\r\n");
+        }
         Ok(answer)
     }
 
@@ -259,10 +357,7 @@ impl Receiver {
     }
 
     pub fn counters(&self) -> ReceiverCounters {
-        ReceiverCounters {
-            keyframe_requests: self.state.keyframe_requests.load(Ordering::Relaxed),
-            ..*lock(&self.state.counters)
-        }
+        *lock(&self.state.counters)
     }
 
     /// Stops receiving and closes the peer connection. No error is reported for it.
@@ -274,14 +369,32 @@ impl Receiver {
             reader.abort();
             let _ = reader.await;
         }
+        let cursor_reader = lock(&self.state.cursor_reader).take();
+        if let Some(reader) = cursor_reader {
+            reader.abort();
+            let _ = reader.await;
+            if let Some(on_cursor) = &self.state.on_cursor {
+                on_cursor(None);
+            }
+        }
         let _ = self.connection.close().await;
     }
+}
+
+fn data_media_section(line: &str) -> bool {
+    let mut media = line.split_ascii_whitespace();
+    matches!(media.next(), Some("m=application"))
+        && media.next().is_some_and(|port| port != "0")
+        && matches!(media.last(), Some("webrtc-datachannel"))
 }
 
 impl Drop for Receiver {
     fn drop(&mut self) {
         self.state.closed.store(true, Ordering::Release);
         if let Some(reader) = lock(&self.state.reader).take() {
+            reader.abort();
+        }
+        if let Some(reader) = lock(&self.state.cursor_reader).take() {
             reader.abort();
         }
         let connection = Arc::clone(&self.connection);
@@ -314,6 +427,7 @@ fn offered_host(offer: &str) -> Result<SocketAddr> {
 async fn read_track(state: &State, track: Arc<dyn TrackRemote>) {
     let media_ssrc = track.ssrcs().await.first().copied().unwrap_or_default();
     let mut assembler = Assembler::new();
+    let mut counters = ReceiverCounters::default();
     let mut size = (0, 0);
     let mut asked_at: Option<Instant> = None;
     let started = Instant::now();
@@ -331,11 +445,8 @@ async fn read_track(state: &State, track: Arc<dyn TrackRemote>) {
             _ = &mut stopping => return,
             event = track.poll() => match event {
                 Some(TrackRemoteEvent::OnRtpPacket(packet)) => {
-                    {
-                        let mut counters = lock(&state.counters);
-                        counters.packets += 1;
-                        counters.bytes += packet.payload.len() as u64;
-                    }
+                    counters.packets += 1;
+                    counters.bytes += packet.payload.len() as u64;
                     assembler.push(
                         Packet {
                             sequence: packet.header.sequence_number,
@@ -353,6 +464,11 @@ async fn read_track(state: &State, track: Arc<dyn TrackRemote>) {
                 assembler.poll(Instant::now())
             }
             _ = state.keyframe_wanted.notified() => {
+                // A second decoder notification must not discard the new IDR
+                // already coming in. The retry timer covers a lost response.
+                if assembler.waiting_for_keyframe() {
+                    continue;
+                }
                 assembler.require_keyframe();
                 vec![Output::KeyframeNeeded]
             }
@@ -383,7 +499,7 @@ async fn read_track(state: &State, track: Arc<dyn TrackRemote>) {
                 }
                 Output::KeyframeNeeded => {
                     asked_at = Some(now);
-                    state.keyframe_requests.fetch_add(1, Ordering::Relaxed);
+                    counters.keyframe_requests += 1;
                     Box::new(PictureLossIndication {
                         sender_ssrc: FEEDBACK_SSRC,
                         media_ssrc,
@@ -394,7 +510,8 @@ async fn read_track(state: &State, track: Arc<dyn TrackRemote>) {
                 return;
             }
         }
-        lock(&state.counters).assembly = assembler.counters();
+        counters.assembly = assembler.counters();
+        *lock(&state.counters) = counters;
     }
 }
 

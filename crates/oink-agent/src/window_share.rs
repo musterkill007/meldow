@@ -37,7 +37,7 @@ struct Prepared {
 }
 struct Resized {
     rect: WindowRect,
-    points: (u32, u32),
+    mode: DisplayMode,
     viewer: ViewerSize,
 }
 
@@ -776,10 +776,9 @@ impl Owner {
         if session.sender.is_none() {
             return;
         }
-        let points = screen_points(viewer);
-        let encoded = encode_size(points, Some(viewer));
+        let mode = viewer.display_mode(self.streams.flexible_video(session.view.peer));
         let current = lock(&screen).points();
-        if current == points && (session.view.geometry.width, session.view.geometry.height) == encoded {
+        if current == mode.points && (session.view.geometry.width, session.view.geometry.height) == mode.pixels {
             return;
         }
         session.resizing = true;
@@ -787,8 +786,8 @@ impl Owner {
         let id = session.view.id.clone();
         tokio::spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
-                let rect = lock(&screen).resize(points)?;
-                Ok(Resized { rect, points, viewer })
+                let rect = lock(&screen).resize(mode.points, mode.density)?;
+                Ok(Resized { rect, mode, viewer })
             })
             .await
             .unwrap_or_else(|e| Err(e.to_string()));
@@ -812,7 +811,12 @@ impl Owner {
                 return;
             }
         };
-        let (width, height) = encode_size(resized.points, Some(resized.viewer));
+        let (width, height) = resized.mode.pixels;
+        tracing::info!(
+            viewer_width = resized.viewer.width, viewer_height = resized.viewer.height,
+            scale = resized.viewer.scale, points = ?resized.mode.points,
+            density = resized.mode.density, width, height, "extended display mode"
+        );
         let geometry = WindowGeometry {
             revision: session.view.geometry.revision + 1,
             rtp_timestamp: None,

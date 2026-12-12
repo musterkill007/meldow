@@ -47,6 +47,18 @@ pub type FrameCallback = Arc<dyn Fn(EncodedFrame) + Send + Sync>;
 pub type ErrorCallback = Arc<dyn Fn(String) + Send + Sync>;
 
 #[cfg(any(target_os = "macos", test))]
+fn normalized_cursor(rect: WindowRect, x: f64, y: f64) -> Option<(u16, u16)> {
+    let x = (x - rect.x) / rect.width;
+    let y = (y - rect.y) / rect.height;
+    let unit = 0.0..1.0;
+    if !unit.contains(&x) || !unit.contains(&y) {
+        return None;
+    }
+    let quantize = |value: f64| (value * f64::from(u16::MAX)).round() as u16;
+    Some((quantize(x), quantize(y)))
+}
+
+#[cfg(any(target_os = "macos", test))]
 const MAX_ACCESS_UNIT: usize = 8 * 1024 * 1024;
 
 /// Convert a complete AVCC access unit without assuming aligned four-byte NAL lengths.
@@ -85,6 +97,7 @@ fn annex_b(avcc: &[u8], length_bytes: usize, parameters: &[u8]) -> Result<Vec<u8
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
+    use crate::cursor::{CursorBitmap, CursorSample, MAX_BITMAP_SIDE};
     use std::{
         ffi::{CStr, c_char, c_void},
         ptr::NonNull,
@@ -135,9 +148,16 @@ mod platform {
             display_id: *mut u32,
             error: *mut *mut c_char,
         ) -> *mut c_void;
-        fn oink_vdisplay_resize(handle: *mut c_void, width: u32, height: u32, error: *mut *mut c_char) -> bool;
+        fn oink_vdisplay_resize(
+            handle: *mut c_void,
+            width: u32,
+            height: u32,
+            density: u32,
+            error: *mut *mut c_char,
+        ) -> u32;
         fn oink_vdisplay_bounds(handle: *mut c_void) -> NativeRect;
         fn oink_vdisplay_refresh_rate(handle: *mut c_void) -> f64;
+        fn oink_vdisplay_keeps_awake(handle: *mut c_void) -> bool;
         fn oink_vdisplay_destroy(handle: *mut c_void);
         fn oink_vdisplay_is_dedicated(display: u32) -> bool;
         fn oink_vdisplay_return_windows(handle: *mut c_void, moved: *mut u32, left: *mut u32) -> i32;
@@ -150,6 +170,19 @@ mod platform {
             error: *mut *mut c_char,
         ) -> *mut c_void;
         fn oink_video_resize(handle: *mut c_void, geometry: NativeGeometry) -> bool;
+        fn oink_video_bitrate(width: u32, height: u32) -> i64;
+        fn oink_video_set_embedded_cursor(handle: *mut c_void, embedded: bool, error: *mut *mut c_char) -> bool;
+        fn oink_video_cursor_position(display: u32, geometry: NativeGeometry, x: *mut f64, y: *mut f64) -> i32;
+        fn oink_video_cursor_available() -> bool;
+        fn oink_video_cursor_bitmap(
+            scale: f64,
+            pixels: *mut u8,
+            capacity: usize,
+            width: *mut u16,
+            height: *mut u16,
+            hot_x: *mut u16,
+            hot_y: *mut u16,
+        ) -> bool;
         fn oink_video_keyframe(handle: *mut c_void);
         fn oink_video_counters(handle: *mut c_void, out: *mut CaptureCounters);
         fn oink_video_stop(handle: *mut c_void);
@@ -171,11 +204,11 @@ mod platform {
     struct CallbackContext {
         on_frame: FrameCallback,
         on_error: ErrorCallback,
-        clock: Mutex<Option<(u64, Instant)>>,
+        clock: Mutex<Option<(u64, Instant, u64)>>,
     }
 
-    /// The native object owns its private serial queue; only its atomic keyframe
-    /// flag is changed directly from another thread.
+    /// The native object serializes capture and configuration independently so
+    /// a blocking configuration change cannot hold up the capture queue.
     pub struct CaptureSession {
         native: NonNull<c_void>,
         context: Box<CallbackContext>,
@@ -188,7 +221,7 @@ mod platform {
     // SAFETY: Native stop synchronously revokes/waits for callbacks and drains
     // capture work. All other mutable native state belongs to its serial queue.
     unsafe impl Send for CaptureSession {}
-    // SAFETY: The only shared method changes a native atomic flag. Drop requires
+    // SAFETY: Shared mutations use native queues or atomics. Drop requires
     // exclusive Rust ownership, so it cannot race a safe shared method call.
     unsafe impl Sync for CaptureSession {}
 
@@ -216,6 +249,20 @@ mod platform {
             }
             Ok(())
         }
+        /// Blocking, off the main thread: wait for ScreenCaptureKit to apply
+        /// the agreed cursor mode. A configuration failure ends the capture.
+        pub(crate) fn set_embedded_cursor(&self, embedded: bool) -> Result<()> {
+            let mut error = std::ptr::null_mut();
+            // SAFETY: The live handle accepts updates on its configuration
+            // queue. The error pointer remains valid for the whole call.
+            let ok = unsafe { oink_video_set_embedded_cursor(self.native.as_ptr(), embedded, &mut error) };
+            // SAFETY: A native error string transfers ownership to the caller.
+            let problem = unsafe { take_string(error) };
+            if !ok {
+                bail!(problem.unwrap_or_else(|| "display capture rejected its cursor mode".into()));
+            }
+            Ok(())
+        }
     }
     impl Drop for CaptureSession {
         fn drop(&mut self) {
@@ -238,6 +285,127 @@ mod platform {
         // SAFETY: Ownership of value was transferred by the native call.
         unsafe { oink_video_free(value) };
         Some(text)
+    }
+
+    const CURSOR_BYTES: usize = MAX_BITMAP_SIDE as usize * MAX_BITMAP_SIDE as usize * 4;
+    const SHAPE_INTERVAL: Duration = Duration::from_millis(32);
+
+    /// Position is sampled each time the caller requests it. The window-server
+    /// bitmap query runs at a lower rate and keeps the same allocation until a
+    /// dimension, hot spot or pixel changes.
+    pub(crate) struct CursorSampler {
+        display: u32,
+        ready: bool,
+        scratch: Box<[u8; CURSOR_BYTES]>,
+        shape: Option<Arc<CursorBitmap>>,
+        shape_visible: bool,
+        refreshed: Option<(Instant, f64)>,
+    }
+
+    impl CursorSampler {
+        pub(crate) fn new(display: u32) -> Self {
+            Self {
+                display,
+                ready: false,
+                scratch: Box::new([0; CURSOR_BYTES]),
+                shape: None,
+                shape_visible: false,
+                refreshed: None,
+            }
+        }
+
+        pub(crate) fn sample(&mut self, geometry: WindowGeometry) -> Option<CursorSample> {
+            if self.display == 0 || !geometry.valid() {
+                return None;
+            }
+            if !self.ready {
+                // SAFETY: Read-only system capability query, without out-pointers.
+                self.ready = unsafe { oink_video_cursor_available() };
+                if !self.ready {
+                    return None;
+                }
+            }
+            let Some((mut x, mut y)) = self.position(geometry)? else {
+                self.refreshed = None;
+                return Some(CursorSample::Hidden);
+            };
+            let scale = (f64::from(geometry.width) / geometry.rect.width)
+                .min(f64::from(geometry.height) / geometry.rect.height);
+            let now = Instant::now();
+            if self.refreshed.is_none_or(|(when, previous)| {
+                previous.to_bits() != scale.to_bits() || now.duration_since(when) >= SHAPE_INTERVAL
+            }) {
+                self.refresh_shape(scale)?;
+                // The system cursor can change apps while the bitmap is being
+                // copied. Never publish a sample after leaving the shared screen.
+                if let Some(current) = self.position(geometry)? {
+                    (x, y) = current;
+                } else {
+                    self.refreshed = None;
+                    return Some(CursorSample::Hidden);
+                }
+                self.refreshed = Some((now, scale));
+            }
+            if !self.shape_visible {
+                return Some(CursorSample::Hidden);
+            }
+            let bitmap = Arc::clone(self.shape.as_ref()?);
+            Some(CursorSample::Visible { x, y, bitmap })
+        }
+
+        fn position(&self, geometry: WindowGeometry) -> Option<Option<(u16, u16)>> {
+            let (mut x, mut y) = (0.0, 0.0);
+            // SAFETY: The position query only reads a display ID and geometry;
+            // both out-pointers point to writable f64 values.
+            match unsafe { oink_video_cursor_position(self.display, native_geometry(geometry), &mut x, &mut y) } {
+                0 => Some(None),
+                1 => Some(normalized_cursor(geometry.rect, x, y)),
+                _ => None,
+            }
+        }
+
+        fn refresh_shape(&mut self, scale: f64) -> Option<()> {
+            let (mut width, mut height, mut hot_x, mut hot_y) = (0, 0, 0, 0);
+            // SAFETY: The native rasterizer receives the size of the bounded
+            // scratch allocation and four valid u16 out-pointers.
+            let ok = unsafe {
+                oink_video_cursor_bitmap(
+                    scale,
+                    self.scratch.as_mut_ptr(),
+                    self.scratch.len(),
+                    &mut width,
+                    &mut height,
+                    &mut hot_x,
+                    &mut hot_y,
+                )
+            };
+            if !ok
+                || !(1..=MAX_BITMAP_SIDE).contains(&width)
+                || !(1..=MAX_BITMAP_SIDE).contains(&height)
+                || hot_x >= width
+                || hot_y >= height
+            {
+                return None;
+            }
+            let pixels = &self.scratch[..usize::from(width) * usize::from(height) * 4];
+            if self.shape.as_ref().is_none_or(|old| {
+                old.width != width
+                    || old.height != height
+                    || old.hot_x != hot_x
+                    || old.hot_y != hot_y
+                    || old.bgra.as_ref() != pixels
+            }) {
+                self.shape_visible = pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0);
+                self.shape = Some(Arc::new(CursorBitmap {
+                    width,
+                    height,
+                    hot_x,
+                    hot_y,
+                    bgra: Arc::from(pixels),
+                }));
+            }
+            Some(())
+        }
     }
 
     pub fn windows() -> Result<Vec<WindowInfo>> {
@@ -332,7 +500,16 @@ mod platform {
             })?;
             // SAFETY: The native owner was just created and is alive.
             let refresh_hz = unsafe { oink_vdisplay_refresh_rate(native.as_ptr()) };
-            tracing::info!(display = id, refresh_hz, "extended display created");
+            // SAFETY: As above.
+            let keeps_awake = unsafe { oink_vdisplay_keeps_awake(native.as_ptr()) };
+            tracing::info!(
+                display = id,
+                refresh_hz,
+                keeps_awake,
+                backing_width = points.0,
+                backing_height = points.1,
+                "extended display created"
+            );
             Ok(Self {
                 native,
                 id,
@@ -342,17 +519,30 @@ mod platform {
         pub fn id(&self) -> u32 {
             self.id
         }
-        /// Blocking: changes the display's size in points.
+        /// Blocking: changes the display's size at one backing pixel per point.
         pub fn resize(&self, points: (u32, u32)) -> Result<()> {
+            self.resize_with_density(points, 1)
+        }
+        /// Request a 1× or 2× backing store. When HiDPI is unavailable, the
+        /// display keeps its logical size and the verified fallback is logged.
+        pub fn resize_with_density(&self, points: (u32, u32), density: u32) -> Result<()> {
             let _serial = self.resize.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut error = std::ptr::null_mut();
             // SAFETY: The native owner is alive; out-pointer valid for the call.
-            let ok = unsafe { oink_vdisplay_resize(self.native.as_ptr(), points.0, points.1, &mut error) };
+            let actual = unsafe { oink_vdisplay_resize(self.native.as_ptr(), points.0, points.1, density, &mut error) };
             // SAFETY: Consume the optional owned native error string exactly once.
             let problem = unsafe { take_string(error) };
-            if !ok {
+            if actual == 0 {
                 bail!(problem.unwrap_or_else(|| "the extended display could not be resized".into()));
             }
+            tracing::info!(
+                display = self.id,
+                requested_density = density,
+                actual_density = actual,
+                backing_width = points.0 * actual,
+                backing_height = points.1 * actual,
+                "extended display mode verified"
+            );
             Ok(())
         }
         /// The display's current global rectangle in points.
@@ -506,8 +696,22 @@ mod platform {
                 let Ok(mut clock) = state.clock.lock() else {
                     return;
                 };
-                let (first_pts, first_instant) = *clock.get_or_insert_with(|| (pts_us, Instant::now()));
-                let Some(elapsed) = pts_us.checked_sub(first_pts) else {
+                let (first_pts, first_instant, revision) = clock.get_or_insert_with(|| (pts_us, Instant::now(), 0));
+                if *revision != geometry.revision {
+                    *revision = geometry.revision;
+                    // SAFETY: Pure native function of the verified frame dimensions.
+                    let target_bps = unsafe { oink_video_bitrate(geometry.width, geometry.height) };
+                    tracing::info!(
+                        revision = geometry.revision,
+                        points_width = geometry.rect.width,
+                        points_height = geometry.rect.height,
+                        encoded_width = geometry.width,
+                        encoded_height = geometry.height,
+                        target_bps,
+                        "first encoded frame at display geometry"
+                    );
+                }
+                let Some(elapsed) = pts_us.checked_sub(*first_pts) else {
                     return;
                 };
                 let Some(timestamp) = first_instant.checked_add(Duration::from_micros(elapsed)) else {
@@ -525,6 +729,8 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) use platform::CursorSampler;
 #[cfg(target_os = "macos")]
 pub use platform::{
     CaptureSession, VirtualDisplay, is_extended_display, move_window_to_display, restore_window, start_display, windows,
@@ -587,6 +793,9 @@ mod unavailable {
         pub fn resize(&self, _: (u32, u32)) -> Result<()> {
             bail!("extended displays are available on macOS only")
         }
+        pub fn resize_with_density(&self, _: (u32, u32), _: u32) -> Result<()> {
+            bail!("extended displays are available on macOS only")
+        }
         pub fn bounds(&self) -> Option<WindowRect> {
             None
         }
@@ -616,6 +825,21 @@ pub use unavailable::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cursor_reports_only_points_inside_the_extended_display() {
+        let rect = WindowRect {
+            x: -1920.0,
+            y: -100.0,
+            width: 960.0,
+            height: 540.0,
+        };
+        assert_eq!(normalized_cursor(rect, -1920.0, -100.0), Some((0, 0)));
+        assert_eq!(normalized_cursor(rect, -1440.0, 170.0), Some((32768, 32768)));
+        assert_eq!(normalized_cursor(rect, -960.0, 170.0), None);
+        assert_eq!(normalized_cursor(rect, -1440.0, 440.0), None);
+        assert_eq!(normalized_cursor(rect, -1920.25, 170.0), None);
+        assert_eq!(normalized_cursor(rect, f64::NAN, 170.0), None);
+    }
     #[cfg(target_os = "macos")]
     #[test]
     fn resume_after_a_long_capture_pause_restarts_the_frame_cadence() {
@@ -631,16 +855,79 @@ mod tests {
     }
     #[cfg(target_os = "macos")]
     #[test]
+    fn pictures_of_a_120_hz_display_leave_at_60_fps() {
+        unsafe extern "C" {
+            fn oink_video_fresh_slot(pts_us: u64, previous_slot_us: u64) -> u64;
+        }
+        // SAFETY: A pure native function of two integers.
+        let reserve = |now, previous| unsafe { oink_video_fresh_slot(now, previous) };
+        assert_eq!(reserve(100_000, 0), 100_000);
+        assert_eq!(reserve(108_333, 100_000), 0);
+        assert_eq!(reserve(116_667, 100_000), 116_667);
+        // A 60 Hz picture can arrive early, but another one cannot accumulate the allowance.
+        let early = reserve(115_000, 100_000);
+        assert_eq!(early, 116_666);
+        assert_eq!(reserve(130_000, early), 0);
+        assert_eq!(reserve(133_333, early), 133_333);
+        assert_eq!(reserve(113_000, 100_000), 0);
+        // Every 120 Hz refresh carries a new picture: one in two is sent, evenly.
+        let mut previous = 0;
+        let mut sent = Vec::new();
+        for refresh in 0..24u64 {
+            let pts = 1_000_000 + refresh * 1_000_000 / 120;
+            let slot = reserve(pts, previous);
+            if slot != 0 {
+                sent.push(pts - previous);
+                previous = slot;
+            }
+        }
+        assert_eq!(sent.len(), 12);
+        assert!(sent[1..].iter().all(|gap| (16_666..=16_667).contains(gap)), "{sent:?}");
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keepalives_yield_to_encoder_work_and_recovery_does_not_wait_for_idle() {
+        unsafe extern "C" {
+            fn oink_video_repeat_due(elapsed_us: u64, in_flight: u32, keyframe: bool) -> bool;
+        }
+        // SAFETY: Pure native pacing calculation with no pointers.
+        unsafe {
+            assert!(!oink_video_repeat_due(249_999, 0, false));
+            assert!(oink_video_repeat_due(250_000, 0, false));
+            assert!(!oink_video_repeat_due(250_000, 1, false));
+            assert!(!oink_video_repeat_due(250_000, 2, true));
+            assert!(oink_video_repeat_due(16_667, 0, true));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn virtual_display_accepts_portrait_and_ultrawide_within_the_4k_budget() {
+        unsafe extern "C" {
+            fn oink_video_valid_pixels(width: u32, height: u32) -> bool;
+        }
+        // SAFETY: Pure native bounds check on untrusted dimensions.
+        unsafe {
+            assert!(oink_video_valid_pixels(3840, 2160));
+            assert!(oink_video_valid_pixels(2160, 3840));
+            assert!(oink_video_valid_pixels(4096, 2024));
+            assert!(!oink_video_valid_pixels(4096, 2026));
+            assert!(!oink_video_valid_pixels(4098, 1000));
+            assert!(!oink_video_valid_pixels(u32::MAX, u32::MAX));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
     fn bitrate_follows_the_60_fps_picture_size_within_lan_bounds() {
         unsafe extern "C" {
             fn oink_video_bitrate(width: u32, height: u32) -> i64;
         }
         // SAFETY: A pure native function of two integers.
         unsafe {
-            assert_eq!(oink_video_bitrate(1280, 720), 6_000_000);
-            assert_eq!(oink_video_bitrate(1920, 1080), 8_709_120);
-            assert_eq!(oink_video_bitrate(2560, 1438), 15_461_376);
-            assert_eq!(oink_video_bitrate(3840, 2160), 30_000_000);
+            assert_eq!(oink_video_bitrate(640, 400), 6_000_000);
+            assert_eq!(oink_video_bitrate(1280, 720), 6_912_000);
+            assert_eq!(oink_video_bitrate(1920, 1080), 15_552_000);
+            assert_eq!(oink_video_bitrate(2560, 1384), 26_572_800);
+            assert_eq!(oink_video_bitrate(3840, 2160), 45_000_000);
         }
     }
     #[cfg(target_os = "macos")]

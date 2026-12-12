@@ -34,6 +34,8 @@ export interface ViewerBounds {
   /** The whole picture area in CSS pixels; the Mac's extended display follows it. */
   stage_width: number;
   stage_height: number;
+  /** Bottom controls covering the stage in full screen, in CSS pixels. */
+  overlay_height: number;
   transport: ViewerTransport;
 }
 /**

@@ -6,8 +6,10 @@ use anyhow::{Context, Result, ensure};
 use oink_foundation::window_share::{WindowGeometry, WindowRect};
 use oink_video::Sender;
 use oink_video::capture::EncodedFrame;
-use oink_video::receiver::{ReceivedFrame, Receiver};
+use oink_video::cursor::{CursorBitmap, CursorSample};
+use oink_video::receiver::{CursorCallback, ErrorCallback, FrameCallback, ReceivedFrame, Receiver};
 use oink_video::sender::EncodedInput;
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -72,23 +74,33 @@ struct Link {
 }
 
 async fn connect() -> Result<Link> {
+    connect_with_cursor(None, None).await
+}
+
+type SampleCursor = Box<dyn FnMut(WindowGeometry) -> Option<CursorSample> + Send>;
+
+async fn connect_with_cursor(
+    sample_cursor: Option<SampleCursor>,
+    receive_cursor: Option<CursorCallback>,
+) -> Result<Link> {
     let errors = Arc::new(Mutex::new(Vec::new()));
     let received = Arc::new(Mutex::new(Vec::new()));
     let sender_errors = Arc::clone(&errors);
-    let (sender, input) = Sender::from_encoded(
-        Arc::new(|_| {}),
-        Arc::new(move |error| sender_errors.lock().unwrap().push(format!("sender: {error}"))),
-    )
-    .await?;
+    let on_error: ErrorCallback = Arc::new(move |error| sender_errors.lock().unwrap().push(format!("sender: {error}")));
+    let (sender, input) = match sample_cursor {
+        Some(sample) => Sender::from_encoded_with_cursor(geometry(), sample, Arc::new(|_| {}), on_error).await?,
+        None => Sender::from_encoded(Arc::new(|_| {}), on_error).await?,
+    };
     let offer = sender.offer().await?;
     let frames = Arc::clone(&received);
     let receiver_errors = Arc::clone(&errors);
-    let (receiver, answer) = Receiver::answer(
-        &offer,
-        Arc::new(move |frame| frames.lock().unwrap().push(frame)),
-        Arc::new(move |error| receiver_errors.lock().unwrap().push(format!("receiver: {error}"))),
-    )
-    .await?;
+    let on_frame: FrameCallback = Arc::new(move |frame| frames.lock().unwrap().push(frame));
+    let on_error: ErrorCallback =
+        Arc::new(move |error| receiver_errors.lock().unwrap().push(format!("receiver: {error}")));
+    let (receiver, answer) = match receive_cursor {
+        Some(on_cursor) => Receiver::answer_with_cursor(&offer, on_frame, on_error, on_cursor).await?,
+        None => Receiver::answer(&offer, on_frame, on_error).await?,
+    };
     ensure!(
         answer.contains("profile-level-id=42e0"),
         "the answer keeps constrained baseline: {answer}"
@@ -102,6 +114,82 @@ async fn connect() -> Result<Link> {
         errors,
         pushed: Default::default(),
     })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cursor_moves_without_sending_any_video_frames() -> Result<()> {
+    let bitmap = Arc::new(CursorBitmap {
+        width: 1,
+        height: 1,
+        hot_x: 0,
+        hot_y: 0,
+        bgra: Arc::from([0, 0, 255, 255]),
+    });
+    let x = Arc::new(AtomicU16::new(20));
+    let position = Arc::clone(&x);
+    let original = Arc::clone(&bitmap);
+    let (updates, mut latest) = tokio::sync::watch::channel(None);
+    let link = connect_with_cursor(
+        Some(Box::new(move |_| {
+            let x = position.load(Ordering::Relaxed);
+            (x != 0).then(|| CursorSample::Visible {
+                x,
+                y: 30,
+                bitmap: Arc::clone(&original),
+            })
+        })),
+        Some(Arc::new(move |sample| {
+            updates.send_replace(sample);
+        })),
+    )
+    .await?;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        for expected in [20, 45] {
+            x.store(expected, Ordering::Relaxed);
+            latest
+                .wait_for(|state| {
+                    state.as_ref().is_some_and(|(revision, sample)| {
+                        *revision == geometry().revision
+                            && *sample
+                                == CursorSample::Visible {
+                                    x: expected,
+                                    y: 30,
+                                    bitmap: Arc::clone(&bitmap),
+                                }
+                    })
+                })
+                .await?;
+        }
+        x.store(0, Ordering::Relaxed);
+        latest.wait_for(Option::is_none).await?;
+        Ok::<(), anyhow::Error>(())
+    })
+    .await
+    .context("cursor did not move without video")??;
+    ensure!(link.count() == 0, "the cursor must not wait for a video frame");
+    link.close().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn receiver_without_cursor_support_still_gets_video() -> Result<()> {
+    let sampled = Arc::new(AtomicUsize::new(0));
+    let samples = Arc::clone(&sampled);
+    let link = connect_with_cursor(
+        Some(Box::new(move |_| {
+            samples.fetch_add(1, Ordering::Relaxed);
+            Some(CursorSample::Hidden)
+        })),
+        None,
+    )
+    .await?;
+    link.play(&fixture_frames(), Duration::from_secs(4), |link| link.count() >= 5)
+        .await;
+    ensure!(link.count() >= 5, "older receiver still gets video");
+    ensure!(
+        sampled.load(Ordering::Relaxed) == 0,
+        "capture stays embedded without a renderer ACK"
+    );
+    link.close().await
 }
 
 impl Link {

@@ -1,11 +1,13 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <IOKit/pwr_mgt/IOPMLib.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <stdatomic.h>
 #import <math.h>
 #import <dlfcn.h>
 #import <errno.h>
+#import <mach/mach_time.h>
 #import <signal.h>
 
 typedef struct {
@@ -437,7 +439,21 @@ bool oink_window_restore(uint32_t windowID, int32_t expectedPID, double x, doubl
 typedef struct { double x, y, width, height; } OinkRect;
 
 static const uint32_t OinkMinPoints[2] = { 640, 400 };
-static const uint32_t OinkMaxPoints[2] = { 3840, 2160 };
+static const uint32_t OinkMaxSide = 4096;
+
+// Portrait and ultrawide displays share the 4K pixel budget. Include partially
+// filled H.264 macroblocks in both of the level 5.2 limits at 60 Hz.
+bool oink_video_valid_pixels(uint32_t width, uint32_t height) {
+    if (width < 2 || height < 2 || width > OinkMaxSide || height > OinkMaxSide
+        || width * height > 3840 * 2160) return false;
+    uint32_t blocks = ((width + 15) / 16) * ((height + 15) / 16);
+    return blocks <= 36864 && blocks * 60 <= 2073600;
+}
+
+static BOOL mode_matches(CGDisplayModeRef mode, uint32_t width, uint32_t height, uint32_t density) {
+    return mode && CGDisplayModeGetWidth(mode) == width && CGDisplayModeGetHeight(mode) == height
+        && CGDisplayModeGetPixelWidth(mode) == width * density && CGDisplayModeGetPixelHeight(mode) == height * density;
+}
 
 // CoreGraphics refreshes display modes and bounds for this process through the
 // main run loop; configuration and mode queries therefore run there. Never
@@ -452,12 +468,32 @@ static BOOL on_main(double seconds, dispatch_block_t block) {
 @interface OinkVirtualScreen : NSObject
 @property (strong) CGVirtualDisplay *display;
 @property CGDirectDisplayID displayID;
-@property uint32_t width;
-@property uint32_t height;
 /// Refresh rate of every mode; chosen once, when the display is created.
 @property double refreshRate;
+/// Keeps the Mac's displays from idle sleep while the extended display exists.
+@property IOPMAssertionID awake;
 @end
 @implementation OinkVirtualScreen
+// Idle display sleep turns the extended display off with the Mac's own screens,
+// which ends its capture ("no display or window to capture") and the session,
+// while someone may be watching it on the other computer without touching the
+// Mac. Putting the Mac or its displays to sleep on purpose still ends it.
+- (BOOL)keepAwake {
+    if (self.awake != kIOPMNullAssertionID) return YES;
+    IOPMAssertionID awake = kIOPMNullAssertionID;
+    if (IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
+            CFSTR("Oink extended display"), &awake) != kIOReturnSuccess) return NO;
+    self.awake = awake;
+    return YES;
+}
+- (void)allowSleep {
+    IOPMAssertionID awake = self.awake;
+    self.awake = kIOPMNullAssertionID;
+    if (awake != kIOPMNullAssertionID) IOPMAssertionRelease(awake);
+}
+- (void)dealloc {
+    [self allowSleep];
+}
 - (CGVirtualDisplaySettings *)settingsWidth:(uint32_t)width height:(uint32_t)height hiDPI:(BOOL)hiDPI {
     Class settingsClass = NSClassFromString(@"CGVirtualDisplaySettings");
     Class modeClass = NSClassFromString(@"CGVirtualDisplayMode");
@@ -482,15 +518,14 @@ static BOOL on_main(double seconds, dispatch_block_t block) {
     CGConfigureDisplayOrigin(config, self.displayID, (int32_t)lround(own.origin.x), (int32_t)lround(own.origin.y));
     CGCompleteDisplayConfiguration(config, kCGConfigureForSession);
 }
-// Main thread only. Selects width x height points rendered at 2x.
-- (BOOL)selectHiDPI {
+// Main thread only. Select by both logical and backing dimensions.
+- (BOOL)selectWidth:(uint32_t)width height:(uint32_t)height density:(uint32_t)density {
     NSDictionary *options = @{ (__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES };
     CFArrayRef all = CGDisplayCopyAllDisplayModes(self.displayID, (__bridge CFDictionaryRef)options);
     CGDisplayModeRef pick = NULL;
     for (CFIndex i = 0; all && i < CFArrayGetCount(all); i++) {
         CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(all, i);
-        if (CGDisplayModeGetWidth(mode) == self.width && CGDisplayModeGetHeight(mode) == self.height
-            && CGDisplayModeGetPixelWidth(mode) == self.width * 2 && CGDisplayModeGetPixelHeight(mode) == self.height * 2) {
+        if (mode_matches(mode, width, height, density)) {
             pick = mode; break;
         }
     }
@@ -505,36 +540,37 @@ static BOOL on_main(double seconds, dispatch_block_t block) {
     if (all) CFRelease(all);
     return ok;
 }
-- (BOOL)currentSizeMatches {
+- (BOOL)matchesWidth:(uint32_t)width height:(uint32_t)height density:(uint32_t)density {
     CGRect bounds = CGDisplayBounds(self.displayID);
-    return lround(bounds.size.width) == self.width && lround(bounds.size.height) == self.height;
+    if (lround(bounds.size.width) != width || lround(bounds.size.height) != height) return NO;
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(self.displayID);
+    BOOL matches = mode_matches(mode, width, height, density);
+    if (mode) CGDisplayModeRelease(mode);
+    return matches;
 }
-- (BOOL)applyWidth:(uint32_t)width height:(uint32_t)height error:(char **)error {
-    self.width = width; self.height = height;
-    if (![self.display applySettings:[self settingsWidth:width height:height hiDPI:YES]]) {
-        set_error(error, @"virtual display rejected its resolution"); return NO;
-    }
-    // A configuration transaction publishes the new mode list; selection follows.
-    __block BOOL selected = NO;
-    for (int attempt = 0; attempt < 30 && !selected; attempt++) {
+// Even a single 1x mode can produce several scaled system modes. A 2560x1384
+// request, for instance, can default to 1280x692 until explicitly selected.
+- (BOOL)setWidth:(uint32_t)width height:(uint32_t)height density:(uint32_t)density {
+    if (![self.display applySettings:[self settingsWidth:width height:height hiDPI:density == 2]]) return NO;
+    for (int attempt = 0; attempt < 30; attempt++) {
         [NSThread sleepForTimeInterval:0.1];
-        on_main(2.0, ^{
+        __block BOOL selected = NO;
+        if (!on_main(2.0, ^{
             [self publishModes];
-            if ([self selectHiDPI]) selected = [self currentSizeMatches];
-        });
+            selected = [self matchesWidth:width height:height density:density];
+            if (!selected && [self selectWidth:width height:height density:density])
+                selected = [self matchesWidth:width height:height density:density];
+        })) return NO;
+        if (selected) return YES;
     }
-    if (selected) return YES;
-    // Fallback: a single 1x mode needs no selection and still has the requested point size.
-    if (![self.display applySettings:[self settingsWidth:width height:height hiDPI:NO]]) {
-        set_error(error, @"virtual display rejected its resolution"); return NO;
-    }
-    __block BOOL sized = NO;
-    for (int attempt = 0; attempt < 30 && !sized; attempt++) {
-        [NSThread sleepForTimeInterval:0.1];
-        on_main(2.0, ^{ sized = [self currentSizeMatches]; });
-    }
-    if (!sized) set_error(error, @"virtual display did not reach its resolution");
-    return sized;
+    return NO;
+}
+- (uint32_t)applyWidth:(uint32_t)width height:(uint32_t)height density:(uint32_t)density error:(char **)error {
+    if (density == 2 && oink_video_valid_pixels(width * 2, height * 2)
+        && [self setWidth:width height:height density:2]) return 2;
+    if ([self setWidth:width height:height density:1]) return 1;
+    set_error(error, @"virtual display did not reach its resolution");
+    return 0;
 }
 @end
 
@@ -561,9 +597,8 @@ static int stale_virtual_displays(void) {
 // display's next refresh instead of 16.7 ms. Measured idle beside a 120 Hz
 // screen, a 60 Hz virtual display missed 21 refresh slots over four runs, in
 // uneven steps of 12 to 108 ms; a 120 Hz one missed 4 and only ever skipped
-// whole 8.3 ms refreshes. The stream stays at 60 fps: capture admits every
-// other frame of a 120 Hz display. Unknown (the main thread did not answer)
-// counts as 60.
+// whole 8.3 ms refreshes. The encoder scheduler caps new pictures at 60 fps.
+// Unknown (the main thread did not answer) counts as 60.
 static double virtual_refresh_rate(void) {
     __block NSInteger fastest = 0;
     on_main(1.0, ^{
@@ -577,7 +612,7 @@ static double virtual_refresh_rate(void) {
 }
 
 static BOOL valid_points(uint32_t width, uint32_t height) {
-    return width >= OinkMinPoints[0] && height >= OinkMinPoints[1] && width <= OinkMaxPoints[0] && height <= OinkMaxPoints[1];
+    return width >= OinkMinPoints[0] && height >= OinkMinPoints[1] && oink_video_valid_pixels(width, height);
 }
 
 // macOS places a new display to the right of the main display; it stays there.
@@ -606,8 +641,8 @@ void *oink_vdisplay_create(uint32_t serial, uint32_t width, uint32_t height, uin
         CGVirtualDisplayDescriptor *descriptor = [descriptorClass new];
         descriptor.queue = dispatch_queue_create("com.hachiwii.oink.virtual-display", DISPATCH_QUEUE_SERIAL);
         descriptor.name = @"Oink Virtual Display";
-        descriptor.maxPixelsWide = OinkMaxPoints[0] * 2;
-        descriptor.maxPixelsHigh = OinkMaxPoints[1] * 2;
+        descriptor.maxPixelsWide = OinkMaxSide;
+        descriptor.maxPixelsHigh = OinkMaxSide;
         // About 110 points per inch: macOS uses the physical size for its default scaling.
         descriptor.sizeInMillimeters = CGSizeMake(width * 25.4 / 110.0, height * 25.4 / 110.0);
         descriptor.vendorID = OinkDisplayVendor;
@@ -620,24 +655,34 @@ void *oink_vdisplay_create(uint32_t serial, uint32_t width, uint32_t height, uin
         screen.display = display;
         screen.displayID = display.displayID;
         screen.refreshRate = refreshRate;
-        if (![screen applyWidth:width height:height error:error]) { screen.display = nil; return NULL; }
+        if (![screen applyWidth:width height:height density:1 error:error]) { screen.display = nil; return NULL; }
+        [screen keepAwake];
         *displayID = screen.displayID;
         return (__bridge_retained void *)screen;
     }
 }
 
-bool oink_vdisplay_resize(void *handle, uint32_t width, uint32_t height, char **error) {
+uint32_t oink_vdisplay_resize(void *handle, uint32_t width, uint32_t height, uint32_t density, char **error) {
     @autoreleasepool {
         OinkVirtualScreen *screen = (__bridge OinkVirtualScreen *)handle;
-        if (!screen || !valid_points(width, height)) { set_error(error, @"invalid virtual display size"); return false; }
-        if (screen.width == width && screen.height == height) return true;
-        return [screen applyWidth:width height:height error:error];
+        if (!screen || !valid_points(width, height) || (density != 1 && density != 2)) {
+            set_error(error, @"invalid virtual display mode"); return 0;
+        }
+        __block BOOL matches = NO;
+        if (on_main(2.0, ^{ matches = [screen matchesWidth:width height:height density:density]; }) && matches)
+            return density;
+        return [screen applyWidth:width height:height density:density error:error];
     }
 }
 
 double oink_vdisplay_refresh_rate(void *handle) {
     OinkVirtualScreen *screen = (__bridge OinkVirtualScreen *)handle;
     return screen ? screen.refreshRate : 0;
+}
+
+bool oink_vdisplay_keeps_awake(void *handle) {
+    OinkVirtualScreen *screen = (__bridge OinkVirtualScreen *)handle;
+    return screen && screen.awake != kIOPMNullAssertionID;
 }
 
 OinkRect oink_vdisplay_bounds(void *handle) {
@@ -698,6 +743,84 @@ static BOOL display_dedicated(CGDirectDisplayID display) {
 bool oink_vdisplay_is_dedicated(uint32_t displayID) {
     __block bool dedicated = false;
     return on_main(2.0, ^{ dedicated = display_dedicated(displayID); }) && dedicated;
+}
+
+// A cursor snapshot never includes a position on another display, including
+// during a reconfiguration while the source still holds its previous bounds.
+// -1 means unreadable, 0 means hidden, and 1 means the position was written.
+int oink_video_cursor_position(uint32_t display, OinkVideoGeometry geometry, double *x, double *y) {
+    CGRect bounds = CGDisplayBounds(display);
+    CGRect expected = CGRectMake(geometry.x, geometry.y, geometry.width_points, geometry.height_points);
+    if (!CGDisplayIsActive(display) || CGDisplayIsInMirrorSet(display) || !CGRectEqualToRect(bounds, expected)) return 0;
+    CGEventRef event = CGEventCreate(NULL);
+    if (!event) return -1;
+    CGPoint point = CGEventGetLocation(event);
+    CFRelease(event);
+    if (!isfinite(point.x) || !isfinite(point.y)) return -1;
+    if (!CGRectContainsPoint(bounds, point)) return 0;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    // Read the current system hide flag, without changing hide counts or posting input.
+    if (!CGCursorIsVisible()) return 0;
+#pragma clang diagnostic pop
+    *x = point.x;
+    *y = point.y;
+    return 1;
+}
+
+// currentCursor is specific to this process. The system query also returns
+// cursor images set by the applications displayed on the extended screen.
+static NSCursor *system_cursor(void) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return [NSCursor currentSystemCursor];
+#pragma clang diagnostic pop
+}
+
+bool oink_video_cursor_available(void) {
+    @autoreleasepool {
+        NSImage *image = system_cursor().image;
+        return image.isValid && [image CGImageForProposedRect:NULL context:nil hints:nil] != NULL;
+    }
+}
+
+bool oink_video_cursor_bitmap(double scale, uint8_t *pixels, size_t capacity,
+                              uint16_t *width, uint16_t *height, uint16_t *hot_x, uint16_t *hot_y) {
+    @autoreleasepool {
+        NSCursor *cursor = system_cursor();
+        NSImage *image = cursor.image;
+        NSSize size = image.size;
+        NSPoint hotspot = cursor.hotSpot;
+        if (!image.isValid || !isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0
+            || !isfinite(hotspot.x) || !isfinite(hotspot.y) || !isfinite(scale) || scale <= 0) return false;
+
+        const double max_dimension = 64.0;
+        scale = fmin(scale, max_dimension / fmax(size.width, size.height));
+        uint16_t w = (uint16_t)fmax(1.0, fmin(max_dimension, ceil(size.width * scale)));
+        uint16_t h = (uint16_t)fmax(1.0, fmin(max_dimension, ceil(size.height * scale)));
+        size_t stride = (size_t)w * 4;
+        if (capacity < stride * h) return false;
+        NSRect proposed = NSMakeRect(0, 0, w, h);
+        CGImageRef bitmap = [image CGImageForProposedRect:&proposed context:nil hints:nil];
+        if (!bitmap) return false;
+
+        CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if (!srgb) return false;
+        CGContextRef context = CGBitmapContextCreate(pixels, w, h, 8, stride, srgb,
+            kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+        CGColorSpaceRelease(srgb);
+        if (!context) return false;
+        CGRect rect = CGRectMake(0, 0, w, h);
+        CGContextClearRect(context, rect);
+        CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+        CGContextDrawImage(context, rect, bitmap);
+        CGContextRelease(context);
+        *width = w;
+        *height = h;
+        *hot_x = (uint16_t)fmin(w - 1, fmax(0, round(hotspot.x * scale)));
+        *hot_y = (uint16_t)fmin(h - 1, fmax(0, round(hotspot.y * scale)));
+        return true;
+    }
 }
 
 // Where a window from the extended display lands in the destination's visible
@@ -826,6 +949,7 @@ int32_t oink_vdisplay_return_windows(void *handle, uint32_t *moved, uint32_t *le
 void oink_vdisplay_destroy(void *handle) {
     @autoreleasepool {
         OinkVirtualScreen *screen = (__bridge_transfer OinkVirtualScreen *)handle;
+        [screen allowSleep];
         // Releasing the last reference removes the display; macOS moves any
         // remaining windows to another display.
         screen.display = nil;
@@ -846,7 +970,15 @@ typedef struct {
 // the keyframe cadence continues.
 #define OINK_FRAME_RATE 60
 static const uint64_t OinkFrameUs = 1000000 / OINK_FRAME_RATE;
-static const uint64_t OinkIdleRepeatUs = 100000;
+static const uint64_t OinkIdleRepeatUs = 250000;
+// A 120 Hz display delivers a picture every 8.3 ms, and ScreenCaptureKit's
+// minimum frame interval does not reliably hold them back: at 2560×1384 in
+// December 2026 capture admitted 70 to 85 pictures a second, the encoder fell
+// behind up to 30 times a second and pictures left at uneven intervals. A new
+// picture sooner than this after the previous one waits; the next picture or
+// the timer sends the newest. The margin keeps 60 Hz pictures that arrive a
+// little early.
+static const uint64_t OinkMinFrameUs = OinkFrameUs - 2500;
 
 // Cumulative, monotonic counts; Rust turns them into per-window rates.
 typedef struct {
@@ -869,9 +1001,11 @@ typedef struct {
     /// is confirmed that the captured display is still a dedicated extended one.
     atomic_bool held;
     atomic_bool checking;
+    atomic_bool configuring;
     atomic_uint_fast64_t screenFrames, submitted, repeated, encodedFrames, encoderDropped, encoderBusy, spsLevel;
 }
 @property dispatch_queue_t queue;
+@property dispatch_queue_t configurationQueue;
 @property dispatch_source_t timer;
 @property SCStream *stream;
 @property SCStreamConfiguration *configuration;
@@ -882,9 +1016,12 @@ typedef struct {
 @property VTCompressionSessionRef encoder;
 @property CVPixelBufferRef latest;
 @property OinkVideoGeometry geometry;
-@property BOOL configuring;
 @property BOOL started;
+/// A cursor-mode change also invalidates frames already queued by ScreenCaptureKit.
+@property uint64_t earliestDisplayTime;
 @property CMTime lastPTS;
+/// Last reserved slot for a new picture. Keepalives only advance lastPTS.
+@property uint64_t freshSlotUs;
 /// A new screen picture that has not been handed to the encoder yet.
 @property BOOL fresh;
 /// The fresh picture was already counted as waiting for the encoder.
@@ -898,7 +1035,7 @@ typedef struct {
 - (void)verifyDisplay:(BOOL)release;
 - (BOOL)makeEncoder:(NSString **)error;
 - (void)encodeLatest;
-- (void)resize:(OinkVideoGeometry)geometry;
+- (NSString *)configureGeometry:(const OinkVideoGeometry *)geometry embeddedCursor:(NSNumber *)embeddedCursor;
 - (void)cleanup;
 - (void)stop;
 - (void)encoded:(CMSampleBufferRef)sample status:(OSStatus)status flags:(VTEncodeInfoFlags)flags context:(OinkFrameContext *)context;
@@ -919,16 +1056,29 @@ uint64_t oink_video_frame_duration(uint64_t pts_us, uint64_t previous_us) {
     return pts_us - previous_us;
 }
 
-// About 0.07 bit per pixel per frame at 60 fps (inter frames carry little of a
-// mostly static desktop), bounded for a LAN link: 1080p60 is about 8.7 Mbit/s.
+// Reserve one slot per refresh. An early picture may borrow from the next
+// interval, but the allowance cannot accumulate into a sustained rate above 60.
+// Return zero to wait. Timestamps delivered to the codec always use real time.
+uint64_t oink_video_fresh_slot(uint64_t pts_us, uint64_t previous_slot_us) {
+    if (!previous_slot_us || pts_us >= previous_slot_us + OinkFrameUs) return pts_us;
+    if (pts_us < previous_slot_us + OinkMinFrameUs) return 0;
+    return previous_slot_us + OinkFrameUs;
+}
+
+bool oink_video_repeat_due(uint64_t elapsed_us, uint32_t in_flight, bool keyframe) {
+    return !in_flight && (keyframe || elapsed_us >= OinkIdleRepeatUs);
+}
+
+// Budget 1/8 bit per pixel per frame for fine desktop edges during motion.
+// The target is an average. Static inter frames still cost much less.
 int64_t oink_video_bitrate(uint32_t width, uint32_t height) {
-    double bits = (double)width * (double)height * OINK_FRAME_RATE * 0.07;
-    return (int64_t)fmin(30000000.0, fmax(6000000.0, bits));
+    double bits = (double)width * (double)height * OINK_FRAME_RATE / 8;
+    return (int64_t)fmin(45000000.0, fmax(6000000.0, bits));
 }
 
 static BOOL valid_geometry(OinkVideoGeometry g) {
     return g.revision > 0 && valid_rect(CGRectMake(g.x, g.y, g.width_points, g.height_points))
-        && g.width >= 2 && g.height >= 2 && g.width <= 3840 && g.height <= 2160 && g.width % 2 == 0 && g.height % 2 == 0;
+        && oink_video_valid_pixels(g.width, g.height) && g.width % 2 == 0 && g.height % 2 == 0;
 }
 
 // Display reconfiguration callbacks hold the capture as soon as a change
@@ -956,9 +1106,11 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
         // Held until the display is confirmed dedicated after the reconfiguration
         // callback is registered; no sample reaches the encoder before that.
         atomic_init(&held, true); atomic_init(&checking, false);
+        atomic_init(&configuring, false);
         atomic_init(&screenFrames, 0); atomic_init(&submitted, 0); atomic_init(&repeated, 0);
         atomic_init(&encodedFrames, 0); atomic_init(&encoderDropped, 0); atomic_init(&encoderBusy, 0); atomic_init(&spsLevel, 0);
         _queue = dispatch_queue_create("com.hachiwii.oink.display-capture", DISPATCH_QUEUE_SERIAL);
+        _configurationQueue = dispatch_queue_create("com.hachiwii.oink.display-configuration", DISPATCH_QUEUE_SERIAL);
         _callbackLock = [NSLock new];
         _lastPTS = kCMTimeInvalid;
     }
@@ -992,6 +1144,7 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
     [self clearLatest];
     self.fresh = NO;
     self.lastPTS = kCMTimeInvalid;
+    self.freshSlotUs = 0;
     atomic_store(&forceKeyframe, true);
 }
 - (void)clearEncoder {
@@ -1057,7 +1210,9 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
         case SCFrameStatusComplete: break;
         default: return;
     }
-    if (self.configuring) return;
+    if (atomic_load(&configuring)) return;
+    NSNumber *displayTime = info[SCStreamFrameInfoDisplayTime];
+    if (displayTime && displayTime.unsignedLongLongValue < self.earliestDisplayTime) return;
     CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
     if (!image) return;
     // Frames produced before a resize took effect belong to the old geometry.
@@ -1076,36 +1231,71 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
     // latency and, with two independent 60 Hz clocks, duplicate or skip frames.
     [self encodeLatest];
 }
-// Capture queue only. Geometry (including its revision) is owned by Rust.
-- (void)resize:(OinkVideoGeometry)geometry {
-    if (atomic_load(&stopping) || atomic_load(&failed)) return;
-    OinkVideoGeometry current = self.geometry;
-    BOOL sameSize = current.width == geometry.width && current.height == geometry.height;
-    self.geometry = geometry;
-    if (sameSize) return; // New rectangle only: following frames carry the new geometry.
-    self.configuring = YES;
-    [self pauseFrames];
-    [self clearEncoder];
-    self.configuration.width = geometry.width;
-    self.configuration.height = geometry.height;
-    [self.stream updateConfiguration:self.configuration completionHandler:^(NSError *failure) {
-        dispatch_async(self.queue, ^{
-            self.configuring = NO;
-            if (failure && !atomic_load(&self->stopping)) [self report:failure.localizedDescription];
-        });
-    }];
+// Configuration queue only. Wait outside the capture queue so it can continue
+// discarding old samples until ScreenCaptureKit has applied the change.
+- (NSString *)configureGeometry:(const OinkVideoGeometry *)geometry embeddedCursor:(NSNumber *)embeddedCursor {
+    if (atomic_load(&stopping) || atomic_load(&failed)) return @"display capture has stopped";
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block NSString *problem = nil;
+    dispatch_sync(self.queue, ^{
+        OinkVideoGeometry current = self.geometry;
+        OinkVideoGeometry next = geometry ? *geometry : current;
+        BOOL showsCursor = embeddedCursor ? embeddedCursor.boolValue : self.configuration.showsCursor;
+        BOOL cursorChanged = showsCursor != self.configuration.showsCursor;
+        self.geometry = next;
+        if (!cursorChanged && current.width == next.width && current.height == next.height) {
+            // New rectangle only: following frames carry the new geometry.
+            dispatch_semaphore_signal(done);
+            return;
+        }
+        atomic_store(&self->configuring, true);
+        [self pauseFrames];
+        [self clearEncoder];
+        self.configuration.width = next.width;
+        self.configuration.height = next.height;
+        self.configuration.showsCursor = showsCursor;
+        [self.stream updateConfiguration:self.configuration completionHandler:^(NSError *failure) {
+            uint64_t applied = cursorChanged ? mach_absolute_time() : 0;
+            dispatch_async(self.queue, ^{
+                if (failure) {
+                    problem = failure.localizedDescription ?: @"display capture configuration failed";
+                    [self report:problem];
+                }
+                if (cursorChanged) self.earliestDisplayTime = applied;
+                atomic_store(&self->configuring, false);
+                dispatch_semaphore_signal(done);
+            });
+        }];
+    });
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) {
+        // The framework may still apply the update later. Stop delivering frames
+        // so the viewer never combines an unknown cursor mode with its overlay.
+        NSString *timeout = @"display capture configuration timed out";
+        [self report:timeout];
+        return timeout;
+    }
+    return problem;
 }
 // Capture queue only: on each new screen picture, and from the 60 Hz timer to
 // retry a picture that waited for the encoder or to repeat a static screen.
 - (void)encodeLatest {
-    if (atomic_load(&stopping) || atomic_load(&failed) || atomic_load(&held) || !self.latest || !self.encoder || self.configuring) return;
+    if (atomic_load(&stopping) || atomic_load(&failed) || atomic_load(&held) || atomic_load(&configuring)
+        || !self.latest || !self.encoder) return;
     CMTime pts = CMClockGetTime(CMClockGetHostTimeClock());
     if (!CMTIME_IS_NUMERIC(pts) || (CMTIME_IS_VALID(self.lastPTS) && CMTimeCompare(pts, self.lastPTS) <= 0)) return;
     uint64_t pts_us = (uint64_t)CMTimeConvertScale(pts, 1000000, kCMTimeRoundingMethod_Default).value;
     uint64_t previous_us = CMTIME_IS_VALID(self.lastPTS)
         ? (uint64_t)CMTimeConvertScale(self.lastPTS, 1000000, kCMTimeRoundingMethod_Default).value : 0;
     BOOL repeat = !self.fresh;
-    if (repeat && previous_us != 0 && pts_us - previous_us < OinkIdleRepeatUs) return;
+    uint64_t slot = 0;
+    if (repeat) {
+        // Leave room for the first update after idle. A recovery request on a
+        // static screen must not have to wait for the next keepalive.
+        if (!oink_video_repeat_due(pts_us - previous_us, atomic_load(&inFlight), atomic_load(&forceKeyframe))) return;
+    } else {
+        slot = oink_video_fresh_slot(pts_us, self.freshSlotUs);
+        if (!slot) return;
+    }
     // A bounded encoder backlog drops raw frames, never a reference P-frame. A
     // waiting new picture stays fresh; the timer retries it on the next tick.
     if (atomic_load(&inFlight) >= 2) {
@@ -1135,6 +1325,7 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
         [self report:[NSString stringWithFormat:@"H.264 frame encoding failed (%d)", (int)status]];
     } else {
         self.lastPTS = pts;
+        if (!repeat) self.freshSlotUs = slot;
         self.fresh = NO;
         atomic_fetch_add(&submitted, 1);
         if (repeat) atomic_fetch_add(&repeated, 1);
@@ -1144,7 +1335,10 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
     if (atomic_load(&stopping)) return;
     // A picture encoded before a hold began must not leave once the display may
     // have changed; the next delivered frame after the hold is a keyframe.
-    if (atomic_load(&held) || atomic_load(&failed)) { atomic_store(&forceKeyframe, true); return; }
+    if (atomic_load(&held) || atomic_load(&failed) || atomic_load(&configuring)) {
+        atomic_store(&forceKeyframe, true);
+        return;
+    }
     if (status != noErr || !sample || (flags & kVTEncodeInfo_FrameDropped) || !CMSampleBufferDataIsReady(sample)) {
         atomic_fetch_add(&encoderDropped, 1);
         atomic_store(&forceKeyframe, true);
@@ -1193,7 +1387,7 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
     status = CMBlockBufferCopyDataBytes(buffer, 0, length, data.mutableBytes);
     if (status != noErr) { [self report:@"could not copy H.264 encoded frame"]; return; }
     [self.callbackLock lock];
-    if (self.onFrame && !atomic_load(&stopping)) {
+    if (self.onFrame && !atomic_load(&stopping) && !atomic_load(&failed) && !atomic_load(&configuring)) {
         atomic_fetch_add(&encodedFrames, 1);
         self.onFrame(self.callbackContext,
             data.bytes, data.length, (uint32_t)nalLength, parameters.bytes, parameters.length,
@@ -1229,6 +1423,7 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
     [self.callbackLock lock];
     self.onFrame = NULL; self.onError = NULL; self.callbackContext = NULL;
     [self.callbackLock unlock];
+    dispatch_sync(self.configurationQueue, ^{});
     if (self.started) {
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         [self.stream stopCaptureWithCompletionHandler:^(__unused NSError *error) { dispatch_semaphore_signal(done); }];
@@ -1277,8 +1472,8 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
         configuration.width = geometry.width; configuration.height = geometry.height;
         // A floor of exactly one 60 Hz period drops every frame that WindowServer
         // delivers slightly early (measured: 56.4 of 58.2 source updates/s kept).
-        // 1/90 s still admits at most one frame per 60 Hz refresh and every
-        // other frame of a 120 Hz display, so the rate stays at 60.
+        // Admit early pictures here and pace them in encodeLatest. The capture
+        // interval alone is not a reliable rate limit on 120 Hz displays.
         configuration.minimumFrameInterval = CMTimeMake(1, OINK_FRAME_RATE * 3 / 2);
         configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
         configuration.colorSpaceName = kCGColorSpaceITUR_709;
@@ -1350,8 +1545,23 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
 bool oink_video_resize(void *handle, OinkVideoGeometry geometry) {
     OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;
     if (!capture || !valid_geometry(geometry)) return false;
-    dispatch_async(capture.queue, ^{ [capture resize:geometry]; });
+    dispatch_async(capture.configurationQueue, ^{ [capture configureGeometry:&geometry embeddedCursor:nil]; });
     return true;
+}
+bool oink_video_set_embedded_cursor(void *handle, bool embedded, char **error) {
+    @autoreleasepool {
+        OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;
+        if (!capture || [NSThread isMainThread]) {
+            set_error(error, @"display capture must be configured outside the main thread");
+            return false;
+        }
+        __block NSString *problem = nil;
+        dispatch_sync(capture.configurationQueue, ^{
+            problem = [capture configureGeometry:NULL embeddedCursor:@(embedded)];
+        });
+        if (problem) set_error(error, problem);
+        return problem == nil;
+    }
 }
 void oink_video_counters(void *handle, OinkVideoCounters *out) {
     OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;

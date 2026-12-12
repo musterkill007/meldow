@@ -70,6 +70,9 @@ impl WindowStreams {
     pub fn extends(&self, peer: DeviceId) -> bool {
         self.supported(peer) && self.agreed(peer, oink_foundation::window_share::DISPLAY_CAPABILITY)
     }
+    pub fn flexible_video(&self, peer: DeviceId) -> bool {
+        self.agreed(peer, oink_foundation::window_share::FLEXIBLE_VIDEO_CAPABILITY)
+    }
     /// Peers that can show this Mac's extended display.
     pub fn display_peers(&self) -> Vec<DeviceId> {
         if self.paused {

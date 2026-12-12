@@ -10,14 +10,16 @@ const native = vi.hoisted(() => ({
   ready: vi.fn(), close: vi.fn(), unlisten: vi.fn(),
   session: null as null | ((event: { payload: WindowSession }) => void),
   picture: null as null | ((event: { payload: NativeStatus }) => void),
+  toolbar: null as null | ((event: { payload: boolean }) => void),
 }));
 vi.mock('./api', () => ({ viewer: native }));
 vi.mock('../api/client', () => ({ shell: { ready: native.ready, close: native.close } }));
 vi.mock('../window/ready', () => ({ revealWhenReady: () => () => {} }));
 vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn(async (name: string, callback: (event: { payload: WindowSession & NativeStatus }) => void) => {
+  listen: vi.fn(async (name: string, callback: (event: { payload: never }) => void) => {
     if (name === 'viewer-session') native.session = callback as (event: { payload: WindowSession }) => void;
     if (name === 'viewer-native') native.picture = callback as (event: { payload: NativeStatus }) => void;
+    if (name === 'viewer-toolbar') native.toolbar = callback as (event: { payload: boolean }) => void;
     return native.unlisten;
   }),
 }));
@@ -61,6 +63,7 @@ beforeEach(() => {
   Peer.instances = [];
   native.session = null;
   native.picture = null;
+  native.toolbar = null;
   sequence = 0;
   native.attach.mockResolvedValue({ session: session(), language: 'en' });
   native.answer.mockImplementation(async () => {
@@ -190,8 +193,39 @@ it('toggles native full screen from the toolbar', async () => {
   const view = await openViewer();
   await act(async () => { fireEvent.click(view.getByText('Full screen')); });
   expect(native.fullscreen).toHaveBeenCalledExactlyOnceWith(true);
+  expect(view.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
+  fireEvent(window, new MouseEvent('pointermove', { clientY: window.innerHeight - 2, buttons: 1 }));
+  expect(view.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
+  fireEvent(window, new MouseEvent('pointermove', { clientY: window.innerHeight - 2 }));
+  expect(view.getByRole('button', { name: 'Exit full screen' })).toBeTruthy();
+  fireEvent(window, new MouseEvent('pointermove', { clientY: window.innerHeight - 64 }));
+  expect(view.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
+  fireEvent(window, new MouseEvent('pointermove', { clientY: window.innerHeight - 2 }));
   await act(async () => { fireEvent.click(view.getByText('Exit full screen')); });
   expect(native.fullscreen).toHaveBeenLastCalledWith(false);
+});
+
+it('reveals controls above native video without resizing the stream or forwarding control clicks', async () => {
+  const current = { ...session(), state: 'ready' as const };
+  native.attach.mockResolvedValue({ session: current, language: 'en',
+    native: { sequence: 1, playing: true, presented_revision: 1, error: null } });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return { x: 0, y: 0, width: 1706.67, height: this.tagName === 'FOOTER' ? 44 : 960 } as DOMRect;
+  });
+  const view = await openViewer();
+  const latest = () => native.bounds.mock.calls.at(-1)?.[0];
+  await act(async () => { fireEvent.click(view.getByText('Full screen')); });
+  expect(view.container.querySelector('main')?.dataset.fullscreen).toBe('true');
+  const size = { viewport_width: 1706.67, viewport_height: 960, stage_width: 1706.67, stage_height: 960 };
+  expect(latest()).toMatchObject({ ...size, overlay_height: 0, media_ready: true });
+  act(() => native.toolbar?.({ payload: true }));
+  expect(view.getByRole('button', { name: 'Exit full screen' })).toBeTruthy();
+  expect(latest()).toMatchObject({ ...size, overlay_height: 44, media_ready: false });
+  act(() => native.toolbar?.({ payload: false }));
+  expect(latest()).toMatchObject({ ...size, overlay_height: 0, media_ready: true });
+  await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+  expect(native.fullscreen).toHaveBeenLastCalledWith(false);
+  expect(view.getByRole('button', { name: 'Full screen' })).toBeTruthy();
 });
 
 it('logs the frames the page actually presented per window and stops with the session', async () => {
@@ -247,6 +281,7 @@ it('switches between following the window and a fixed 1080p stream in one sessio
   await act(async () => { window.dispatchEvent(new Event('resize')); });
   expect(transport()).toBe('fixed_1080p');
 
+  fireEvent(window, new MouseEvent('pointermove', { clientY: window.innerHeight - 2 }));
   await act(async () => { fireEvent.click(view.getByRole('radio', { name: 'Follow window' })); });
   expect(transport()).toBe('follow');
   await act(async () => { fireEvent.click(view.getByRole('radio', { name: 'Fixed 1080p' })); });

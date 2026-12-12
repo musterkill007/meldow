@@ -85,6 +85,10 @@ pub(crate) struct Assembler<P> {
     newest: Option<u64>,
     /// The first packet of the next frame; `None` until a keyframe opens.
     next: Option<u64>,
+    /// First packet not yet checked for the end of this frame.
+    scan: Option<u64>,
+    /// Sequences below this are accounted for in either `held` or `missing`.
+    checked_until: Option<u64>,
     /// The next delivered frame must be a keyframe.
     needs_keyframe: bool,
     missing: BTreeMap<u64, Missing>,
@@ -98,6 +102,8 @@ impl<P: AsRef<[u8]>> Assembler<P> {
             held_bytes: 0,
             newest: None,
             next: None,
+            scan: None,
+            checked_until: None,
             needs_keyframe: true,
             missing: BTreeMap::new(),
             counters: AssemblyCounters::default(),
@@ -177,6 +183,8 @@ impl<P: AsRef<[u8]>> Assembler<P> {
         self.held_bytes = 0;
         self.missing.clear();
         self.next = None;
+        self.scan = None;
+        self.checked_until = None;
         self.needs_keyframe = true;
     }
 
@@ -203,7 +211,9 @@ impl<P: AsRef<[u8]>> Assembler<P> {
             };
             let timestamp = first.timestamp;
             let mut last = None;
-            let mut sequence = next;
+            // A large IDR can span hundreds of packets. Resume at the first
+            // hole instead of walking the whole contiguous prefix on every push.
+            let mut sequence = self.scan.unwrap_or(next);
             while let Some(held) = self.held.get(&sequence) {
                 if held.timestamp != timestamp {
                     // A new timestamp without a marker in front still ends the frame.
@@ -217,8 +227,10 @@ impl<P: AsRef<[u8]>> Assembler<P> {
                 sequence += 1;
             }
             let Some(last) = last else {
+                self.scan = Some(sequence);
                 return;
             };
+            self.scan = None;
             let packets: Vec<Held<P>> = (next..=last)
                 .map(|sequence| self.held.remove(&sequence).expect("the frame was contiguous"))
                 .collect();
@@ -256,6 +268,7 @@ impl<P: AsRef<[u8]>> Assembler<P> {
             return;
         };
         let span = (newest_held - next + 1) as usize;
+        let unchecked = self.checked_until.replace(newest_held + 1).unwrap_or(next).max(next);
         if span == self.held.len() {
             // Everything up to the newest packet is here; the rest is still on its way.
             self.missing.clear();
@@ -265,17 +278,16 @@ impl<P: AsRef<[u8]>> Assembler<P> {
             self.restart(next + 1, now, outputs);
             return;
         }
-        let absent: Vec<u64> = (next..newest_held)
-            .filter(|sequence| !self.held.contains_key(sequence))
-            .collect();
-        self.missing
-            .retain(|sequence, _| absent.binary_search(sequence).is_ok());
+        // A late packet removes its own entry in push(). Only a new high
+        // sequence number can reveal more holes, even across sequence wrap.
         let mut ask = Vec::new();
-        for sequence in absent {
-            let missing = self.missing.entry(sequence).or_insert_with(|| {
+        for sequence in unchecked..newest_held {
+            if !self.held.contains_key(&sequence) {
                 ask.push(sequence as u16);
-                Missing { since: now, asked: now }
-            });
+                self.missing.insert(sequence, Missing { since: now, asked: now });
+            }
+        }
+        for (&sequence, missing) in &mut self.missing {
             if now.duration_since(missing.since) >= GIVE_UP_AFTER {
                 self.restart(next + 1, now, outputs);
                 return;
@@ -312,6 +324,8 @@ impl<P: AsRef<[u8]>> Assembler<P> {
         self.held_bytes = self.held.values().map(|held| held.payload.as_ref().len()).sum();
         self.missing.clear();
         self.next = Some(resume);
+        self.scan = None;
+        self.checked_until = None;
         self.needs_keyframe = true;
         self.deliver(now, outputs);
         self.review_missing(now, outputs);
@@ -544,6 +558,42 @@ mod tests {
         assert_eq!(assembler.counters().restarts, 1);
         // The abandoned packet is of no use afterwards.
         assert!(feed(&mut assembler, delta(2, KEY + 1500, 1), start + GIVE_UP_AFTER).is_empty());
+    }
+
+    #[test]
+    fn large_keyframe_tracks_the_prefix_and_each_gap_across_wrap() {
+        let mut assembler = Assembler::new();
+        let now = Instant::now();
+        let mut packets = keyframe(65_300, KEY, 800);
+        let second = packets.remove(650);
+        let first = packets.remove(300);
+        let output = feed(&mut assembler, packets, now);
+        assert_eq!(asked(&output), [first.sequence, second.sequence]);
+        assert_eq!(assembler.scan, assembler.next.map(|next| next + 300));
+        assert!(assembler.push(first, now).is_empty());
+        assert_eq!(assembler.scan, assembler.next.map(|next| next + 650));
+        assert_eq!(asked(&assembler.poll(now + RETRY_AFTER)), [second.sequence]);
+        assert_eq!(frames(&assembler.push(second, now + RETRY_AFTER)), [(KEY, true)]);
+        assert_eq!(assembler.deadline(), None);
+        assert_eq!(assembler.counters().recovered_packets, 2);
+    }
+
+    #[test]
+    fn restarting_at_a_held_keyframe_preserves_holes_inside_it() {
+        let mut assembler = Assembler::new();
+        let now = Instant::now();
+        feed(&mut assembler, keyframe(0, KEY, 1), now);
+        let mut packets = keyframe(4, KEY + 3000, 4);
+        let missing = packets.remove(2);
+        assert_eq!(asked(&feed(&mut assembler, packets, now)), [2, 3, 6]);
+        let output = assembler.poll(now + GIVE_UP_AFTER);
+        assert_eq!(asked(&output), [6]);
+        assert!(!restarted(&output));
+        assert_eq!(
+            frames(&assembler.push(missing, now + GIVE_UP_AFTER)),
+            [(KEY + 3000, true)]
+        );
+        assert_eq!(assembler.deadline(), None);
     }
 
     #[test]

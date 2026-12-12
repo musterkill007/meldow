@@ -4,8 +4,9 @@
 //! and whenever this cannot start, the page's own WebRTC receiver shows the stream.
 
 use oink_foundation::window_share::WindowGeometry;
-use oink_present::{Event, Frame, Presenter, Rect, Window};
-use oink_video::receiver::{ReceivedFrame, Receiver, ReceiverCounters};
+use oink_present::{CursorBitmap, CursorOverlay, Event, Frame, Presenter, Rect, Window};
+use oink_video::cursor::{CursorBitmap as SourceBitmap, CursorSample};
+use oink_video::receiver::{ErrorCallback, FrameCallback, ReceivedFrame, Receiver, ReceiverCounters};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -61,9 +62,55 @@ struct State {
     picture: Option<Picture>,
     /// The first failure; presentation does not resume after one.
     error: Option<String>,
+    cursor: CursorState,
     /// What the page was last told.
     status: Status,
     closed: bool,
+}
+
+#[derive(Default)]
+struct CursorState {
+    latest: Option<(u64, CursorOverlay)>,
+    /// Reuse the same drawing bitmap for every movement of a given shape.
+    bitmap: Option<(Arc<SourceBitmap>, Arc<CursorBitmap>)>,
+}
+
+impl CursorState {
+    fn update(&mut self, sample: Option<(u64, CursorSample)>) {
+        self.latest = sample.and_then(|(revision, sample)| {
+            let CursorSample::Visible { x, y, bitmap } = sample else {
+                return None;
+            };
+            if self
+                .bitmap
+                .as_ref()
+                .is_none_or(|(source, _)| !Arc::ptr_eq(source, &bitmap))
+            {
+                let converted = Arc::new(CursorBitmap {
+                    width: bitmap.width,
+                    height: bitmap.height,
+                    hot_x: bitmap.hot_x,
+                    hot_y: bitmap.hot_y,
+                    bgra: Arc::clone(&bitmap.bgra),
+                });
+                self.bitmap = Some((bitmap, converted));
+            }
+            let (_, bitmap) = self.bitmap.as_ref()?;
+            Some((
+                revision,
+                CursorOverlay {
+                    x,
+                    y,
+                    bitmap: Arc::clone(bitmap),
+                },
+            ))
+        });
+    }
+
+    fn visible(&self, status: &Status) -> Option<CursorOverlay> {
+        let (revision, cursor) = self.latest.as_ref()?;
+        (*revision == status.presented_revision && status.error.is_none()).then(|| cursor.clone())
+    }
 }
 
 impl State {
@@ -95,6 +142,7 @@ struct Shared {
     app: AppHandle,
     label: String,
     state: Mutex<State>,
+    cursor_presenter: OnceLock<Weak<Presenter>>,
 }
 
 impl Shared {
@@ -109,6 +157,7 @@ impl Shared {
             if !state.refresh() {
                 return;
             }
+            self.refresh_cursor(&state);
             state.status.clone()
         };
         let _ = self.app.emit_to(
@@ -124,6 +173,25 @@ impl Shared {
         self.update(|state| {
             state.error.get_or_insert(error);
         });
+    }
+
+    fn update_cursor(&self, sample: Option<(u64, CursorSample)>) {
+        let mut state = lock(&self.state);
+        if state.closed
+            || sample
+                .as_ref()
+                .is_some_and(|(revision, _)| *revision < state.geometry.revision)
+        {
+            return;
+        }
+        state.cursor.update(sample);
+        self.refresh_cursor(&state);
+    }
+
+    fn refresh_cursor(&self, state: &State) {
+        if let Some(presenter) = self.cursor_presenter.get().and_then(Weak::upgrade) {
+            presenter.set_cursor(state.cursor.visible(&state.status));
+        }
     }
 }
 
@@ -165,9 +233,11 @@ impl NativeViewer {
                 geometry,
                 picture: None,
                 error: None,
+                cursor: CursorState::default(),
                 status: Status::default(),
                 closed: false,
             }),
+            cursor_presenter: OnceLock::new(),
         });
         let keyframes: Arc<OnceLock<Weak<Receiver>>> = Arc::new(OnceLock::new());
         let events = Arc::clone(&shared);
@@ -214,24 +284,33 @@ impl NativeViewer {
         };
         let frames = Arc::downgrade(&presenter);
         let failed = Arc::clone(&shared);
-        let (receiver, answer) = Receiver::answer(
-            offer,
-            Arc::new(move |frame: ReceivedFrame| {
-                if let Some(presenter) = frames.upgrade() {
-                    presenter.submit(Frame {
-                        data: frame.data,
-                        rtp_timestamp: frame.rtp_timestamp,
-                        keyframe: frame.keyframe,
-                        width: frame.width,
-                        height: frame.height,
-                        first_packet: frame.first_packet,
-                        completed: frame.completed,
-                    });
-                }
-            }),
-            Arc::new(move |error| failed.fail(error)),
-        )
-        .await?;
+        let on_frame: FrameCallback = Arc::new(move |frame: ReceivedFrame| {
+            if let Some(presenter) = frames.upgrade() {
+                presenter.submit(Frame {
+                    data: frame.data,
+                    rtp_timestamp: frame.rtp_timestamp,
+                    keyframe: frame.keyframe,
+                    width: frame.width,
+                    height: frame.height,
+                    first_packet: frame.first_packet,
+                    completed: frame.completed,
+                });
+            }
+        });
+        let on_error: ErrorCallback = Arc::new(move |error| failed.fail(error));
+        let (receiver, answer) = if presenter.cursor_available() {
+            let _ = shared.cursor_presenter.set(Arc::downgrade(&presenter));
+            let cursor = Arc::clone(&shared);
+            Receiver::answer_with_cursor(
+                offer,
+                on_frame,
+                on_error,
+                Arc::new(move |sample| cursor.update_cursor(sample)),
+            )
+            .await?
+        } else {
+            Receiver::answer(offer, on_frame, on_error).await?
+        };
         let receiver = Arc::new(receiver);
         let _ = keyframes.set(Arc::downgrade(&receiver));
         tauri::async_runtime::spawn(report(
@@ -261,12 +340,17 @@ impl NativeViewer {
     /// Keeps the picture window on `rect` of the viewer's client area, and
     /// visible there if `shown` and a picture exists; hidden, the page's own
     /// status shows through. Without a rectangle it is only hidden.
-    pub fn place(&self, rect: Option<Rect>, shown: bool) {
+    pub fn place(&self, rect: Option<Rect>, shown: bool, toolbar_top: Option<i32>) {
         let status = self.status();
         match rect {
-            Some(rect) => self
-                .presenter
-                .place(rect, shown && status.playing && status.error.is_none()),
+            Some(rect) => {
+                self.presenter
+                    .place(rect, shown && status.playing && status.error.is_none());
+                let height = toolbar_top
+                    .map(|top| (top - rect.y).max(0))
+                    .filter(|h| *h < rect.height);
+                self.presenter.clip_height(height);
+            }
             None => self.presenter.hide(),
         }
     }
@@ -303,6 +387,10 @@ async fn report(label: String, presenter: Weak<Presenter>, receiver: Weak<Receiv
             window_ms = (seconds * 1000.0).round() as u64,
             presented_fps = %format!("{:.1}", stats.presented as f64 / seconds),
             received_fps = %format!("{:.1}", (b.assembly.frames - a.assembly.frames) as f64 / seconds),
+            picture_px = ?stats.picture,
+            client_px = ?stats.client,
+            destination_px = ?stats.destination,
+            scaled_frames = stats.scaled,
             mbit_per_s = %format!("{:.2}", (b.bytes - a.bytes) as f64 * 8.0 / seconds / 1e6),
             presented = stats.presented,
             decoded = stats.decoded,
@@ -386,6 +474,7 @@ mod tests {
             geometry: geometry(1, None),
             picture: None,
             error: None,
+            cursor: CursorState::default(),
             status: Status::default(),
             closed: false,
         };
@@ -417,6 +506,47 @@ mod tests {
         assert!(!state.refresh(), "only the first failure is reported");
         assert_eq!(state.status.error.as_deref(), Some("first"));
         assert_eq!(state.status.sequence, 5, "one step per reported change");
+    }
+
+    #[test]
+    fn cursor_waits_for_matching_video_geometry_and_reuses_its_bitmap() {
+        let mut cursor = CursorState::default();
+        let mut status = Status {
+            playing: true,
+            presented_revision: 1,
+            ..Status::default()
+        };
+        let image = Arc::new(SourceBitmap {
+            width: 1,
+            height: 1,
+            hot_x: 0,
+            hot_y: 0,
+            bgra: Arc::from([0, 0, 0, 255]),
+        });
+        cursor.update(Some((
+            2,
+            CursorSample::Visible {
+                x: 10,
+                y: 3,
+                bitmap: Arc::clone(&image),
+            },
+        )));
+        assert!(cursor.visible(&status).is_none());
+        status.presented_revision = 2;
+        let first = cursor.visible(&status).unwrap();
+        cursor.update(Some((
+            2,
+            CursorSample::Visible {
+                x: 20,
+                y: 3,
+                bitmap: image,
+            },
+        )));
+        let newest = cursor.visible(&status).unwrap();
+        assert_eq!(newest.x, 20);
+        assert!(Arc::ptr_eq(&newest.bitmap, &first.bitmap));
+        cursor.update(Some((2, CursorSample::Hidden)));
+        assert!(cursor.visible(&status).is_none());
     }
 
     #[test]

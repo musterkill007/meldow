@@ -29,6 +29,7 @@ export function ViewerApp() {
   const [presentedRevision, setPresentedRevision] = useState(0);
   const [inputCompatible, setInputCompatible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
+  const [controls, setControls] = useState(false);
   const [transport, setTransport] = useState<ViewerTransport>('follow');
   // Who receives the stream: unknown until attached, then the window itself
   // (a native picture above this page) or this page's own receiver.
@@ -36,13 +37,16 @@ export function ViewerApp() {
   const [nativeStatus, setNativeStatus] = useState<NativeStatus | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLElement>(null);
   const lastFrame = useRef<{ width: number; height: number; rtpTimestamp?: number } | null>(null);
   const native = receiver === 'native';
   // The native picture is the only witness of what it shows.
   const showing = native ? !!nativeStatus?.playing && !nativeStatus.error : playing;
   const shownRevision = native ? nativeStatus?.presented_revision ?? 0 : presentedRevision;
-  const state = useRef({ session, playing: showing, error, presentedRevision: shownRevision, transport, native });
-  state.current = { session, playing: showing, error, presentedRevision: shownRevision, transport, native };
+  const ended = session?.state === 'closed' || session?.state === 'failed';
+  const overlay = fullscreen && (controls || ended || !!error);
+  const state = useRef({ session, playing: showing, error, presentedRevision: shownRevision, transport, native, overlay });
+  state.current = { session, playing: showing, error, presentedRevision: shownRevision, transport, native, overlay };
 
   const publishBounds = useCallback(() => {
     const element = video.current;
@@ -53,9 +57,12 @@ export function ViewerApp() {
     const rect = pictureRect({ x: box.x, y: box.y, width: box.width, height: box.height },
       element.videoWidth || current.geometry.width, element.videoHeight || current.geometry.height);
     if (!rect) return;
-    void viewer.bounds({ rect, viewport_width: window.innerWidth, viewport_height: window.innerHeight,
+    // innerWidth and innerHeight round fractional CSS pixels before DPI conversion.
+    const viewport = document.documentElement.getBoundingClientRect();
+    void viewer.bounds({ rect, viewport_width: viewport.width || window.innerWidth, viewport_height: viewport.height || window.innerHeight,
+      overlay_height: state.current.overlay ? toolbar.current?.getBoundingClientRect().height ?? 0 : 0,
       geometry_revision: current.geometry.revision,
-      media_ready: ready && !failure && document.visibilityState === 'visible'
+      media_ready: ready && !failure && !state.current.overlay && document.visibilityState === 'visible'
         && revision === current.geometry.revision && current.state === 'ready'
         // A native picture reports its revision only for a picture of the geometry's size.
         && (nativePicture || (element.videoWidth === current.geometry.width
@@ -68,6 +75,7 @@ export function ViewerApp() {
     let stopped = false;
     let unlisten: (() => void) | undefined;
     let unlistenNative: (() => void) | undefined;
+    let unlistenToolbar: (() => void) | undefined;
     let pending: WindowSession | null = null;
     const stopReveal = revealWhenReady(() => { void shell.ready(); });
     document.documentElement.dataset.view = 'viewer';
@@ -84,6 +92,11 @@ export function ViewerApp() {
         if (!stopped) setNativeStatus(current => newerNativeStatus(current, event.payload));
       });
       if (stopped) { unlistenNative(); return; }
+      // A native child window or the remote input route can consume pointer events.
+      unlistenToolbar = await listen<boolean>('viewer-toolbar', event => {
+        if (!stopped) setControls(event.payload);
+      });
+      if (stopped) { unlistenToolbar(); return; }
       const attached = await viewer.attach();
       if (stopped) return;
       setLanguage(attached.language);
@@ -94,10 +107,34 @@ export function ViewerApp() {
       setSession(current => retainInitialOffer(current,
         pending ? retainInitialOffer(attached.session, pending) : attached.session));
     })().catch(() => { if (!stopped) setError(tr('无法打开共享窗口')); });
-    return () => { stopped = true; stopReveal(); unlisten?.(); unlistenNative?.(); };
+    return () => { stopped = true; stopReveal(); unlisten?.(); unlistenNative?.(); unlistenToolbar?.(); };
   }, []);
 
-  const ended = session?.state === 'closed' || session?.state === 'failed';
+  const changeFullscreen = useCallback((next: boolean) => {
+    void viewer.fullscreen(next).then(() => {
+      setControls(false);
+      setFullscreen(next);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.repeat) changeFullscreen(false);
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (event.buttons) return;
+      const bottom = window.innerHeight - event.clientY;
+      if (bottom <= 6) setControls(true);
+      else if (bottom > 48) setControls(false);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointermove', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointermove', onPointer);
+    };
+  }, [fullscreen, changeFullscreen]);
   useEffect(() => {
     const element = video.current;
     if (receiver !== 'page' || !element || !session?.id || ended) return;
@@ -199,7 +236,7 @@ export function ViewerApp() {
       document.removeEventListener('visibilitychange', publishBounds);
     };
   }, [publishBounds]);
-  useEffect(publishBounds, [session, showing, error, shownRevision, transport, native, publishBounds]);
+  useEffect(publishBounds, [session, showing, error, shownRevision, transport, native, fullscreen, overlay, publishBounds]);
 
   // A Mac of the first release shares one window and keeps its own size.
   const display = session?.display ?? false;
@@ -207,7 +244,7 @@ export function ViewerApp() {
     : session?.state === 'closed' ? (display ? tr('扩展屏已结束') : tr('窗口共享已结束'))
     : !showing ? (display ? tr('正在连接扩展屏…') : tr('正在连接共享窗口…')) : null);
   const name = session ? (display ? tr('{0} 的扩展屏', session.source_window.app_name) : session.source_window.app_name) : 'Oink';
-  return <OinkProvider defaultTheme="dark" locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer">
+  return <OinkProvider defaultTheme="dark" locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer" data-fullscreen={fullscreen}>
     <div className="window-viewer__stage" ref={stage}>
       <video ref={video} autoPlay muted playsInline disablePictureInPicture
         aria-label={display ? name : session?.source_window.title || tr('共享窗口')}
@@ -219,17 +256,14 @@ export function ViewerApp() {
         {session?.error && <p className="window-viewer__detail">{shareErrorText(session.error)}</p>}
       </div>}
     </div>
-    <footer className="window-viewer__toolbar">
+    <footer ref={toolbar} className="window-viewer__toolbar" hidden={fullscreen && !overlay}>
       <span title={display ? name : session?.source_window.title}>{name}</span>
       {!inputCompatible && <span role="status">{tr('请更新系统浏览器组件以启用窗口控制')}</span>}
       <span className="window-viewer__actions">
         {display && <Segmented<ViewerTransport> size="sm" aria-label={tr('传输分辨率')} value={transport} disabled={ended}
           onChange={setTransport}
           options={[{ value: 'follow', label: tr('跟随窗口') }, { value: 'fixed_1080p', label: tr('固定 1080p') }]} />}
-        {!ended && <Button size="sm" onClick={() => {
-          const next = !fullscreen;
-          void viewer.fullscreen(next).then(() => setFullscreen(next)).catch(() => {});
-        }}>
+        {(!ended || fullscreen) && <Button size="sm" onClick={() => changeFullscreen(!fullscreen)}>
           {fullscreen ? tr('退出全屏') : tr('全屏')}
         </Button>}
         <Button size="sm" onClick={() => { void viewer.stop().catch(() => { void shell.close(); }); }}>

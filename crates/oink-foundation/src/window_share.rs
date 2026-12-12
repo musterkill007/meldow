@@ -13,7 +13,10 @@ pub const CAPABILITY: &str = "oink.window-share/1";
 pub const DISPLAY_CAPABILITY: &str = "oink.display-extension/1";
 pub const MAX_SDP_BYTES: usize = 8 * 1024;
 
-/// Largest encoded frame; also the largest extended display in points.
+/// Older viewers validate the two dimensions independently.
+pub const FLEXIBLE_VIDEO_CAPABILITY: &str = "oink.display-geometry/1";
+pub const MAX_VIDEO_EDGE: u32 = 4096;
+/// Keep the same pixel budget in landscape and portrait.
 pub const MAX_VIDEO: (u32, u32) = (3840, 2160);
 /// Smallest extended display in points; a smaller viewer is letterboxed.
 pub const MIN_SCREEN_POINTS: (u32, u32) = (640, 400);
@@ -77,8 +80,9 @@ impl WindowGeometry {
             && self.rect.valid()
             && self.width > 0
             && self.height > 0
-            && self.width <= MAX_VIDEO.0
-            && self.height <= MAX_VIDEO.1
+            && self.width <= MAX_VIDEO_EDGE
+            && self.height <= MAX_VIDEO_EDGE
+            && self.width * self.height <= MAX_VIDEO.0 * MAX_VIDEO.1
     }
 }
 
@@ -99,26 +103,76 @@ impl ViewerSize {
     }
 }
 
-/// Extended-display size in points: the viewer's size in its own logical pixels,
-/// so interface elements look the same size on both machines.
-pub fn screen_points(viewer: ViewerSize) -> (u32, u32) {
-    let fit = |pixels: u32, min: u32, max: u32| ((pixels as f64 / viewer.scale).round() as u32).clamp(min, max);
-    (
-        fit(viewer.width, MIN_SCREEN_POINTS.0, MAX_VIDEO.0),
-        fit(viewer.height, MIN_SCREEN_POINTS.1, MAX_VIDEO.1),
-    )
+/// A single decision for macOS display configuration and video capture.
+/// Never stretch one axis independently when fitting a larger desktop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayMode {
+    pub points: (u32, u32),
+    pub density: u32,
+    pub pixels: (u32, u32),
 }
 
-/// Encoded frame size for an extended display: the viewer's physical pixels when
-/// known (no rescaling on the receiver), otherwise the display's point size,
-/// keeping the display's aspect ratio, within [`MAX_VIDEO`], with even sides.
+fn fit_video(width: u32, height: u32, flexible: bool) -> (u32, u32) {
+    let (w, h) = (width.max(2) as f64, height.max(2) as f64);
+    let (max_w, max_h) = if flexible {
+        (MAX_VIDEO_EDGE, MAX_VIDEO_EDGE)
+    } else {
+        MAX_VIDEO
+    };
+    let scale = 1.0_f64
+        .min(max_w as f64 / w)
+        .min(max_h as f64 / h)
+        .min(((MAX_VIDEO.0 * MAX_VIDEO.1) as f64 / (w * h)).sqrt());
+    let even = |v: f64| ((v * scale) as u32 & !1).max(2);
+    (even(w), even(h))
+}
+
+impl ViewerSize {
+    pub fn display_mode(self, flexible: bool) -> DisplayMode {
+        let (width, height) = fit_video(self.width, self.height, flexible);
+        let (min_w, min_h) = MIN_SCREEN_POINTS;
+        // Prefer native pixels to upsampling a 1x desktop. A small window
+        // can switch to 1x when a Retina desktop would no longer fit.
+        let density = if self.scale >= 1.4 && width >= min_w * 2 && height >= min_h * 2 {
+            2
+        } else {
+            1
+        };
+        if width >= min_w && height >= min_h {
+            return DisplayMode {
+                points: (width / density, height / density),
+                density,
+                pixels: (width, height),
+            };
+        }
+        // Very small windows display a scaled desktop. Bound extreme aspect
+        // ratios as well, so dragging to a sliver never creates a huge display.
+        let grow = (min_w as f64 / width as f64).max(min_h as f64 / height as f64);
+        let points = (
+            ((width as f64 * grow).round() as u32).clamp(min_w, MAX_VIDEO_EDGE),
+            ((height as f64 * grow).round() as u32).clamp(min_h, MAX_VIDEO_EDGE),
+        );
+        DisplayMode {
+            points,
+            density: 1,
+            pixels: if points.0 == MAX_VIDEO_EDGE || points.1 == MAX_VIDEO_EDGE {
+                encode_size(points, Some(ViewerSize { width, height, ..self }))
+            } else {
+                (width, height)
+            },
+        }
+    }
+}
+
+pub fn screen_points(viewer: ViewerSize) -> (u32, u32) {
+    viewer.display_mode(true).points
+}
+
+/// Fit an existing display in both dimensions of the available picture area.
 pub fn encode_size(points: (u32, u32), viewer: Option<ViewerSize>) -> (u32, u32) {
     let (pw, ph) = (points.0.max(2) as f64, points.1.max(2) as f64);
-    let target = viewer.map_or(pw, |v| v.width as f64);
-    let mut scale = target / pw;
-    scale = scale.min(MAX_VIDEO.0 as f64 / pw).min(MAX_VIDEO.1 as f64 / ph);
-    let even = |value: f64| ((value.floor() as u32) / 2 * 2).max(2);
-    (even(pw * scale), even(ph * scale))
+    let scale = viewer.map_or(1.0, |v| (v.width as f64 / pw).min(v.height as f64 / ph));
+    fit_video((pw * scale) as u32, (ph * scale) as u32, true)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,13 +371,77 @@ mod tests {
         assert!(!input.valid());
     }
     #[test]
-    fn extended_display_follows_viewer_logical_size_within_bounds() {
+    fn extended_display_is_never_scaled_by_a_fraction() {
         let viewer = |width, height, scale| ViewerSize { width, height, scale };
         assert_eq!(screen_points(viewer(2560, 1440, 1.0)), (2560, 1440));
-        assert_eq!(screen_points(viewer(2560, 1440, 1.5)), (1707, 960));
+        // A 2K monitor at 125 %, full screen under the 44 px viewer toolbar.
+        assert_eq!(screen_points(viewer(2560, 1385, 1.25)), (2560, 1384));
+        assert_eq!(screen_points(viewer(2560, 1440, 1.5)), (1280, 720));
+        assert_eq!(screen_points(viewer(3840, 2160, 1.5)), (1920, 1080));
         assert_eq!(screen_points(viewer(3840, 2160, 2.0)), (1920, 1080));
-        assert_eq!(screen_points(viewer(300, 200, 1.0)), MIN_SCREEN_POINTS);
-        assert_eq!(screen_points(viewer(8000, 5000, 1.0)), MAX_VIDEO);
+        assert_eq!(screen_points(viewer(5120, 2880, 2.5)), (1920, 1080));
+        assert_eq!(screen_points(viewer(300, 200, 1.0)), (640, 427));
+        assert_eq!(screen_points(viewer(8000, 5000, 1.0)), (3642, 2276));
+        // Capture has the same dimensions as the chosen backing store.
+        for (width, height, scale) in [
+            (2560, 1385, 1.25),
+            (1601, 901, 1.0),
+            (3840, 2160, 1.75),
+            (2879, 1619, 1.5),
+        ] {
+            let points = screen_points(viewer(width, height, scale));
+            let encoded = encode_size(points, Some(viewer(width, height, scale)));
+            let density = if scale >= 1.4 { 2 } else { 1 };
+            assert_eq!(
+                encoded,
+                (points.0 * density, points.1 * density),
+                "{width}×{height} at {scale}"
+            );
+        }
+    }
+    #[test]
+    fn flexible_video_preserves_portrait_ultrawide_and_small_window_aspects() {
+        let mode = |width, height, scale| ViewerSize { width, height, scale }.display_mode(true);
+        for (width, height, scale) in [
+            (1920, 1080, 1.0),
+            (2560, 1440, 1.25),
+            (3440, 1440, 1.25),
+            (2160, 3840, 2.0),
+            (3840, 2160, 1.5),
+            (4096, 1440, 1.0),
+            (1080, 1920, 1.5),
+        ] {
+            let m = mode(width, height, scale);
+            assert_eq!(m.pixels, (width, height));
+            assert_eq!((m.points.0 * m.density, m.points.1 * m.density), m.pixels);
+        }
+        assert_eq!(mode(5120, 1440, 1.0).pixels, (4096, 1152));
+        assert_eq!(mode(7680, 4320, 2.0).pixels, MAX_VIDEO);
+        assert_eq!(mode(480, 270, 1.25).pixels, (480, 270));
+        let portrait = ViewerSize {
+            width: 2160,
+            height: 3840,
+            scale: 2.0,
+        };
+        assert_eq!(portrait.display_mode(false).pixels, (1214, 2160));
+        for flexible in [true, false] {
+            for width in [1, 31, 320, 639, 640, 1080, 1511, 2160, 3840, 4096, 5120, 16384] {
+                for height in [1, 399, 400, 801, 1440, 2160, 3440, 4096, 16384] {
+                    let m = ViewerSize {
+                        width,
+                        height,
+                        scale: 1.75,
+                    }
+                    .display_mode(flexible);
+                    let (w, h) = m.pixels;
+                    assert!(w >= 2 && h >= 2 && w % 2 == 0 && h % 2 == 0);
+                    assert!(w <= MAX_VIDEO_EDGE && h <= MAX_VIDEO_EDGE && w * h <= MAX_VIDEO.0 * MAX_VIDEO.1);
+                    assert!(flexible || (w <= MAX_VIDEO.0 && h <= MAX_VIDEO.1));
+                    assert!(m.points.0 >= 640 && m.points.1 >= 400);
+                    assert!(w <= width.max(2) && h <= height.max(2));
+                }
+            }
+        }
     }
     #[test]
     fn encode_size_matches_viewer_pixels_and_stays_even_and_bounded() {

@@ -4,6 +4,7 @@
 //! never opens a command listener or sends media before WebRTC negotiation.
 
 pub mod capture;
+pub mod cursor;
 pub mod receiver;
 #[cfg(any(target_os = "macos", windows))]
 mod route;

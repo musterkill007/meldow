@@ -19,6 +19,7 @@ fn main() {
         "CoreMedia",
         "CoreVideo",
         "CoreGraphics",
+        "IOKit",
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }

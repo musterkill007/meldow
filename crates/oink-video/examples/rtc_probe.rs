@@ -129,7 +129,6 @@ mod probe {
     use anyhow::{Context, Result, bail, ensure};
     use oink_foundation::window_share::{
         DEFAULT_SCREEN_POINTS, MAX_SDP_BYTES, ViewerSize, WindowGeometry, WindowInfo, WindowRect, encode_size,
-        screen_points,
     };
     use oink_video::{
         Sender,
@@ -410,14 +409,15 @@ mod probe {
             scale: value("scale").map_or(Ok(1.0), |s| s.parse())?,
         };
         ensure!(viewer.valid(), "invalid viewer size");
-        let points = screen_points(viewer);
+        let mode = viewer.display_mode(true);
+        let points = mode.points;
         let display = Arc::clone(&extended);
         let rect = tokio::task::spawn_blocking(move || -> Result<WindowRect> {
-            display.display.resize(points)?;
+            display.display.resize_with_density(points, mode.density)?;
             display.display.bounds().context("extended display has no bounds")
         })
         .await??;
-        let (width, height) = encode_size(points, Some(viewer));
+        let (width, height) = mode.pixels;
         let revision = {
             let mut revision = extended.revision.lock().unwrap();
             *revision += 1;

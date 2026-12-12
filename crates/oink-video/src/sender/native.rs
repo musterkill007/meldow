@@ -1,4 +1,6 @@
 use crate::capture::{self, CaptureSession, EncodedFrame};
+use crate::cursor::{CHANNEL_LABEL, CursorBitmap, CursorMessage, CursorSample};
+use crate::receiver::CURSOR_SDP_HINT;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use oink_foundation::window_share::{MAX_SDP_BYTES, WindowGeometry};
 use rtc::ice::mdns::MulticastDnsMode;
@@ -22,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
+use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelInit};
 use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
 use webrtc::media_stream::track_local::{TrackLocal, TrackLocalEvent};
 use webrtc::peer_connection::{
@@ -31,7 +34,11 @@ use webrtc::peer_connection::{
 };
 use webrtc::rtp_transceiver::RtpSender;
 
-const FRAME_QUEUE_LIMIT: usize = 2;
+// Drain immediately. One extra slot absorbs a brief stall writing a large
+// sample without forcing another IDR. Never let the backlog grow unbounded.
+const FRAME_QUEUE_LIMIT: usize = 3;
+/// Allow time for an in-flight forced frame before asking the encoder again.
+const IDR_RETRY: Duration = Duration::from_millis(100);
 /// Header extension that tells a browser receiver how long to hold frames.
 const PLAYOUT_DELAY_URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
 /// Minimum and maximum playout delay of zero: decode and show each frame as
@@ -47,10 +54,18 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const RATE_WINDOW: Duration = Duration::from_secs(10);
 /// The capture and encoder target (`OINK_FRAME_RATE` natively); never reported as a measurement.
 const FRAME_RATE: u32 = 60;
+const CURSOR_STARTUP_GRACE: Duration = Duration::from_secs(2);
+const CURSOR_POLL_INTERVAL: Duration = Duration::from_micros(8_333);
+const CURSOR_POSITION_REFRESH: Duration = Duration::from_millis(200);
+const CURSOR_IMAGE_RETRY: Duration = Duration::from_millis(70);
+const CURSOR_BACKLOG_TIMEOUT: Duration = Duration::from_secs(1);
+/// Room for one complete bitmap. Motion has a separate, much lower cap.
+const CURSOR_BUFFER_LIMIT: usize = 20 * 1024;
+const CURSOR_MOTION_BUFFER_LIMIT: usize = 64;
 
 type ErrorCallback = Arc<dyn Fn(String) + Send + Sync>;
 type GeometryCallback = Arc<dyn Fn(WindowGeometry) + Send + Sync>;
-type CaptureOwner = Arc<Mutex<Option<CaptureSession>>>;
+type CaptureOwner = Arc<Mutex<Option<Arc<CaptureSession>>>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ConnectionState {
@@ -61,6 +76,7 @@ enum ConnectionState {
 
 struct State {
     closed: AtomicBool,
+    cursor_advertised: AtomicBool,
     connection: watch::Sender<ConnectionState>,
     gathering: watch::Sender<bool>,
     on_error: ErrorCallback,
@@ -153,6 +169,7 @@ pub struct Sender {
     state: Arc<State>,
     capture: CaptureOwner,
     frames: Arc<FrameQueue>,
+    cursor_geometry: Option<watch::Sender<WindowGeometry>>,
     task: Mutex<Option<JoinHandle<()>>>,
     reporter: Mutex<Option<JoinHandle<()>>>,
     signaling: tokio::sync::Mutex<Signaling>,
@@ -186,7 +203,16 @@ impl Sender {
     ) -> Result<Self> {
         let bind = crate::route::media_bind_address(peer_address).context("cannot select a route for window video")?;
         tracing::info!(%peer_address, requested_bind = %bind, "window video route selected");
-        let sender = Self::new(bind, on_geometry, on_error).await?;
+        let (cursor_geometry, cursor_rect) = watch::channel(geometry);
+        let mut sampler = capture::CursorSampler::new(display);
+        let cursor = CursorSource {
+            rect: cursor_rect,
+            sample: Some(Box::new(move |geometry| sampler.sample(geometry))),
+            #[cfg(feature = "test-support")]
+            fixture: false,
+        };
+        let mut sender = Self::new(bind, on_geometry, on_error, Some(cursor)).await?;
+        sender.cursor_geometry = Some(cursor_geometry);
         *lock(&sender.state.size) = (geometry.width, geometry.height);
         let frames = Arc::clone(&sender.frames);
         let state = Arc::clone(&sender.state);
@@ -214,7 +240,7 @@ impl Sender {
                 {
                     let mut owner = lock(&sender.capture);
                     if !sender.state.closed.load(Ordering::Acquire) {
-                        *owner = pending.take();
+                        *owner = pending.take().map(Arc::new);
                     }
                 }
                 if let Some(capture) = pending {
@@ -231,12 +257,18 @@ impl Sender {
         }
     }
 
-    async fn new(bind: SocketAddr, on_geometry: GeometryCallback, on_error: ErrorCallback) -> Result<Self> {
+    async fn new(
+        bind: SocketAddr,
+        on_geometry: GeometryCallback,
+        on_error: ErrorCallback,
+        cursor: Option<CursorSource>,
+    ) -> Result<Self> {
         let runtime = tokio::runtime::Handle::try_current().context("window video needs the agent runtime")?;
         let (connection_state, _) = watch::channel(ConnectionState::Pending);
         let (gathering, _) = watch::channel(false);
         let state = Arc::new(State {
             closed: AtomicBool::new(false),
+            cursor_advertised: AtomicBool::new(false),
             connection: connection_state,
             gathering,
             on_error,
@@ -303,6 +335,7 @@ impl Sender {
                 .with_interceptor_registry(registry)
                 .with_handler(Arc::new(Handler(Arc::clone(&state))))
                 .with_setting_engine(media_settings())
+                .with_data_channel_send_buffer_limit(CURSOR_BUFFER_LIMIT)
                 // One kernel-selected route to the authenticated peer; never expand
                 // wildcard binds across unrelated VPN or virtual interfaces.
                 .with_udp_addrs(vec![bind])
@@ -339,6 +372,22 @@ impl Sender {
                 return Err(error.into());
             }
         };
+        let cursor = if let Some(source) = cursor {
+            let options = RTCDataChannelInit {
+                ordered: false,
+                max_retransmits: Some(0),
+                ..Default::default()
+            };
+            match connection.create_data_channel(CHANNEL_LABEL, Some(options)).await {
+                Ok(channel) => Some(CursorLink { channel, source }),
+                Err(error) => {
+                    tracing::debug!(%error, "window cursor channel unavailable");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let frames = Arc::new(FrameQueue::default());
         let capture: CaptureOwner = Arc::new(Mutex::new(None));
         let reporter = tokio::spawn(report_rates(
@@ -356,12 +405,14 @@ impl Sender {
             ssrc,
             markers,
             playout_delay_id,
+            cursor,
         }));
         Ok(Self {
             connection,
             state,
             capture,
             frames,
+            cursor_geometry: None,
             task: Mutex::new(Some(task)),
             reporter: Mutex::new(Some(reporter)),
             signaling: tokio::sync::Mutex::new(Signaling::default()),
@@ -424,6 +475,10 @@ impl Sender {
             return Ok(());
         }
         let answer = RTCSessionDescription::answer(sdp.clone()).context("invalid window video answer")?;
+        // Applying the answer may publish Connected before it returns.
+        self.state
+            .cursor_advertised
+            .store(sdp.lines().any(|line| line == CURSOR_SDP_HINT), Ordering::Release);
         self.connection.set_remote_description(answer).await?;
         tracing::info!(candidates = ?candidate_summary(&sdp), "window video answer applied");
         signaling.answer = Some(sdp);
@@ -442,6 +497,9 @@ impl Sender {
                 .resize(geometry)?;
         }
         *lock(&self.state.size) = (geometry.width, geometry.height);
+        if let Some(cursor_geometry) = &self.cursor_geometry {
+            cursor_geometry.send_replace(geometry);
+        }
         self.frames.recover();
         Ok(())
     }
@@ -467,7 +525,37 @@ impl Sender {
     /// screen capture. Available only to explicitly enabled verification tools.
     #[cfg(feature = "test-support")]
     pub async fn from_encoded(on_geometry: GeometryCallback, on_error: ErrorCallback) -> Result<(Self, EncodedInput)> {
-        let sender = Self::new(SocketAddr::from(([127, 0, 0, 1], 0)), on_geometry, on_error).await?;
+        Self::from_encoded_source(on_geometry, on_error, None).await
+    }
+
+    /// Supplies fixture video and a sampled cursor without opening screen capture.
+    #[cfg(feature = "test-support")]
+    pub async fn from_encoded_with_cursor(
+        geometry: WindowGeometry,
+        sample: impl FnMut(WindowGeometry) -> Option<CursorSample> + Send + 'static,
+        on_geometry: GeometryCallback,
+        on_error: ErrorCallback,
+    ) -> Result<(Self, EncodedInput)> {
+        let (_, rect) = watch::channel(geometry);
+        Self::from_encoded_source(
+            on_geometry,
+            on_error,
+            Some(CursorSource {
+                rect,
+                sample: Some(Box::new(sample)),
+                fixture: true,
+            }),
+        )
+        .await
+    }
+
+    #[cfg(feature = "test-support")]
+    async fn from_encoded_source(
+        on_geometry: GeometryCallback,
+        on_error: ErrorCallback,
+        cursor: Option<CursorSource>,
+    ) -> Result<(Self, EncodedInput)> {
+        let sender = Self::new(SocketAddr::from(([127, 0, 0, 1], 0)), on_geometry, on_error, cursor).await?;
         let input = EncodedInput {
             frames: Arc::clone(&sender.frames),
             state: Arc::clone(&sender.state),
@@ -649,6 +737,215 @@ impl Interceptor for WireLoss {
     fn unbind_remote_stream(&mut self, _info: &StreamInfo) {}
 }
 
+type SampleCursor = Box<dyn FnMut(WindowGeometry) -> Option<CursorSample> + Send>;
+
+struct CursorSource {
+    rect: watch::Receiver<WindowGeometry>,
+    sample: Option<SampleCursor>,
+    #[cfg(feature = "test-support")]
+    fixture: bool,
+}
+
+impl CursorSource {
+    async fn sample(&mut self, geometry: WindowGeometry) -> Option<CursorSample> {
+        let mut sampler = self.sample.take()?;
+        let (sampler, sample) = tokio::task::spawn_blocking(move || {
+            let sample = sampler(geometry);
+            (sampler, sample)
+        })
+        .await
+        .ok()?;
+        self.sample = Some(sampler);
+        sample
+    }
+
+    async fn set_embedded(&mut self, capture: &CaptureOwner, embedded: bool) -> Result<()> {
+        #[cfg(feature = "test-support")]
+        if self.fixture {
+            return Ok(());
+        }
+        let session = lock(capture).clone().context("display capture is not running")?;
+        tokio::task::spawn_blocking(move || session.set_embedded_cursor(embedded))
+            .await
+            .context("cursor configuration worker failed")?
+    }
+}
+
+struct CursorLink {
+    channel: Arc<dyn DataChannel>,
+    source: CursorSource,
+}
+
+impl CursorLink {
+    async fn prepare(mut self, state: &State, capture: &CaptureOwner) -> Option<Self> {
+        if !state.cursor_advertised.load(Ordering::Acquire) {
+            let _ = self.channel.close().await;
+            return None;
+        }
+        let ready = tokio::select! {
+            _ = state.closed() => false,
+            result = tokio::time::timeout(CURSOR_STARTUP_GRACE, wait_for_cursor_ready(self.channel.as_ref())) => {
+                result.unwrap_or(false)
+            }
+        };
+        if ready {
+            let geometry = *self.source.rect.borrow();
+            if self.source.sample(geometry).await.is_some() {
+                match self.source.set_embedded(capture, false).await {
+                    Ok(()) => {
+                        tracing::info!("window cursor is sent independently of video");
+                        return Some(self);
+                    }
+                    Err(error) => tracing::warn!(%error, "could not enable independent window cursor"),
+                }
+            }
+        }
+        let _ = self.channel.close().await;
+        None
+    }
+
+    async fn publish(mut self, state: &State, capture: &CaptureOwner, frames: &FrameQueue) {
+        let mut ticker = tokio::time::interval(CURSOR_POLL_INTERVAL);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut latest = CursorPublisher::default();
+        let mut last_progress = Instant::now();
+        loop {
+            tokio::select! {
+                _ = state.closed() => return,
+                event = self.channel.poll() => match event {
+                    Some(DataChannelEvent::OnMessage(message)) if !message.is_string => {
+                        if let Some(CursorMessage::ImageAck { id }) = CursorMessage::decode(&message.data) {
+                            latest.acknowledge_image(id);
+                        }
+                    }
+                    Some(DataChannelEvent::OnClosing | DataChannelEvent::OnClose) | None => break,
+                    _ => {}
+                },
+                _ = ticker.tick() => {
+                    let geometry = *self.source.rect.borrow_and_update();
+                    let Some(sample) = self.source.sample(geometry).await else { break };
+                    match latest.send(self.channel.as_ref(), geometry.revision, sample).await {
+                        Ok(true) => last_progress = Instant::now(),
+                        Ok(false) if last_progress.elapsed() < CURSOR_BACKLOG_TIMEOUT => {},
+                        _ => break,
+                    }
+                }
+            }
+        }
+        let _ = send_cursor(self.channel.as_ref(), &CursorMessage::Disabled).await;
+        let _ = self.channel.close().await;
+        if !state.closed.load(Ordering::Acquire) {
+            match self.source.set_embedded(capture, true).await {
+                Ok(()) => {
+                    frames.recover();
+                    frames.changed.notify_one();
+                    tracing::info!("window cursor returned to video");
+                }
+                Err(error) => tracing::warn!(%error, "could not restore cursor in window video"),
+            }
+        }
+    }
+}
+
+async fn wait_for_cursor_ready(channel: &dyn DataChannel) -> bool {
+    while let Some(event) = channel.poll().await {
+        match event {
+            DataChannelEvent::OnMessage(message)
+                if !message.is_string && matches!(CursorMessage::decode(&message.data), Some(CursorMessage::Ready)) =>
+            {
+                return true;
+            }
+            DataChannelEvent::OnClosing | DataChannelEvent::OnClose => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+type CursorPoint = Option<(u32, u16, u16)>;
+
+#[derive(Default)]
+struct CursorPublisher {
+    bitmap: Option<Arc<CursorBitmap>>,
+    bitmap_id: u32,
+    bitmap_sent: Option<Instant>,
+    bitmap_acknowledged: bool,
+    position: Option<(u64, CursorPoint, Instant)>,
+    sequence: u32,
+}
+
+impl CursorPublisher {
+    fn acknowledge_image(&mut self, id: u32) {
+        if self.bitmap_id == id {
+            self.bitmap_acknowledged = true;
+        }
+    }
+
+    /// False means the last unsent update can be replaced by the next sample.
+    async fn send(&mut self, channel: &dyn DataChannel, revision: u64, sample: CursorSample) -> Result<bool> {
+        if channel.outstanding_bytes().await? >= CURSOR_MOTION_BUFFER_LIMIT {
+            return Ok(false);
+        }
+        let now = Instant::now();
+        let point = match sample {
+            CursorSample::Hidden => None,
+            CursorSample::Visible { x, y, bitmap } => {
+                if self.bitmap.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &bitmap)) {
+                    self.bitmap = Some(Arc::clone(&bitmap));
+                    self.bitmap_id = self.bitmap_id.wrapping_add(1).max(1);
+                    self.bitmap_sent = None;
+                    self.bitmap_acknowledged = false;
+                }
+                if !self.bitmap_acknowledged
+                    && self
+                        .bitmap_sent
+                        .is_none_or(|sent| now.duration_since(sent) >= CURSOR_IMAGE_RETRY)
+                {
+                    let image = CursorMessage::Image {
+                        id: self.bitmap_id,
+                        bitmap: (*bitmap).clone(),
+                    };
+                    if !send_cursor(channel, &image).await? {
+                        return Ok(false);
+                    }
+                    self.bitmap_sent = Some(now);
+                }
+                Some((self.bitmap_id, x, y))
+            }
+        };
+        if self.position.is_some_and(|(last_revision, last_point, sent)| {
+            last_revision == revision && last_point == point && now.duration_since(sent) < CURSOR_POSITION_REFRESH
+        }) {
+            return Ok(true);
+        }
+        let sequence = self.sequence.wrapping_add(1);
+        if !send_cursor(
+            channel,
+            &CursorMessage::Position {
+                sequence,
+                revision,
+                point,
+            },
+        )
+        .await?
+        {
+            return Ok(false);
+        }
+        self.sequence = sequence;
+        self.position = Some((revision, point, now));
+        Ok(true)
+    }
+}
+
+async fn send_cursor(channel: &dyn DataChannel, message: &CursorMessage) -> Result<bool> {
+    let payload = message.encode();
+    match channel.try_send(payload.as_slice().into()).await {
+        Ok(()) => Ok(true),
+        Err(webrtc::error::Error::ErrSendBufferFull) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 struct MediaTask {
     connection: Arc<dyn PeerConnection>,
     state: Arc<State>,
@@ -659,6 +956,7 @@ struct MediaTask {
     ssrc: u32,
     markers: Arc<FrameMarkers>,
     playout_delay_id: Arc<AtomicU8>,
+    cursor: Option<CursorLink>,
 }
 
 async fn run_media(task: MediaTask) {
@@ -672,6 +970,7 @@ async fn run_media(task: MediaTask) {
         ssrc,
         markers,
         playout_delay_id,
+        cursor,
     } = task;
     let media = Media {
         state: &state,
@@ -683,13 +982,49 @@ async fn run_media(task: MediaTask) {
         markers: &markers,
         playout_delay_id: &playout_delay_id,
     };
-    if let Err(error) = send_frames(media).await {
-        state.fail(error.to_string());
+    match wait_connected(&state).await {
+        Ok(true) => {
+            let cursor = match cursor {
+                Some(cursor) => cursor.prepare(&state, &capture).await,
+                None => None,
+            };
+            let video = async {
+                if let Err(error) = send_frames(media).await {
+                    state.fail(error.to_string());
+                }
+            };
+            let cursor = async {
+                if let Some(cursor) = cursor {
+                    cursor.publish(&state, &capture, &frames).await;
+                }
+            };
+            tokio::join!(video, cursor);
+        }
+        Ok(false) => {}
+        Err(error) => state.fail(error.to_string()),
     }
     log_selected_pair_summary(connection.as_ref()).await;
     frames.close();
     stop_capture(&capture).await;
     let _ = connection.close().await;
+}
+
+async fn wait_connected(state: &State) -> Result<bool> {
+    let mut connection = state.connection.subscribe();
+    tokio::time::timeout(CONNECT_TIMEOUT, async {
+        loop {
+            match *connection.borrow_and_update() {
+                ConnectionState::Connected => return true,
+                ConnectionState::Closed => return false,
+                ConnectionState::Pending => {}
+            }
+            if connection.changed().await.is_err() {
+                return false;
+            }
+        }
+    })
+    .await
+    .context("window video connection timed out")
 }
 
 struct Media<'a> {
@@ -714,24 +1049,6 @@ async fn send_frames(media: Media<'_>) -> Result<()> {
         markers,
         playout_delay_id,
     } = media;
-    let mut connection = state.connection.subscribe();
-    let connected = tokio::time::timeout(CONNECT_TIMEOUT, async {
-        loop {
-            match *connection.borrow_and_update() {
-                ConnectionState::Connected => return true,
-                ConnectionState::Closed => return false,
-                ConnectionState::Pending => {}
-            }
-            if connection.changed().await.is_err() {
-                return false;
-            }
-        }
-    })
-    .await
-    .context("window video connection timed out")?;
-    if !connected {
-        return Ok(());
-    }
     let parameters = rtp_sender.get_parameters().await?.rtp_parameters;
     // Zero while the receiver did not accept the extension; it then buffers as it sees fit.
     let playout_delay = parameters
@@ -770,7 +1087,7 @@ async fn send_frames(media: Media<'_>) -> Result<()> {
             event = track.poll() => handle_feedback(event, frames)?,
             _ = std::future::ready(()) => {}
         }
-        if frames.request_keyframe.swap(false, Ordering::AcqRel)
+        if frames.take_keyframe_request()
             && let Some(capture) = lock(capture).as_ref()
         {
             capture.request_keyframe();
@@ -798,6 +1115,10 @@ async fn send_frames(media: Media<'_>) -> Result<()> {
                 result = tokio::time::timeout(WRITE_TIMEOUT, track.sample_writer(ssrc, payload_type).write_sample(&sample)) => {
                     result.context("window video send timed out")??;
                     frames.sent.fetch_add(1, Ordering::Relaxed);
+                    frames.sent_bytes.fetch_add(sample.data.len() as u64, Ordering::Relaxed);
+                    if queued.idr {
+                        frames.sent_keyframes.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
             }
             continue;
@@ -815,7 +1136,7 @@ fn handle_feedback(event: Option<TrackLocalEvent>, frames: &FrameQueue) -> Resul
         Some(TrackLocalEvent::OnRtcpPacket(packets))
             if packets.iter().any(|packet| is_keyframe_request(packet.as_ref())) =>
         {
-            frames.recover();
+            frames.on_keyframe_request();
         }
         Some(_) => {}
         None => bail!("window video track ended"),
@@ -922,7 +1243,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 struct FrameQueue {
     state: Mutex<Frames>,
     changed: Notify,
-    request_keyframe: AtomicBool,
     /// Encoded frames queued for sending.
     queued: AtomicU64,
     /// Encoded frames never sent: superseded while waiting for a keyframe, or
@@ -930,11 +1250,17 @@ struct FrameQueue {
     skipped: AtomicU64,
     /// Frames handed to the peer connection.
     sent: AtomicU64,
+    sent_bytes: AtomicU64,
+    sent_keyframes: AtomicU64,
+    overflows: AtomicU64,
+    keyframe_requests: AtomicU64,
+    skipped_waiting: AtomicU64,
 }
 
+#[derive(Default)]
 struct Frames {
     frames: VecDeque<QueuedFrame>,
-    awaiting_idr: bool,
+    chain: Chain,
     closed: bool,
     skipped_duration: Duration,
 }
@@ -942,15 +1268,29 @@ struct Frames {
 struct QueuedFrame {
     frame: EncodedFrame,
     skipped_duration: Duration,
+    idr: bool,
 }
 
-impl Default for Frames {
-    fn default() -> Self {
-        Self {
-            frames: VecDeque::new(),
-            awaiting_idr: true,
-            closed: false,
-            skipped_duration: Duration::ZERO,
+#[derive(Default, PartialEq, Eq)]
+enum Chain {
+    #[default]
+    NeedIdr,
+    Requested(Instant),
+    Ready,
+}
+
+impl Frames {
+    /// Keep the RTP clock continuous when unsent pictures are abandoned.
+    fn discard(&mut self, count: usize) {
+        for old in self.frames.drain(..count) {
+            self.skipped_duration = self
+                .skipped_duration
+                .saturating_add(old.frame.duration)
+                .saturating_add(old.skipped_duration);
+        }
+        if let Some(first) = self.frames.front_mut() {
+            first.skipped_duration = first.skipped_duration.saturating_add(self.skipped_duration);
+            self.skipped_duration = Duration::ZERO;
         }
     }
 }
@@ -969,28 +1309,38 @@ impl FrameQueue {
             return Ok(());
         }
         if state.frames.len() == FRAME_QUEUE_LIMIT {
-            self.skipped.fetch_add(state.frames.len() as u64, Ordering::Relaxed);
-            while let Some(old) = state.frames.pop_front() {
-                state.skipped_duration = state
-                    .skipped_duration
-                    .saturating_add(old.frame.duration)
-                    .saturating_add(old.skipped_duration);
+            self.overflows.fetch_add(1, Ordering::Relaxed);
+            // Keep the newest decodable suffix if a recovery IDR arrived
+            // during the stall. Never drop a P-frame and send its dependants.
+            let drop_count = if idr {
+                FRAME_QUEUE_LIMIT
+            } else {
+                state
+                    .frames
+                    .iter()
+                    .rposition(|queued| queued.idr)
+                    .filter(|index| *index > 0)
+                    .unwrap_or(FRAME_QUEUE_LIMIT)
+            };
+            self.skipped.fetch_add(drop_count as u64, Ordering::Relaxed);
+            state.discard(drop_count);
+            if state.frames.is_empty() {
+                state.chain = Chain::NeedIdr;
             }
-            state.awaiting_idr = true;
-            self.request_keyframe.store(true, Ordering::Release);
         }
-        if state.awaiting_idr && !idr {
+        if state.chain != Chain::Ready && !idr {
             self.skipped.fetch_add(1, Ordering::Relaxed);
+            self.skipped_waiting.fetch_add(1, Ordering::Relaxed);
             state.skipped_duration = state.skipped_duration.saturating_add(frame.duration);
-            self.request_keyframe.store(true, Ordering::Release);
         } else {
             self.queued.fetch_add(1, Ordering::Relaxed);
-            state.awaiting_idr = false;
+            state.chain = Chain::Ready;
             let skipped_duration = state.skipped_duration;
             state.skipped_duration = Duration::ZERO;
             state.frames.push_back(QueuedFrame {
                 frame,
                 skipped_duration,
+                idr,
             });
         }
         drop(state);
@@ -1002,17 +1352,40 @@ impl FrameQueue {
         lock(&self.state).frames.pop_front()
     }
 
+    fn take_keyframe_request(&self) -> bool {
+        let mut state = lock(&self.state);
+        match state.chain {
+            Chain::Ready => return false,
+            Chain::Requested(at) if at.elapsed() < IDR_RETRY => return false,
+            _ => {}
+        }
+        state.chain = Chain::Requested(Instant::now());
+        true
+    }
+
+    fn on_keyframe_request(&self) {
+        self.keyframe_requests.fetch_add(1, Ordering::Relaxed);
+        let mut state = lock(&self.state);
+        // PLI/FIR can race a local recovery. An unsent IDR already satisfies
+        // the request; keep it and the intact chain that follows.
+        if let Some(index) = state.frames.iter().rposition(|queued| queued.idr) {
+            self.skipped.fetch_add(index as u64, Ordering::Relaxed);
+            state.discard(index);
+        } else if state.chain == Chain::Ready {
+            self.invalidate(&mut state);
+        }
+    }
+
+    fn invalidate(&self, state: &mut Frames) {
+        let count = state.frames.len();
+        self.skipped.fetch_add(count as u64, Ordering::Relaxed);
+        state.discard(count);
+        state.chain = Chain::NeedIdr;
+    }
+
     fn recover(&self) {
         let mut state = lock(&self.state);
-        self.skipped.fetch_add(state.frames.len() as u64, Ordering::Relaxed);
-        while let Some(old) = state.frames.pop_front() {
-            state.skipped_duration = state
-                .skipped_duration
-                .saturating_add(old.frame.duration)
-                .saturating_add(old.skipped_duration);
-        }
-        state.awaiting_idr = true;
-        self.request_keyframe.store(true, Ordering::Release);
+        self.invalidate(&mut state);
         drop(state);
         self.changed.notify_one();
     }
@@ -1022,8 +1395,7 @@ impl FrameQueue {
         self.skipped.fetch_add(state.frames.len() as u64, Ordering::Relaxed);
         state.frames.clear();
         state.skipped_duration = Duration::ZERO;
-        state.awaiting_idr = true;
-        self.request_keyframe.store(true, Ordering::Release);
+        state.chain = Chain::NeedIdr;
         drop(state);
         self.changed.notify_one();
     }
@@ -1044,17 +1416,34 @@ pub struct VideoCounters {
     pub capture: capture::CaptureCounters,
     pub queued: u64,
     pub skipped: u64,
+    /// Encoded frames skipped while waiting for a decodable reference.
+    pub skipped_waiting: u64,
+    /// Full send queues, including ones recovered from an IDR already queued.
+    pub overflows: u64,
+    /// RTCP PLI/FIR events, including duplicates.
+    pub keyframe_requests: u64,
     pub sent: u64,
+    pub sent_keyframes: u64,
+    /// Encoded bytes accepted by WebRTC, before packetization and retransmission.
+    pub sent_bytes: u64,
     /// The receiver's declared H.264 `level_idc`, 0 until negotiated.
     pub negotiated_level: u8,
 }
 
 fn counters(state: &State, capture: &CaptureOwner, frames: &FrameQueue) -> VideoCounters {
     VideoCounters {
-        capture: lock(capture).as_ref().map(CaptureSession::counters).unwrap_or_default(),
+        capture: lock(capture)
+            .as_deref()
+            .map(CaptureSession::counters)
+            .unwrap_or_default(),
         queued: frames.queued.load(Ordering::Relaxed),
         skipped: frames.skipped.load(Ordering::Relaxed),
+        skipped_waiting: frames.skipped_waiting.load(Ordering::Relaxed),
+        overflows: frames.overflows.load(Ordering::Relaxed),
+        keyframe_requests: frames.keyframe_requests.load(Ordering::Relaxed),
         sent: frames.sent.load(Ordering::Relaxed),
+        sent_keyframes: frames.sent_keyframes.load(Ordering::Relaxed),
+        sent_bytes: frames.sent_bytes.load(Ordering::Relaxed),
         negotiated_level: state.negotiated_level.load(Ordering::Relaxed),
     }
 }
@@ -1096,11 +1485,16 @@ async fn report_rates(state: Arc<State>, capture: CaptureOwner, frames: Arc<Fram
             ),
             encoded_fps = %format!("{:.1}", rate(a.capture.encoded, b.capture.encoded, elapsed)),
             sent_fps = %format!("{:.1}", rate(a.sent, b.sent, elapsed)),
+            sent_mbit_per_s = %format!("{:.2}", rate(a.sent_bytes, b.sent_bytes, elapsed) * 8.0 / 1e6),
             screen_frames = b.capture.screen_frames.saturating_sub(a.capture.screen_frames),
             idle_repeats = b.capture.repeated.saturating_sub(a.capture.repeated),
             encoded = b.capture.encoded.saturating_sub(a.capture.encoded),
             sent = b.sent.saturating_sub(a.sent),
             skipped = b.skipped.saturating_sub(a.skipped),
+            skipped_waiting = b.skipped_waiting.saturating_sub(a.skipped_waiting),
+            queue_overflows = b.overflows.saturating_sub(a.overflows),
+            keyframe_requests = b.keyframe_requests.saturating_sub(a.keyframe_requests),
+            sent_keyframes = b.sent_keyframes.saturating_sub(a.sent_keyframes),
             encoder_dropped = b.capture.encoder_dropped.saturating_sub(a.capture.encoder_dropped),
             encoder_busy = b.capture.encoder_busy.saturating_sub(a.capture.encoder_busy),
             sps_level = %level_text(b.capture.sps_level),
@@ -1231,6 +1625,8 @@ mod tests {
         assert_eq!(h264_level_for(2560, 1438, 60), 51);
         assert_eq!(h264_level_for(2560, 1440, 60), 51);
         assert_eq!(h264_level_for(3840, 2160, 60), 52);
+        assert_eq!(h264_level_for(4096, 2024, 60), 52);
+        assert_eq!(h264_level_for(2024, 4096, 60), 52);
         assert_eq!(h264_level_for(7680, 4320, 60), 0);
         assert_eq!((level_text(42), level_text(0)), ("4.2".to_string(), "-".to_string()));
     }
@@ -1322,6 +1718,7 @@ mod tests {
     async fn loopback_peer() -> Result<(Arc<dyn PeerConnection>, Arc<State>)> {
         let state = Arc::new(State {
             closed: AtomicBool::new(false),
+            cursor_advertised: AtomicBool::new(false),
             connection: watch::channel(ConnectionState::Pending).0,
             gathering: watch::channel(false).0,
             on_error: Arc::new(|_| {}),
@@ -1487,10 +1884,11 @@ mod tests {
         let queue = FrameQueue::default();
         queue.push(frame(false)).unwrap();
         assert!(queue.pop().is_none());
-        assert!(queue.request_keyframe.load(Ordering::Acquire));
+        assert!(queue.take_keyframe_request());
         queue.push(frame(true)).unwrap();
-        queue.push(frame(false)).unwrap();
-        queue.push(frame(false)).unwrap();
+        for _ in 0..FRAME_QUEUE_LIMIT {
+            queue.push(frame(false)).unwrap();
+        }
         assert!(
             queue.pop().is_none(),
             "overflow drops dependent frames until recovery IDR"
@@ -1501,7 +1899,66 @@ mod tests {
         let recovered = queue.pop().unwrap();
         assert!(contains_idr(&recovered.frame.data));
         assert_eq!(recovered.frame.duration, Duration::from_nanos(33_333_333));
-        assert_eq!(recovered.skipped_duration, Duration::from_nanos(33_333_333) * 5);
+        assert_eq!(
+            recovered.skipped_duration,
+            Duration::from_nanos(33_333_333) * (FRAME_QUEUE_LIMIT as u32 + 3)
+        );
+        assert_eq!(queue.overflows.load(Ordering::Relaxed), 1);
+        assert_eq!(queue.skipped_waiting.load(Ordering::Relaxed), 3);
+        assert!(!queue.take_keyframe_request());
+    }
+
+    #[test]
+    fn feedback_keeps_a_queued_keyframe_and_its_dependants() {
+        let queue = FrameQueue::default();
+        queue.push(frame(true)).unwrap();
+        queue.pop().unwrap();
+        queue.push(frame(false)).unwrap();
+        queue.push(frame(true)).unwrap();
+        queue.push(frame(false)).unwrap();
+        queue.on_keyframe_request();
+        queue.on_keyframe_request();
+        assert!(!queue.take_keyframe_request());
+        assert_eq!(queue.keyframe_requests.load(Ordering::Relaxed), 2);
+        assert_eq!(queue.skipped.load(Ordering::Relaxed), 1);
+        let first = queue.pop().unwrap();
+        assert!(first.idr);
+        assert_eq!(first.skipped_duration, first.frame.duration);
+        assert!(!queue.pop().unwrap().idr);
+    }
+
+    #[test]
+    fn a_single_request_covers_in_flight_deltas_and_duplicate_feedback() {
+        let queue = FrameQueue::default();
+        queue.push(frame(true)).unwrap();
+        queue.pop().unwrap();
+        queue.push(frame(false)).unwrap();
+        queue.on_keyframe_request();
+        assert!(queue.take_keyframe_request());
+        queue.push(frame(false)).unwrap();
+        queue.on_keyframe_request();
+        assert!(!queue.take_keyframe_request());
+        assert!(queue.pop().is_none());
+        lock(&queue.state).chain = Chain::Requested(Instant::now() - IDR_RETRY);
+        assert!(queue.take_keyframe_request());
+        queue.push(frame(true)).unwrap();
+        assert!(queue.pop().unwrap().idr);
+    }
+
+    #[test]
+    fn overflow_keeps_the_latest_unbroken_chain_without_another_request() {
+        let queue = FrameQueue::default();
+        for idr in [true, false, true, false] {
+            queue.push(frame(idr)).unwrap();
+        }
+        assert_eq!(queue.overflows.load(Ordering::Relaxed), 1);
+        assert_eq!(queue.skipped.load(Ordering::Relaxed), 2);
+        assert!(!queue.take_keyframe_request());
+        let first = queue.pop().unwrap();
+        assert!(first.idr);
+        assert_eq!(first.skipped_duration, first.frame.duration * 2);
+        assert!(!queue.pop().unwrap().idr);
+        assert!(queue.pop().is_none());
     }
 
     #[test]

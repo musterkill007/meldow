@@ -1,11 +1,12 @@
 //! One thread per stream owns the graphics device, the decoder and the swap
 //! chain. It decodes every frame it is given and presents the newest picture.
 
+mod cursor;
 mod decoder;
 mod surface;
 mod window;
 
-use crate::{Event, EventCallback, Frame, Rect, Stats};
+use crate::{CursorOverlay, Event, EventCallback, Frame, Rect, Stats};
 use anyhow::{Context, Result, anyhow, bail};
 use decoder::{Decoder, Picture};
 use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
@@ -93,8 +94,20 @@ impl Presenter {
         let _ = self.commands.send(Command::Frame(frame));
     }
 
+    pub fn cursor_available(&self) -> bool {
+        self.window.cursor_available()
+    }
+
+    pub fn set_cursor(&self, cursor: Option<CursorOverlay>) {
+        self.window.set_cursor(cursor);
+    }
+
     pub fn place(&self, rect: Rect, visible: bool) {
         self.window.place(rect, visible);
+    }
+
+    pub fn clip_height(&self, height: Option<i32>) {
+        self.window.clip_height(height);
     }
 
     pub fn hide(&self) {
@@ -339,11 +352,19 @@ impl<'a> Pipeline<'a> {
                 .present(&self.gpu, &picture.texture, picture.slice, picture.meta.size, window)?;
             let presented = Instant::now();
             let mut stats = lock(self.stats);
-            stats.presented += 1;
+            stats.record_picture(picture.meta.size, window);
             stats.receive.add(picture.meta.first_packet, picture.meta.completed);
             stats.queue.add(picture.meta.completed, picture.meta.decode_started);
             stats.present.add(decoded, presented);
             stats.total.add(picture.meta.first_packet, presented);
+            drop(stats);
+            if self
+                .last
+                .as_ref()
+                .is_none_or(|last| last.picture.meta.size != picture.meta.size || !drawable(last.window))
+            {
+                self.window.picture_size(picture.meta.size);
+            }
         }
         (self.on_event)(Event::Presented {
             width: picture.meta.size.0,
@@ -372,6 +393,7 @@ impl<'a> Pipeline<'a> {
                 window,
             )?;
             shown.window = window;
+            self.window.picture_size(shown.picture.meta.size);
         }
         Ok(())
     }

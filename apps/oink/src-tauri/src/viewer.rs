@@ -35,6 +35,9 @@ struct Entry {
     native: Option<NativeViewer>,
     /// A native start is in flight; a second attach must not start another.
     native_starting: bool,
+    /// Dropping the sender stops edge detection on exit or window destruction.
+    #[cfg(windows)]
+    toolbar_watch: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -48,6 +51,9 @@ pub(crate) struct ContentBounds {
     /// The video stage (the whole picture area) in CSS pixels.
     stage_width: f64,
     stage_height: f64,
+    /// Full-screen controls overlaying the stage, in CSS pixels.
+    #[serde(default)]
+    overlay_height: f64,
     /// What size the source should send; absent means following the window.
     #[serde(default)]
     transport: ViewerTransport,
@@ -220,6 +226,8 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
                     sent_size: None,
                     native: None,
                     native_starting: false,
+                    #[cfg(windows)]
+                    toolbar_watch: None,
                 },
             );
             (label, true, None)
@@ -464,27 +472,99 @@ pub(crate) async fn viewer_stop(
 
 /// Toggles native full screen; the extended display then follows the new size.
 #[tauri::command]
-pub(crate) fn viewer_fullscreen(
+pub(crate) async fn viewer_fullscreen(
     app: AppHandle,
     window: WebviewWindow,
     generation: u32,
     fullscreen: bool,
 ) -> Result<(), ApiError> {
     session(&app, &window, generation)?;
-    let label = window.label().to_owned();
-    crate::app::on_main(&app, move |app| {
-        if let Some(window) = app.get_webview_window(&label) {
+    let (done, result) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let change = || {
+            session(&handle, &window, generation)?;
             #[cfg(windows)]
             if let Err(error) = record_native_visibility(&window) {
                 tracing::warn!(%error, "viewer visibility could not be recorded before full screen");
             }
-            if let Err(error) = window.set_fullscreen(fullscreen) {
-                tracing::warn!(%error, "viewer full screen change failed");
+            window.set_fullscreen(fullscreen).map_err(|error| ApiError::Internal {
+                message: error.to_string(),
+            })?;
+            #[cfg(windows)]
+            {
+                let watch = fullscreen.then(|| watch_toolbar(&window)).flatten();
+                if let Some(entry) = handle
+                    .state::<Viewers>()
+                    .entries
+                    .lock()
+                    .unwrap()
+                    .get_mut(window.label())
+                {
+                    entry.toolbar_watch = watch;
+                }
             }
-            refresh_surface(app, &label);
+            refresh_surface(&handle, window.label());
+            Ok(())
+        };
+        let _ = done.send(change());
+    })
+    .map_err(|error| ApiError::Internal {
+        message: error.to_string(),
+    })?;
+    result.await.map_err(|_| invalid("the viewer window closed"))?
+}
+
+/// The video HWND sits above WebView2 and the remote desktop can own input.
+/// Sample only in full screen and notify the page only on edge transitions.
+#[cfg(windows)]
+fn watch_toolbar(window: &WebviewWindow) -> Option<tokio::sync::oneshot::Sender<()>> {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ScreenToClient;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetCursorPos};
+    let parent = native_parent(window)?;
+    let app = window.app_handle().clone();
+    let target = EventTarget::webview_window(window.label().to_owned());
+    let (stop, mut stopped) = tokio::sync::oneshot::channel();
+    tauri::async_runtime::spawn(async move {
+        let mut last = None;
+        loop {
+            tokio::select! {
+                _ = &mut stopped => return,
+                _ = tokio::time::sleep(std::time::Duration::from_millis(90)) => {}
+            }
+            let hwnd = HWND(parent as _);
+            let mut cursor = POINT::default();
+            let mut area = RECT::default();
+            // SAFETY: read-only queries with local out-pointers. A stale HWND fails the query.
+            let dpi = unsafe {
+                if GetClientRect(hwnd, &mut area).is_err() {
+                    return;
+                }
+                if GetCursorPos(&mut cursor).is_err()
+                    || !ScreenToClient(hwnd, &mut cursor).as_bool()
+                    || GetAsyncKeyState(VK_LBUTTON.0.into()) < 0
+                    || GetAsyncKeyState(VK_RBUTTON.0.into()) < 0
+                {
+                    continue;
+                }
+                GetDpiForWindow(hwnd).max(96)
+            };
+            let bottom = f64::from(area.bottom - cursor.y) * 96.0 / f64::from(dpi);
+            let inside = cursor.x >= 0 && cursor.x < area.right && bottom > 0.;
+            if inside && bottom > 6. && bottom <= 48. {
+                continue;
+            }
+            let show = inside && bottom <= 6.;
+            if last != Some(show) {
+                let _ = app.emit_to(target.clone(), "viewer-toolbar", show);
+                last = Some(show);
+            }
         }
     });
-    Ok(())
+    Some(stop)
 }
 
 /// Logs the page's measured presentation rate (counts and sizes only).
@@ -530,18 +610,29 @@ fn record_native_visibility(window: &WebviewWindow) -> tauri::Result<()> {
 
 /// The size this viewer asks the source to send. A fixed size is independent
 /// of the window size, its DPI and full screen; the picture is letterboxed.
-fn requested_size(bounds: ContentBounds, scale: f64) -> Option<ViewerSize> {
+fn requested_size(bounds: ContentBounds, scale: f64, client: Option<(u32, u32)>) -> Option<ViewerSize> {
     match bounds.transport {
-        ViewerTransport::Follow => stage_size(bounds, scale),
+        ViewerTransport::Follow => stage_size(bounds, scale, client),
         ViewerTransport::Fixed1080p => Some(FIXED_1080P),
     }
 }
 
 /// The stage in physical pixels: what the source's extended display should match.
-fn stage_size(bounds: ContentBounds, scale: f64) -> Option<ViewerSize> {
+fn stage_size(bounds: ContentBounds, scale: f64, client: Option<(u32, u32)>) -> Option<ViewerSize> {
+    // Use the physical client rectangle directly, even when the viewport is
+    // rounded to a fractional CSS pixel. Full screen has a ratio of exactly one.
+    let (width, height) = client.map_or_else(
+        || (bounds.stage_width * scale, bounds.stage_height * scale),
+        |(w, h)| {
+            (
+                f64::from(w) * (bounds.stage_width / bounds.viewport_width),
+                f64::from(h) * (bounds.stage_height / bounds.viewport_height),
+            )
+        },
+    );
     let size = ViewerSize {
-        width: (bounds.stage_width * scale).round() as u32,
-        height: (bounds.stage_height * scale).round() as u32,
+        width: width.round() as u32,
+        height: height.round() as u32,
         scale,
     };
     (bounds.stage_width.is_finite()
@@ -562,6 +653,8 @@ fn valid_bounds(bounds: ContentBounds) -> bool {
         && bounds.viewport_height > 0.0
         && bounds.viewport_width <= 32768.0
         && bounds.viewport_height <= 32768.0
+        && bounds.overlay_height.is_finite()
+        && (0.0..=bounds.viewport_height).contains(&bounds.overlay_height)
         && r.x >= 0.0
         && r.y >= 0.0
         && r.x + r.width <= bounds.viewport_width + 1.0
@@ -591,21 +684,18 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
     let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true);
     let scale = window.scale_factor().unwrap_or(1.0);
     let focused = visible && window.is_focused().unwrap_or(false);
-    let native_geometry = window
-        .inner_position()
-        .ok()
-        .zip(window.inner_size().ok())
-        .map(|(position, size)| {
-            let scale = if cfg!(target_os = "macos") {
-                window.scale_factor().unwrap_or(1.0)
-            } else {
-                1.0
-            };
-            (
-                (position.x as f64 / scale, position.y as f64 / scale),
-                (size.width as f64 / scale, size.height as f64 / scale),
-            )
-        });
+    let client = window.inner_size().ok();
+    let native_geometry = window.inner_position().ok().zip(client).map(|(position, size)| {
+        let scale = if cfg!(target_os = "macos") {
+            window.scale_factor().unwrap_or(1.0)
+        } else {
+            1.0
+        };
+        (
+            (position.x as f64 / scale, position.y as f64 / scale),
+            (size.width as f64 / scale, size.height as f64 / scale),
+        )
+    });
     let (surface, sequence, sending, resize) = {
         let registry = app.state::<Viewers>();
         let mut entries = registry.entries.lock().unwrap();
@@ -636,6 +726,9 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
                         height: rect.height.round() as i32,
                     }),
                 shown,
+                client.filter(|_| bounds.overlay_height > 0.).map(|size| {
+                    (f64::from(size.height) * (1. - bounds.overlay_height / bounds.viewport_height)).round() as i32
+                }),
             );
         }
         let ready = measured.is_some()
@@ -644,13 +737,14 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
             && entry.session.geometry.rtp_timestamp.is_some()
             && bounds.geometry_revision == entry.session.geometry.revision
             && bounds.media_ready
+            && bounds.overlay_height == 0.
             // The page relays the native picture's revision; trust only the picture itself.
             && entry
                 .native
                 .as_ref()
                 .is_none_or(|native| native.status().presented_revision == entry.session.geometry.revision);
         entry.surface_sequence = entry.surface_sequence.wrapping_add(1);
-        let resize = requested_size(bounds, scale)
+        let resize = requested_size(bounds, scale, client.map(|size| (size.width, size.height)))
             .filter(|size| {
                 !entry.closing
                     && matches!(entry.session.state, WindowState::Connecting | WindowState::Ready)
@@ -681,10 +775,19 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
     let label = label.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
         let _serial = sending.lock().unwrap();
-        if let Some((session_id, size)) = resize
-            && let Err(error) = api.window_share_viewer_size(session_id, size)
-        {
-            tracing::debug!(%error, "viewer size was not accepted");
+        if let Some((session_id, size)) = resize {
+            // Workers can acquire the serial lock out of order during full-screen
+            // transitions. Never let an obsolete measurement win the race.
+            let wanted = app
+                .state::<Viewers>()
+                .entries
+                .lock()
+                .unwrap()
+                .get(&label)
+                .is_some_and(|entry| !entry.closing && entry.sent_size == Some(size));
+            if wanted && let Err(error) = api.window_share_viewer_size(session_id, size) {
+                tracing::debug!(%error, "viewer size was not accepted");
+            }
         }
         let current = app
             .state::<Viewers>()
@@ -832,12 +935,13 @@ mod tests {
             media_ready: true,
             stage_width: 640.,
             stage_height: 436.,
+            overlay_height: 0.,
             transport: ViewerTransport::Follow,
         }
     }
     /// What `refresh_surface` would send next: the requested size, once per change.
     fn next(sent: &mut Option<ViewerSize>, bounds: ContentBounds, scale: f64) -> Option<ViewerSize> {
-        let size = requested_size(bounds, scale).filter(|size| *sent != Some(*size))?;
+        let size = requested_size(bounds, scale, None).filter(|size| *sent != Some(*size))?;
         *sent = Some(size);
         Some(size)
     }
@@ -906,7 +1010,7 @@ mod tests {
         assert!((rect.x - 0.).abs() < 1e-6 && (rect.width - 2560.).abs() < 1e-6);
         assert!((rect.y - 47.).abs() < 1e-6 && (rect.height - 1440.).abs() < 1e-6);
         // The stream is still requested at 1080p in full screen.
-        assert_eq!(requested_size(picture, 1.5), Some(FIXED_1080P));
+        assert_eq!(requested_size(picture, 1.5, Some((2560, 1600))), Some(FIXED_1080P));
     }
     #[test]
     fn fixed_1080p_is_a_1080p_extended_display_and_stream_on_the_source() {
@@ -960,7 +1064,7 @@ mod tests {
     #[test]
     fn stage_size_reports_physical_pixels_and_scale_within_the_viewport() {
         assert_eq!(
-            stage_size(bounds(), 1.5),
+            stage_size(bounds(), 1.5, Some((960, 720))),
             Some(ViewerSize {
                 width: 960,
                 height: 654,
@@ -969,9 +1073,29 @@ mod tests {
         );
         let mut value = bounds();
         value.stage_width = 700.;
-        assert_eq!(stage_size(value, 1.0), None);
+        assert_eq!(stage_size(value, 1.0, None), None);
         value.stage_width = f64::NAN;
-        assert_eq!(stage_size(value, 1.0), None);
+        assert_eq!(stage_size(value, 1.0, None), None);
+    }
+    #[test]
+    fn fullscreen_follows_physical_pixels_even_when_the_toolbar_temporarily_overlays_it() {
+        for (scale, css_width, css_height) in [(1.25, 2048., 1152.), (1.5, 1707., 960.)] {
+            for overlay_height in [0., 44.] {
+                let area = ContentBounds {
+                    viewport_height: css_height,
+                    overlay_height,
+                    ..stage(css_width, css_height, ViewerTransport::Follow)
+                };
+                assert_eq!(
+                    requested_size(area, scale, Some((2560, 1440))),
+                    Some(ViewerSize {
+                        width: 2560,
+                        height: 1440,
+                        scale
+                    })
+                );
+            }
+        }
     }
     #[test]
     fn dpi_and_negative_monitor_origin_apply_to_content_only() {

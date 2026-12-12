@@ -1,31 +1,39 @@
 //! The picture's own child window. It only shows pixels: the mouse passes
 //! through to the viewer window, which keeps focus and activation.
 
-use crate::Rect;
+use super::cursor::{CursorWindow, UPDATE_CURSOR};
+use crate::{CursorOverlay, Rect};
 use anyhow::{Context, Result, bail};
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HBRUSH, ValidateRect};
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HBRUSH, SetWindowRgn, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetClientRect, GetWindowThreadProcessId, HTTRANSPARENT, HWND_TOP,
-    IDC_ARROW, LoadCursorW, PostMessageW, RegisterClassExW, SW_HIDE, SW_SHOWNA, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
-    SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, WM_CLOSE, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT,
-    WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_NOPARENTNOTIFY,
+    CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, GetWindowThreadProcessId,
+    HTTRANSPARENT, HWND_TOP, IDC_ARROW, LoadCursorW, PostMessageW, RegisterClassExW, SW_HIDE, SW_SHOWNA,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, WM_APP, WM_CLOSE,
+    WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_SIZE, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS,
+    WS_EX_NOPARENTNOTIFY,
 };
 use windows::core::{PCWSTR, w};
 
 const CLASS_NAME: PCWSTR = w!("OinkExtendedDisplayPicture");
+const UPDATE_CLIP: u32 = WM_APP + 2;
+const UNCLIPPED: i32 = -1;
 
-/// Whether the window still exists. The window procedure owns one reference
-/// through the window's user data and clears the flag when the window goes.
-type Alive = AtomicBool;
+/// The window procedure owns one reference through the window's user data and
+/// clears the flag when the window goes.
+struct Shared {
+    alive: AtomicBool,
+    clip: AtomicI32,
+    cursor: Option<CursorWindow>,
+}
 
 pub(crate) struct PictureWindow {
     hwnd: isize,
-    alive: Arc<Alive>,
+    shared: Arc<Shared>,
 }
 
 impl PictureWindow {
@@ -75,13 +83,24 @@ impl PictureWindow {
             )
         }
         .context("the picture window could not be created")?;
-        let alive = Arc::new(Alive::new(true));
+        let cursor = match CursorWindow::create(hwnd) {
+            Ok(cursor) => Some(cursor),
+            Err(error) => {
+                tracing::debug!(%error, "the separate cursor is unavailable");
+                None
+            }
+        };
+        let shared = Arc::new(Shared {
+            alive: AtomicBool::new(true),
+            clip: AtomicI32::new(UNCLIPPED),
+            cursor,
+        });
         // SAFETY: the window was just created on this thread; its procedure
         // takes this reference back when the window is destroyed.
-        unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Arc::into_raw(Arc::clone(&alive)) as isize) };
+        unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Arc::into_raw(Arc::clone(&shared)) as isize) };
         Ok(Self {
             hwnd: hwnd.0 as isize,
-            alive,
+            shared,
         })
     }
 
@@ -98,7 +117,26 @@ impl PictureWindow {
     }
 
     fn hwnd(&self) -> Option<HWND> {
-        self.alive.load(Ordering::Acquire).then_some(HWND(self.hwnd as _))
+        self.shared
+            .alive
+            .load(Ordering::Acquire)
+            .then_some(HWND(self.hwnd as _))
+    }
+
+    pub fn cursor_available(&self) -> bool {
+        self.hwnd().is_some() && self.shared.cursor.is_some()
+    }
+
+    pub fn set_cursor(&self, cursor: Option<CursorOverlay>) {
+        if let Some((window, overlay)) = self.hwnd().zip(self.shared.cursor.as_ref()) {
+            overlay.set_cursor(window, cursor);
+        }
+    }
+
+    pub fn picture_size(&self, size: (u32, u32)) {
+        if let Some((window, overlay)) = self.hwnd().zip(self.shared.cursor.as_ref()) {
+            overlay.picture_size(window, size);
+        }
     }
 
     /// Moves the window to `rect` above its siblings and shows or hides it.
@@ -127,6 +165,17 @@ impl PictureWindow {
             }
         }
         self.show(visible && rect.width > 0 && rect.height > 0);
+    }
+
+    /// Keep the surface and cursor coordinates stable as the controls appear.
+    pub fn clip_height(&self, height: Option<i32>) {
+        let height = height.unwrap_or(UNCLIPPED);
+        if let Some(hwnd) = self.hwnd()
+            && self.shared.clip.swap(height, Ordering::AcqRel) != height
+        {
+            // SAFETY: no pointers cross threads. The owner reads the latest height.
+            let _ = unsafe { PostMessageW(Some(hwnd), UPDATE_CLIP, WPARAM(0), LPARAM(0)) };
+        }
     }
 
     /// Hides the window where it is.
@@ -179,19 +228,76 @@ extern "system" fn window_procedure(hwnd: HWND, message: u32, wparam: WPARAM, lp
             let _ = unsafe { ValidateRect(Some(hwnd), None) };
             LRESULT(0)
         }
+        UPDATE_CLIP => {
+            if let Some(state) = shared_for_message(hwnd) {
+                apply_clip(hwnd, state.clip.load(Ordering::Acquire));
+            }
+            LRESULT(0)
+        }
+        UPDATE_CURSOR | WM_SIZE => {
+            if let Some(state) = shared_for_message(hwnd)
+                && let Some(cursor) = &state.cursor
+            {
+                if message == UPDATE_CURSOR {
+                    cursor.apply(hwnd);
+                } else {
+                    cursor.window_resized(hwnd);
+                }
+            }
+            if message == UPDATE_CURSOR {
+                LRESULT(0)
+            } else {
+                // SAFETY: retaining the picture window's normal size handling.
+                unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+            }
+        }
         WM_NCDESTROY => {
             // SAFETY: the user data is either null or the reference stored at
             // creation, taken back exactly once here.
             unsafe {
-                let alive = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *const Alive;
-                if !alive.is_null() {
-                    let alive = Arc::from_raw(alive);
-                    alive.store(false, Ordering::Release);
+                let shared = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *const Shared;
+                if !shared.is_null() {
+                    let shared = Arc::from_raw(shared);
+                    shared.alive.store(false, Ordering::Release);
                 }
                 DefWindowProcW(hwnd, message, wparam, lparam)
             }
         }
         // SAFETY: default handling of this window's own message.
         _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
+}
+
+fn apply_clip(hwnd: HWND, height: i32) {
+    // SAFETY: on the HWND owner thread. A successful SetWindowRgn takes
+    // ownership of the region; a failed one leaves it for us to release.
+    unsafe {
+        if height == UNCLIPPED {
+            SetWindowRgn(hwnd, None, true);
+            return;
+        }
+        // Only the lower edge is clipped, even if the client width changes.
+        let region = CreateRectRgn(0, 0, 32_768, height);
+        if region.is_invalid() || SetWindowRgn(hwnd, Some(region), true) == 0 {
+            if !region.is_invalid() {
+                let _ = DeleteObject(region.into());
+            }
+            // The controls must remain reachable even when GDI is out of resources.
+            let _ = ShowWindowAsync(hwnd, SW_HIDE);
+            tracing::warn!("could not expose the full-screen toolbar over the picture");
+        }
+    }
+}
+
+fn shared_for_message(hwnd: HWND) -> Option<Arc<Shared>> {
+    // SAFETY: only this window's thread reads or replaces GWLP_USERDATA. Keep a
+    // reference in case a call made while handling this message closes it.
+    unsafe {
+        let shared = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Shared;
+        if shared.is_null() {
+            return None;
+        }
+        Arc::increment_strong_count(shared);
+        Some(Arc::from_raw(shared))
     }
 }

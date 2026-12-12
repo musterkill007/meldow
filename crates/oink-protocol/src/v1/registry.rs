@@ -130,6 +130,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oink.cloud-file-links/1",
     "oink.input.lock-remote-windows/1",
     "oink.display-extension/1",
+    "oink.display-geometry/1",
 ];
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Stream {

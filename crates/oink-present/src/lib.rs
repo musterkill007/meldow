@@ -36,6 +36,24 @@ pub struct Rect {
     pub height: i32,
 }
 
+/// A cursor image in top-down, premultiplied BGRA, with its hot spot in image pixels.
+#[derive(Clone, Debug)]
+pub struct CursorBitmap {
+    pub width: u16,
+    pub height: u16,
+    pub hot_x: u16,
+    pub hot_y: u16,
+    pub bgra: Arc<[u8]>,
+}
+
+/// The source cursor's hot spot in the displayed picture, in normalized coordinates.
+#[derive(Clone, Debug)]
+pub struct CursorOverlay {
+    pub x: u16,
+    pub y: u16,
+    pub bitmap: Arc<CursorBitmap>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     /// A decoded picture became the window's current one. It was handed to the
@@ -93,6 +111,12 @@ pub struct Stats {
     pub dropped: u64,
     pub decoded: u64,
     pub presented: u64,
+    /// Sizes in physical pixels of the last picture submitted to the swap chain.
+    pub picture: (u32, u32),
+    pub client: (u32, u32),
+    pub destination: (u32, u32),
+    /// Pictures for which the video processor had to resample the image.
+    pub scaled: u64,
     /// Decoded pictures replaced by a newer one before they were shown.
     pub superseded: u64,
     /// The most frames the decoder held without returning a picture. Above
@@ -108,6 +132,18 @@ pub struct Stats {
     pub present: Span,
     /// First packet to handed to the swap chain.
     pub total: Span,
+}
+
+impl Stats {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn record_picture(&mut self, picture: (u32, u32), client: (u32, u32)) {
+        let target = fit(picture, client);
+        self.picture = picture;
+        self.client = client;
+        self.destination = (target.width as u32, target.height as u32);
+        self.scaled += u64::from(self.destination != picture);
+        self.presented += 1;
+    }
 }
 
 /// The hidden picture window inside a viewer window, before anything is shown in it.
@@ -179,6 +215,22 @@ impl Presenter {
         drop(frame);
     }
 
+    /// Whether this viewer can draw a cursor independently of the video.
+    pub fn cursor_available(&self) -> bool {
+        #[cfg(windows)]
+        return self.inner.cursor_available();
+        #[cfg(not(windows))]
+        false
+    }
+
+    /// Replaces the pending cursor update, or hides the separate cursor with `None`.
+    pub fn set_cursor(&self, cursor: Option<CursorOverlay>) {
+        #[cfg(windows)]
+        self.inner.set_cursor(cursor);
+        #[cfg(not(windows))]
+        drop(cursor);
+    }
+
     /// Moves the picture window to `rect`, above the viewer's other content,
     /// and shows or hides it there. Place it as soon as the rectangle is
     /// known, hidden if need be: pictures are drawn at the window's size
@@ -188,6 +240,15 @@ impl Presenter {
         self.inner.place(rect, visible);
         #[cfg(not(windows))]
         let _ = (rect, visible);
+    }
+
+    /// Reveal controls below this many rows of the picture window. The swap
+    /// chain stays at full resolution; `None` removes the clip.
+    pub fn clip_height(&self, height: Option<i32>) {
+        #[cfg(windows)]
+        self.inner.clip_height(height);
+        #[cfg(not(windows))]
+        let _ = height;
     }
 
     /// Hides the picture window where it is. Decoding continues. Never blocks.
@@ -240,6 +301,15 @@ fn fit(picture: (u32, u32), (width, height): (u32, u32)) -> Rect {
     }
 }
 
+#[cfg(any(windows, test))]
+fn cursor_origin(rect: Rect, position: (u16, u16), hot_spot: (u16, u16)) -> (i32, i32) {
+    let offset = |value: u16, extent: i32| (i64::from(value) * i64::from(extent) / 65_536) as i32;
+    (
+        rect.x + offset(position.0, rect.width) - i32::from(hot_spot.0),
+        rect.y + offset(position.1, rect.height) - i32::from(hot_spot.1),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +348,28 @@ mod tests {
         assert_eq!(fit((640, 360), (0, 0)), full(0, 0));
         // An extreme shape still occupies at least one pixel.
         assert_eq!(fit((10_000, 1), (100, 100)).height, 1);
+    }
+
+    #[test]
+    fn the_cursor_hot_spot_stays_inside_the_fitted_picture() {
+        let fitted = fit((1920, 1080), (2560, 1600));
+        assert_eq!(cursor_origin(fitted, (0, 0), (5, 6)), (-5, 74));
+        assert_eq!(cursor_origin(fitted, (32768, 32768), (5, 6)), (1275, 794));
+        assert_eq!(cursor_origin(fitted, (u16::MAX, u16::MAX), (0, 0)), (2559, 1519));
+        assert_eq!(cursor_origin(fit((1080, 1920), (1920, 1080)), (0, 0), (0, 0)), (656, 0));
+    }
+
+    #[test]
+    fn presentation_counts_resampling_but_not_letterboxing() {
+        let mut stats = Stats::default();
+        stats.record_picture((2560, 1440), (2560, 1440));
+        stats.record_picture((2560, 1440), (2560, 1600));
+        assert_eq!((stats.presented, stats.scaled), (2, 0));
+        stats.record_picture((1920, 1080), (2560, 1600));
+        assert_eq!((stats.presented, stats.scaled), (3, 1));
+        assert_eq!(stats.picture, (1920, 1080));
+        assert_eq!(stats.client, (2560, 1600));
+        assert_eq!(stats.destination, (2560, 1440));
     }
 
     #[test]
