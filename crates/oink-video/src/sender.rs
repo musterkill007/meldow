@@ -25,6 +25,7 @@ mod unavailable {
             _display: u32,
             _geometry: WindowGeometry,
             _peer_address: std::net::SocketAddr,
+            _owns_cursor_hide: fn() -> bool,
             _on_geometry: Arc<dyn Fn(WindowGeometry) + Send + Sync>,
             _on_error: Arc<dyn Fn(String) + Send + Sync>,
         ) -> Result<Self> {
@@ -37,6 +38,10 @@ mod unavailable {
 
         pub async fn answer(&self, _sdp: String) -> Result<()> {
             bail!("window video capture is supported only on macOS")
+        }
+
+        pub fn display_bounds(&self) -> Option<oink_foundation::window_share::WindowRect> {
+            None
         }
 
         pub fn resize(&self, _geometry: WindowGeometry) -> Result<()> {

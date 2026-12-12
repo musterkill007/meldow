@@ -224,6 +224,7 @@ mod probe {
                 extended.display.id(),
                 geometry,
                 std::net::SocketAddr::from(([127, 0, 0, 1], 9)),
+                || false,
                 on_geometry,
                 on_error,
             )

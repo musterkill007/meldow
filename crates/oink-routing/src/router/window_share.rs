@@ -1303,6 +1303,48 @@ mod tests {
         assert!(mac.out.is_empty());
     }
     #[test]
+    fn window_share_origin_change_moves_the_click_and_rejects_old_points() {
+        let mut mac = router(MAC);
+        let mut g = geometry();
+        g.rect = oink_foundation::window_share::WindowRect {
+            x: 1470.,
+            y: 956.,
+            width: 2560.,
+            height: 1440.,
+        };
+        g.width = 2560;
+        g.height = 1440;
+        mac.set_window_share_source(SESSION.into(), WIN, g);
+        let point = |sequence, geometry_revision| WindowInput {
+            session_id: SESSION.into(),
+            sequence,
+            origin: boot(WIN),
+            geometry_revision,
+            event: WindowInputEvent::Pointer { u: 0.5, v: 0.5 },
+        };
+        mac.window_share_input(point(1, 1));
+        g.rect.x = 0.;
+        g.revision = 2;
+        mac.set_window_share_source(SESSION.into(), WIN, g);
+        mac.out.clear();
+        mac.window_share_input(point(2, 1));
+        assert!(mac.out.is_empty());
+        mac.window_share_input(point(3, 2));
+        mac.window_share_input(WindowInput {
+            event: WindowInputEvent::Button {
+                button: MouseButton::Left,
+                pressed: true,
+            },
+            ..point(4, 2)
+        });
+        assert!(matches!(&mac.out[..],[
+            Output::Inject(InjectEvent::MoveTo{pos:a}),
+            Output::Inject(InjectEvent::MoveTo{pos:b}),
+            Output::Inject(InjectEvent::Button{pressed:true,..})
+        ] if *a==Point::new(1280.,1676.) && a==b));
+    }
+
+    #[test]
     fn window_share_geometry_mapping_and_session_retirement_are_bounded() {
         let mut mac = router(MAC);
         mac.set_window_share_source(SESSION.into(), WIN, geometry());

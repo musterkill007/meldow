@@ -90,6 +90,18 @@ pub fn supported_key_codes(os: &str) -> Vec<KeyCode> {
         .collect()
 }
 
+/// Whether Oink hid the local hardware cursor for a KVM handoff.
+pub fn owns_cursor_hide() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos::owns_cursor_hide()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 /// macOS 的 Caps Lock 状态与输入法（诊断、实机测试程序使用）。
 #[cfg(target_os = "macos")]
 pub use macos::capslock::diag as mac_caps;

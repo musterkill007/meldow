@@ -204,13 +204,14 @@ impl Sender {
         display: u32,
         geometry: WindowGeometry,
         peer_address: SocketAddr,
+        owns_cursor_hide: fn() -> bool,
         on_geometry: GeometryCallback,
         on_error: ErrorCallback,
     ) -> Result<Self> {
         let bind = crate::route::media_bind_address(peer_address).context("cannot select a route for window video")?;
         tracing::info!(%peer_address, requested_bind = %bind, "window video route selected");
         let (cursor_geometry, cursor_rect) = watch::channel(geometry);
-        let mut sampler = capture::CursorSampler::new(display);
+        let mut sampler = capture::CursorSampler::new(display, owns_cursor_hide);
         let cursor = CursorSource {
             rect: cursor_rect,
             sample: Some(Box::new(move |geometry| sampler.sample(geometry))),
@@ -499,6 +500,11 @@ impl Sender {
         tracing::info!(candidates = ?candidate_summary(&sdp), "window video answer applied");
         signaling.answer = Some(sdp);
         Ok(())
+    }
+
+    /// A confirmed Mac desktop location, even if the picture size did not change.
+    pub fn display_bounds(&self) -> Option<oink_foundation::window_share::WindowRect> {
+        lock(&self.capture).as_ref()?.confirmed_bounds()
     }
 
     /// Applies a new display rectangle and/or encoded size. Queued frames of the

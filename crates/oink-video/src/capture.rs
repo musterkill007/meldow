@@ -170,12 +170,19 @@ mod platform {
             error_callback: NativeErrorCallback,
             error: *mut *mut c_char,
         ) -> *mut c_void;
+        fn oink_video_confirmed_bounds(handle: *mut c_void) -> NativeRect;
         fn oink_video_resize(handle: *mut c_void, geometry: NativeGeometry) -> bool;
         fn oink_video_bitrate(width: u32, height: u32, percent: u32) -> i64;
         fn oink_video_set_bitrate_percent(handle: *mut c_void, percent: u32, rejected: extern "C" fn(u32, i32))
         -> bool;
         fn oink_video_set_embedded_cursor(handle: *mut c_void, embedded: bool, error: *mut *mut c_char) -> bool;
-        fn oink_video_cursor_position(display: u32, geometry: NativeGeometry, x: *mut f64, y: *mut f64) -> i32;
+        fn oink_video_cursor_position(
+            display: u32,
+            geometry: NativeGeometry,
+            owns_hide: bool,
+            x: *mut f64,
+            y: *mut f64,
+        ) -> i32;
         fn oink_video_cursor_available() -> bool;
         fn oink_video_cursor_bitmap(
             scale: f64,
@@ -229,6 +236,20 @@ mod platform {
     unsafe impl Sync for CaptureSession {}
 
     impl CaptureSession {
+        /// Current dedicated display rectangle, absent during reconfiguration.
+        pub(crate) fn confirmed_bounds(&self) -> Option<WindowRect> {
+            // SAFETY: self owns the native capture. The accessor only reads
+            // its atomics and copies a rectangle by value.
+            let r = unsafe { oink_video_confirmed_bounds(self.native.as_ptr()) };
+            let rect = WindowRect {
+                x: r.x,
+                y: r.y,
+                width: r.width,
+                height: r.height,
+            };
+            rect.valid().then_some(rect)
+        }
+
         pub fn request_keyframe(&self) {
             // SAFETY: The native owner remains alive for the lifetime of self.
             unsafe { oink_video_keyframe(self.native.as_ptr()) };
@@ -316,6 +337,7 @@ mod platform {
     /// dimension, hot spot or pixel changes.
     pub(crate) struct CursorSampler {
         display: u32,
+        owns_cursor_hide: fn() -> bool,
         ready: bool,
         scratch: Box<[u8; CURSOR_BYTES]>,
         shape: Option<Arc<CursorBitmap>>,
@@ -324,9 +346,10 @@ mod platform {
     }
 
     impl CursorSampler {
-        pub(crate) fn new(display: u32) -> Self {
+        pub(crate) fn new(display: u32, owns_cursor_hide: fn() -> bool) -> Self {
             Self {
                 display,
+                owns_cursor_hide,
                 ready: false,
                 scratch: Box::new([0; CURSOR_BYTES]),
                 shape: None,
@@ -378,7 +401,15 @@ mod platform {
             let (mut x, mut y) = (0.0, 0.0);
             // SAFETY: The position query only reads a display ID and geometry;
             // both out-pointers point to writable f64 values.
-            match unsafe { oink_video_cursor_position(self.display, native_geometry(geometry), &mut x, &mut y) } {
+            match unsafe {
+                oink_video_cursor_position(
+                    self.display,
+                    native_geometry(geometry),
+                    (self.owns_cursor_hide)(),
+                    &mut x,
+                    &mut y,
+                )
+            } {
                 0 => Some(None),
                 1 => Some(normalized_cursor(geometry.rect, x, y)),
                 _ => None,

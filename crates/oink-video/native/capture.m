@@ -748,7 +748,7 @@ bool oink_vdisplay_is_dedicated(uint32_t displayID) {
 // A cursor snapshot never includes a position on another display, including
 // during a reconfiguration while the source still holds its previous bounds.
 // -1 means unreadable, 0 means hidden, and 1 means the position was written.
-int oink_video_cursor_position(uint32_t display, OinkVideoGeometry geometry, double *x, double *y) {
+int oink_video_cursor_position(uint32_t display, OinkVideoGeometry geometry, bool ownsHide, double *x, double *y) {
     CGRect bounds = CGDisplayBounds(display);
     CGRect expected = CGRectMake(geometry.x, geometry.y, geometry.width_points, geometry.height_points);
     if (!CGDisplayIsActive(display) || CGDisplayIsInMirrorSet(display) || !CGRectEqualToRect(bounds, expected)) return 0;
@@ -760,8 +760,9 @@ int oink_video_cursor_position(uint32_t display, OinkVideoGeometry geometry, dou
     if (!CGRectContainsPoint(bounds, point)) return 0;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    // Read the current system hide flag, without changing hide counts or posting input.
-    if (!CGCursorIsVisible()) return 0;
+    // A KVM handoff hides the Mac hardware cursor globally. Keep its
+    // independent copy visible inside the verified display in that case.
+    if (!ownsHide && !CGCursorIsVisible()) return 0;
 #pragma clang diagnostic pop
     *x = point.x;
     *y = point.y;
@@ -1008,6 +1009,9 @@ typedef struct {
 }
 @property dispatch_queue_t queue;
 @property dispatch_queue_t configurationQueue;
+/// Published by the main-thread display guard. A reader on the input path
+/// must never dispatch synchronously to AppKit during a layout transaction.
+@property (atomic, assign) CGRect confirmedBounds;
 @property dispatch_source_t timer;
 @property SCStream *stream;
 @property SCStreamConfiguration *configuration;
@@ -1145,6 +1149,7 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
 - (void)verifyDisplay:(BOOL)release {
     if (atomic_load(&stopping) || atomic_load(&failed)) return;
     if (display_dedicated(self.displayID)) {
+        self.confirmedBounds = CGDisplayBounds(self.displayID);
         if (release) atomic_store(&held, false);
         return;
     }
@@ -1540,6 +1545,7 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
         BOOL answered = on_main(2.0, ^{
             OinkDisplayCapture *current = confirming;
             if (!current || !display_dedicated(current.displayID)) return;
+            current.confirmedBounds = CGDisplayBounds(current.displayID);
             atomic_store(&current->held, false);
             confirmed = YES;
         });
@@ -1572,6 +1578,17 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
         });
         return (__bridge_retained void *)capture;
     }
+}
+// Return no rectangle while a move is in progress. CoreGraphics can expose
+// new bounds before the main-thread callback has verified they are dedicated.
+OinkRect oink_video_confirmed_bounds(void *handle) {
+    OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;
+    if (!capture || atomic_load(&capture->held) || atomic_load(&capture->configuring)
+        || atomic_load(&capture->stopping) || atomic_load(&capture->failed)) return (OinkRect){0};
+    CGRect bounds = capture.confirmedBounds;
+    if (!CGRectEqualToRect(bounds, CGDisplayBounds(capture.displayID)) || atomic_load(&capture->held))
+        return (OinkRect){0};
+    return (OinkRect){ bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height };
 }
 bool oink_video_resize(void *handle, OinkVideoGeometry geometry) {
     OinkDisplayCapture *capture = (__bridge OinkDisplayCapture *)handle;

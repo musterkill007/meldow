@@ -16,6 +16,10 @@ mod activity;
 pub mod capslock;
 mod contacts;
 mod cursor;
+pub(crate) fn owns_cursor_hide() -> bool {
+    cursor::owns_hide()
+}
+
 mod cursor_refresh;
 mod cursor_reveal;
 mod cursor_visibility;

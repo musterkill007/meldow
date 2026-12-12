@@ -513,7 +513,7 @@ impl Owner {
                 let screen = Arc::new(Mutex::new(screen));
                 layout.opened().await;
                 let started =
-                    oink_video::Sender::start(display, geometry, media_peer_address, on_geometry, on_error).await;
+                    oink_video::Sender::start(display, geometry, media_peer_address, oink_input::owns_cursor_hide, on_geometry, on_error).await;
                 let sender = match started {
                     Ok(sender) => Arc::new(sender),
                     Err(error) => {
@@ -840,6 +840,7 @@ impl Owner {
                     s.view.direction == WindowDirection::Viewer && geometry_newer(s.view.geometry, geometry)
                 }) {
                     session.view.geometry = geometry;
+                    session.view.source_window.rect = geometry.rect;
                     let id = session.view.id.clone();
                     self.input(InputCommand::WindowShareRelease { session_id: id });
                     self.publish();
@@ -935,6 +936,59 @@ impl Owner {
             self.resize_deadline = Some(tokio::time::Instant::now());
         }
     }
+    /// macOS may rearrange the desktop after the viewer size has settled.
+    /// The video is still the same display, but the cursor and all absolute
+    /// input need the new desktop origin. Never inject into unverified bounds.
+    async fn sync_display_bounds(&mut self) -> bool {
+        let Some(session) = self
+            .session
+            .as_mut()
+            .filter(|s| s.view.direction == WindowDirection::Source && s.view.state == WindowState::Ready)
+        else {
+            return false;
+        };
+        let Some(sender) = session.sender.as_ref() else {
+            return false;
+        };
+        let current = session.view.geometry;
+        let bounds = if session.resizing {
+            None
+        } else {
+            sender.display_bounds()
+        };
+        if bounds == Some(current.rect) {
+            return true;
+        }
+
+        let id = session.view.id.clone();
+        let peer = session.view.peer;
+        session.drag.finish(Instant::now());
+        let active = std::mem::take(&mut session.input_active);
+        let next = bounds.and_then(|rect| relocated_geometry(current, rect));
+        if let Some(next) = next {
+            if let Err(error) = sender.resize(next) {
+                self.close(Some(error.to_string()), true).await;
+                return false;
+            }
+            session.view.geometry = next;
+            session.view.source_window.rect = next.rect;
+        }
+        if active {
+            self.input(InputCommand::WindowShareRelease { session_id: id.clone() });
+        }
+        if let Some(geometry) = next {
+            tracing::info!(previous = ?current.rect, actual = ?geometry.rect,
+                revision = geometry.revision, "extended display bounds synchronized");
+            if self.streams.send(peer, &Action::Geometry { id, geometry }).is_err() {
+                self.close(Some("The video connection was interrupted".into()), false)
+                    .await;
+            } else {
+                self.publish();
+            }
+        }
+        false
+    }
+
     fn origin_current(&self, peer: DeviceId, origin: Boot) -> bool {
         if origin.device_id == self.node.id() {
             origin == self.node.inner.boot
@@ -1105,13 +1159,21 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
         resize_deadline: None,
     };
     let task = tokio::spawn(async move {
+        let mut bounds_check = tokio::time::interval(Duration::from_millis(200));
+        bounds_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut timer = tokio::time::interval(Duration::from_secs(1));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let resize_at = owner.resize_deadline;
             let drag_at = owner.session.as_ref().and_then(|s| s.drag.deadline());
+            let watch_display = owner
+                .session
+                .as_ref()
+                .is_some_and(|s| s.sender.is_some() && s.view.state == WindowState::Ready);
+            let mut check_bounds = false;
             tokio::select! {
                 _=stop.changed()=>break,
+                _=bounds_check.tick(), if watch_display => check_bounds = true,
                 _=tokio::time::sleep_until(drag_at.unwrap_or_else(Instant::now).into()), if drag_at.is_some()=>{},
                 _=tokio::time::sleep_until(resize_at.unwrap_or_else(tokio::time::Instant::now)), if resize_at.is_some()=>owner.apply_resize(),
                 _=wake.notified()=>{},
@@ -1147,11 +1209,22 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
                     owner.close(Some("The paired connection closed".into()), false).await;
                 }
             }
-            for (peer, action) in owner.streams.poll() {
-                owner.receive(peer, action).await;
+            let actions = owner.streams.poll();
+            // Input and a pending drag tail must not outrun the periodic
+            // check. The native query reads a snapshot, never waits on AppKit.
+            let check_bounds = check_bounds
+                || drag_at.is_some()
+                || actions.iter().any(|(_, action)| matches!(action, Action::Input { .. }));
+            let input_ready = !check_bounds || owner.sync_display_bounds().await;
+            for (peer, action) in actions {
+                if input_ready || !matches!(action, Action::Input { .. }) {
+                    owner.receive(peer, action).await;
+                }
             }
             // Drain the wire first so a newer position can replace a due tail.
-            owner.flush_drag_due();
+            if input_ready {
+                owner.flush_drag_due();
+            }
         }
         owner.close(None, true).await;
         lock(&owner.handle.peers).clear();
@@ -1181,6 +1254,22 @@ fn input_admitted(
         && input.sequence > last_sequence
         && (input.origin.device_id == peer || input.origin.device_id == local)
         && input.valid()
+}
+
+/// A pure translation does not change a single pixel. Its previous picture
+/// is already a valid anchor, even if the desktop remains completely idle.
+/// A change of logical size must wait for a newly anchored picture.
+fn relocated_geometry(current: WindowGeometry, rect: WindowRect) -> Option<WindowGeometry> {
+    if !rect.valid() || current.rect == rect {
+        return None;
+    }
+    let translation = current.rect.width == rect.width && current.rect.height == rect.height;
+    Some(WindowGeometry {
+        revision: current.revision + 1,
+        rect,
+        rtp_timestamp: if translation { current.rtp_timestamp } else { None },
+        ..current
+    })
 }
 
 fn geometry_newer(current: WindowGeometry, incoming: WindowGeometry) -> bool {
@@ -1348,6 +1437,48 @@ mod tests {
             assert_eq!(drag.push(other, drag_point(seq), now), [None, Some(drag_point(seq))]);
         }
         assert_eq!(drag.deadline(), None);
+    }
+
+    #[test]
+    fn rearranging_a_live_display_retires_the_old_input_without_waiting_for_motion() {
+        let (mut view, mut input) = fixture();
+        let local = DeviceId([1; 32]);
+        let rect = WindowRect {
+            x: 1470.,
+            y: 956.,
+            width: 2560.,
+            height: 1440.,
+        };
+        view.geometry = WindowGeometry {
+            rect,
+            width: 2560,
+            height: 1440,
+            ..view.geometry
+        };
+        assert!(input_admitted(&view, 0, local, view.peer, &input));
+        for (x, y) in [(0., 956.), (-2560., -80.), (0., -1440.)] {
+            let moved = relocated_geometry(view.geometry, WindowRect { x, y, ..rect }).unwrap();
+            assert_eq!(moved.rtp_timestamp, view.geometry.rtp_timestamp);
+            assert_eq!((moved.width, moved.height), (2560, 1440));
+            assert!(geometry_newer(view.geometry, moved));
+            assert!(!geometry_newer(moved, view.geometry));
+            view.geometry = moved;
+            assert!(!input_admitted(&view, 0, local, view.peer, &input));
+            input.geometry_revision = moved.revision;
+            assert!(input_admitted(&view, 0, local, view.peer, &input));
+            assert_eq!(relocated_geometry(moved, moved.rect), None);
+        }
+        assert!(relocated_geometry(view.geometry, WindowRect { x: f64::NAN, ..rect }).is_none());
+        let resized = relocated_geometry(
+            view.geometry,
+            WindowRect {
+                width: 1280.,
+                height: 720.,
+                ..rect
+            },
+        )
+        .unwrap();
+        assert_eq!(resized.rtp_timestamp, None);
     }
 
     #[test]

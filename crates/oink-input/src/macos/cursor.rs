@@ -68,6 +68,12 @@ pub(crate) fn hidden() -> bool {
     HIDDEN.load(Ordering::Acquire)
 }
 
+/// A successful Oink hide affects the local Mac cursor, not the remote
+/// overlay on its dedicated display.
+pub(super) fn owns_hide() -> bool {
+    hidden() && HIDE_REQUESTED.load(Ordering::Acquire)
+}
+
 /// 冻结的第一步：隐藏，随后由 `freeze` 解耦。可重复调用。
 ///
 /// The native hide changes WindowServer's logical state. Request a display update as well
