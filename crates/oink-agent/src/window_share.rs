@@ -36,6 +36,7 @@ struct Prepared {
     geometry: WindowGeometry,
 }
 struct Resized {
+    actual_hz: u32,
     rect: WindowRect,
     mode: DisplayMode,
     viewer: ViewerSize,
@@ -697,7 +698,12 @@ impl Owner {
                     return;
                 };
                 let peer = session.view.peer;
-                if self.streams.send(peer, &Action::ViewerSize { id, size }).is_ok() {
+                let wire_size = size.for_peer(self.streams.display_refresh(peer));
+                if self
+                    .streams
+                    .send(peer, &Action::ViewerSize { id, size: wire_size })
+                    .is_ok()
+                {
                     session.viewer = Some(size);
                 }
             }
@@ -856,6 +862,7 @@ impl Owner {
         }
         match action {
             Action::ViewerSize { size, .. } => {
+                let size = size.for_peer(self.streams.display_refresh(peer));
                 if let Some(session) = self
                     .session
                     .as_mut()
@@ -919,8 +926,8 @@ impl Owner {
             return;
         }
         let mode = viewer.display_mode(self.streams.flexible_video(session.view.peer));
-        let current = lock(&screen).points();
-        if current == mode.points && (session.view.geometry.width, session.view.geometry.height) == mode.pixels {
+        let requested_hz = mode.video_fps(viewer.refresh_hz);
+        if lock(&screen).matches(mode, requested_hz) {
             return;
         }
         session.resizing = true;
@@ -928,8 +935,13 @@ impl Owner {
         let id = session.view.id.clone();
         tokio::spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
-                let rect = lock(&screen).resize(mode.points, mode.density)?;
-                Ok(Resized { rect, mode, viewer })
+                let (rect, actual_hz) = lock(&screen).resize(mode, requested_hz)?;
+                Ok(Resized {
+                    rect,
+                    mode,
+                    viewer,
+                    actual_hz,
+                })
             })
             .await
             .unwrap_or_else(|e| Err(e.to_string()));
@@ -954,32 +966,33 @@ impl Owner {
             }
         };
         let (width, height) = resized.mode.pixels;
+        let target_fps = resized.mode.video_fps(resized.viewer.refresh_hz).min(resized.actual_hz);
         tracing::info!(
+            monitor_hz = resized.viewer.refresh_hz, display_hz = resized.actual_hz, target_fps,
             viewer_width = resized.viewer.width, viewer_height = resized.viewer.height,
             scale = resized.viewer.scale, points = ?resized.mode.points,
             density = resized.mode.density, width, height, "extended display mode"
         );
-        let geometry = WindowGeometry {
-            revision: session.view.geometry.revision + 1,
-            rtp_timestamp: None,
-            rect: resized.rect,
-            width,
-            height,
-        };
         let Some(sender) = session.sender.clone() else {
             return;
         };
-        if let Err(error) = sender.resize(geometry) {
-            self.close(Some(error.to_string()), true).await;
-            return;
+        // Refresh-only transitions preserve the current input coordinates,
+        // cursor revision and RTP anchor, even on an idle desktop.
+        if let Some(geometry) = changed_picture(session.view.geometry, resized.rect, (width, height)) {
+            if let Err(error) = sender.resize(geometry) {
+                self.close(Some(error.to_string()), true).await;
+                return;
+            }
+            session.view.geometry = geometry;
+            session.view.source_window.rect = geometry.rect;
+            session.drag.finish(Instant::now());
+            session.input_active = false;
+            self.input(InputCommand::WindowShareRelease { session_id: id });
+            self.publish();
         }
-        let session = self.session.as_mut().expect("validated resize session");
-        session.view.geometry = geometry;
-        session.view.source_window.rect = geometry.rect;
-        session.drag.finish(Instant::now());
-        session.input_active = false;
-        self.input(InputCommand::WindowShareRelease { session_id: id });
-        self.publish();
+        if let Err(error) = sender.set_frame_rate(target_fps) {
+            tracing::warn!(%error, target_fps, "extended display frame rate change failed");
+        }
         // A newer size may have arrived while the display was resizing.
         if self
             .session
@@ -1331,6 +1344,19 @@ fn input_admitted(
         && input.valid()
 }
 
+fn changed_picture(current: WindowGeometry, rect: WindowRect, (width, height): (u32, u32)) -> Option<WindowGeometry> {
+    if current.rect == rect && (current.width, current.height) == (width, height) {
+        return None;
+    }
+    Some(WindowGeometry {
+        revision: current.revision + 1,
+        rtp_timestamp: None,
+        rect,
+        width,
+        height,
+    })
+}
+
 /// A pure translation does not change a single pixel. Its previous picture
 /// is already a valid anchor, even if the desktop remains completely idle.
 /// A change of logical size must wait for a newly anchored picture.
@@ -1613,6 +1639,18 @@ mod tests {
             assert_eq!(drag.push(other, drag_point(seq), now), [None, Some(drag_point(seq))]);
         }
         assert_eq!(drag.deadline(), None);
+    }
+
+    #[test]
+    fn rate_only_switches_keep_the_picture_anchor_and_input_revision() {
+        let (view, input) = fixture();
+        let g = view.geometry;
+        assert!(g.rtp_timestamp.is_some());
+        assert!(changed_picture(g, g.rect, (g.width, g.height)).is_none());
+        assert!(input_admitted(&view, 0, DeviceId([1; 32]), view.peer, &input));
+        let next = changed_picture(g, g.rect, (g.width * 2, g.height * 2)).unwrap();
+        assert_eq!(next.revision, g.revision + 1);
+        assert_eq!(next.rtp_timestamp, None);
     }
 
     #[test]

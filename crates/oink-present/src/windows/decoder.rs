@@ -1,6 +1,7 @@
 //! The system's H.264 decoder on the GPU, in low-latency mode: each access
 //! unit goes in whole and its picture comes out as a Direct3D texture.
 
+use crate::SampleClock;
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
@@ -28,7 +29,7 @@ pub(super) struct Picture<M> {
 /// `M` travels with each access unit and comes back with its picture.
 pub(super) struct Decoder<M> {
     transform: IMFTransform,
-    next_time: i64,
+    clock: SampleClock,
     /// Access units given to the decoder whose pictures have not come out.
     held: VecDeque<(i64, M)>,
 }
@@ -74,7 +75,7 @@ impl<M> Decoder<M> {
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
             Ok(Self {
                 transform,
-                next_time: 0,
+                clock: SampleClock::default(),
                 held: VecDeque::new(),
             })
         }
@@ -86,12 +87,17 @@ impl<M> Decoder<M> {
     }
 
     /// Decodes one access unit and appends every picture that is ready.
-    pub fn decode(&mut self, data: &[u8], meta: M, pictures: &mut Vec<Picture<M>>) -> Result<()> {
+    pub fn decode(
+        &mut self,
+        data: &[u8],
+        timestamp: u32,
+        refresh_hz: u32,
+        meta: M,
+        pictures: &mut Vec<Picture<M>>,
+    ) -> Result<()> {
         let length = u32::try_from(data.len()).context("access unit is too large")?;
         ensure!(length > 0, "empty access unit");
-        // Sample times only pair pictures with their access units.
-        let time = self.next_time;
-        self.next_time += 1;
+        let (time, duration) = self.clock.advance(timestamp, refresh_hz);
         // SAFETY: the buffer is locked for exactly `length` writable bytes while
         // copying; all COM objects are live locals.
         let sample = unsafe {
@@ -104,6 +110,7 @@ impl<M> Decoder<M> {
             let sample = MFCreateSample()?;
             sample.AddBuffer(&buffer)?;
             sample.SetSampleTime(time)?;
+            sample.SetSampleDuration(duration)?;
             sample
         };
         self.held.push_back((time, meta));

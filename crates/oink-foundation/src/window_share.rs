@@ -15,6 +15,10 @@ pub const MAX_SDP_BYTES: usize = 8 * 1024;
 
 /// Older viewers validate the two dimensions independently.
 pub const FLEXIBLE_VIDEO_CAPABILITY: &str = "oink.display-geometry/1";
+/// Peers with this capability accept a refresh rate in ViewerSize.
+pub const REFRESH_CAPABILITY: &str = "oink.display-refresh/1";
+pub const DEFAULT_VIDEO_FPS: u32 = 60;
+pub const MAX_VIDEO_FPS: u32 = 240;
 pub const MAX_VIDEO_EDGE: u32 = 4096;
 /// Keep the same pixel budget in landscape and portrait.
 pub const MAX_VIDEO: (u32, u32) = (3840, 2160);
@@ -93,11 +97,29 @@ pub struct ViewerSize {
     pub width: u32,
     pub height: u32,
     pub scale: f64,
+    /// Zero when the monitor rate is unknown or the peer predates negotiation.
+    #[serde(default, skip_serializing_if = "unknown_refresh")]
+    pub refresh_hz: u32,
 }
+
+fn unknown_refresh(hz: &u32) -> bool {
+    *hz == 0
+}
+
 impl ViewerSize {
+    /// Older viewers reject unfamiliar fields. Only send the extension after
+    /// both ends have negotiated it on the authenticated control link.
+    pub fn for_peer(self, refresh_supported: bool) -> Self {
+        Self {
+            refresh_hz: if refresh_supported { self.refresh_hz } else { 0 },
+            ..self
+        }
+    }
+
     pub fn valid(self) -> bool {
         (1..=16384).contains(&self.width)
             && (1..=16384).contains(&self.height)
+            && (self.refresh_hz == 0 || (30..=MAX_VIDEO_FPS).contains(&self.refresh_hz))
             && self.scale.is_finite()
             && (0.5..=4.0).contains(&self.scale)
     }
@@ -110,6 +132,28 @@ pub struct DisplayMode {
     pub points: (u32, u32),
     pub density: u32,
     pub pixels: (u32, u32),
+}
+
+impl DisplayMode {
+    /// Respect the H.264 level 5.2 macroblock budget without changing the
+    /// desktop's size. Use a common monitor rate when we cannot match exactly.
+    pub fn video_fps(self, refresh_hz: u32) -> u32 {
+        let requested = if refresh_hz == 0 {
+            DEFAULT_VIDEO_FPS
+        } else {
+            refresh_hz.clamp(30, MAX_VIDEO_FPS)
+        };
+        let (w, h) = self.pixels;
+        let blocks = u64::from(w.div_ceil(16)) * u64::from(h.div_ceil(16));
+        let limit = (2_073_600 / blocks.max(1)) as u32;
+        if requested <= limit {
+            return requested;
+        }
+        [240, 200, 180, 165, 144, 120, 100, 90, 75, 60]
+            .into_iter()
+            .find(|&fps| fps <= limit)
+            .unwrap_or(DEFAULT_VIDEO_FPS)
+    }
 }
 
 fn fit_video(width: u32, height: u32, flexible: bool) -> (u32, u32) {
@@ -371,8 +415,58 @@ mod tests {
         assert!(!input.valid());
     }
     #[test]
+    fn negotiated_rate_is_bounded_without_changing_the_viewer_pixels() {
+        for (width, height, hz, fps) in [
+            (2560, 1440, 0, 60),
+            (2560, 1440, 60, 60),
+            (2560, 1440, 75, 75),
+            (2560, 1440, 90, 90),
+            (2560, 1440, 120, 120),
+            (2560, 1440, 144, 144),
+            (2560, 1440, 165, 144),
+            (1440, 2560, 165, 144),
+            (1920, 1080, 165, 165),
+            (1920, 1080, 240, 240),
+            (3440, 1440, 144, 100),
+            (3840, 2160, 120, 60),
+            (2160, 3840, 144, 60),
+            (1920, 1080, 50, 50),
+        ] {
+            let viewer = ViewerSize {
+                width,
+                height,
+                scale: 1.25,
+                refresh_hz: hz,
+            };
+            assert!(viewer.valid());
+            let mode = viewer.display_mode(true);
+            assert_eq!(mode.pixels, (width, height));
+            assert_eq!(mode.video_fps(hz), fps);
+            assert!(width.div_ceil(16) * height.div_ceil(16) * fps <= 2_073_600);
+        }
+    }
+
+    #[test]
+    fn a_legacy_viewer_keeps_the_exact_original_wire_shape() {
+        let legacy = serde_json::json!({"width":2560,"height":1440,"scale":1.25});
+        let old = serde_json::from_value::<ViewerSize>(legacy.clone()).unwrap();
+        assert_eq!(old.refresh_hz, 0);
+        let modern = ViewerSize { refresh_hz: 144, ..old };
+        assert_eq!(serde_json::to_value(modern.for_peer(false)).unwrap(), legacy);
+        assert_eq!(serde_json::to_value(modern.for_peer(true)).unwrap()["refresh_hz"], 144);
+        for refresh_hz in [1, 29, 241, u32::MAX] {
+            assert!(!ViewerSize { refresh_hz, ..old }.valid());
+        }
+    }
+
+    #[test]
     fn extended_display_is_never_scaled_by_a_fraction() {
-        let viewer = |width, height, scale| ViewerSize { width, height, scale };
+        let viewer = |width, height, scale| ViewerSize {
+            width,
+            height,
+            scale,
+            refresh_hz: 0,
+        };
         assert_eq!(screen_points(viewer(2560, 1440, 1.0)), (2560, 1440));
         // A 2K monitor at 125 %, full screen under the 44 px viewer toolbar.
         assert_eq!(screen_points(viewer(2560, 1385, 1.25)), (2560, 1384));
@@ -401,7 +495,15 @@ mod tests {
     }
     #[test]
     fn flexible_video_preserves_portrait_ultrawide_and_small_window_aspects() {
-        let mode = |width, height, scale| ViewerSize { width, height, scale }.display_mode(true);
+        let mode = |width, height, scale| {
+            ViewerSize {
+                width,
+                height,
+                scale,
+                refresh_hz: 0,
+            }
+            .display_mode(true)
+        };
         for (width, height, scale) in [
             (1920, 1080, 1.0),
             (2560, 1440, 1.25),
@@ -422,6 +524,7 @@ mod tests {
             width: 2160,
             height: 3840,
             scale: 2.0,
+            refresh_hz: 0,
         };
         assert_eq!(portrait.display_mode(false).pixels, (1214, 2160));
         for flexible in [true, false] {
@@ -431,6 +534,7 @@ mod tests {
                         width,
                         height,
                         scale: 1.75,
+                        refresh_hz: 0,
                     }
                     .display_mode(flexible);
                     let (w, h) = m.pixels;
@@ -445,7 +549,14 @@ mod tests {
     }
     #[test]
     fn encode_size_matches_viewer_pixels_and_stays_even_and_bounded() {
-        let viewer = |width, height, scale| Some(ViewerSize { width, height, scale });
+        let viewer = |width, height, scale| {
+            Some(ViewerSize {
+                width,
+                height,
+                scale,
+                refresh_hz: 0,
+            })
+        };
         assert_eq!(encode_size((1600, 900), None), (1600, 900));
         assert_eq!(encode_size((1707, 960), viewer(2560, 1440, 1.5)), (2560, 1438));
         assert_eq!(encode_size((1920, 1080), viewer(3840, 2160, 2.0)), (3840, 2160));
@@ -457,7 +568,8 @@ mod tests {
             !ViewerSize {
                 width: 0,
                 height: 10,
-                scale: 1.0
+                scale: 1.0,
+                refresh_hz: 0,
             }
             .valid()
         );
@@ -465,7 +577,8 @@ mod tests {
             !ViewerSize {
                 width: 10,
                 height: 10,
-                scale: f64::NAN
+                scale: f64::NAN,
+                refresh_hz: 0,
             }
             .valid()
         );
@@ -473,7 +586,8 @@ mod tests {
             ViewerSize {
                 width: 1920,
                 height: 1080,
-                scale: 1.25
+                scale: 1.25,
+                refresh_hz: 0,
             }
             .valid()
         );

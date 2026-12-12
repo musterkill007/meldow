@@ -51,6 +51,12 @@ pub enum CursorMessage {
     ImageAck {
         id: u32,
     },
+    /// Viewer to source. Separate sequence space on the unordered channel.
+    /// Earlier peers ignore unknown tags and continue handling cursor messages.
+    PlaybackPressure {
+        sequence: u32,
+        overloaded: bool,
+    },
 }
 
 impl CursorMessage {
@@ -87,6 +93,12 @@ impl CursorMessage {
             Self::ImageAck { id } => {
                 let mut bytes = vec![4];
                 bytes.extend(id.to_le_bytes());
+                bytes
+            }
+            Self::PlaybackPressure { sequence, overloaded } => {
+                let mut bytes = vec![5];
+                bytes.extend(sequence.to_le_bytes());
+                bytes.push(u8::from(*overloaded));
                 bytes
             }
         }
@@ -138,6 +150,10 @@ impl CursorMessage {
                 let id = u32::from_le_bytes(payload.try_into().ok()?);
                 (id != 0).then_some(Self::ImageAck { id })
             }
+            5 if payload.len() == 5 && payload[4] <= 1 => Some(Self::PlaybackPressure {
+                sequence: u32::from_le_bytes(payload[..4].try_into().ok()?),
+                overloaded: payload[4] == 1,
+            }),
             _ => None,
         }
     }
@@ -186,7 +202,10 @@ impl CursorInbox {
                 self.latest = Some(current);
                 Some((revision, sample))
             }
-            CursorMessage::Ready | CursorMessage::Disabled | CursorMessage::ImageAck { .. } => None,
+            CursorMessage::Ready
+            | CursorMessage::Disabled
+            | CursorMessage::ImageAck { .. }
+            | CursorMessage::PlaybackPressure { .. } => None,
         }
     }
 
@@ -202,7 +221,7 @@ impl CursorInbox {
     }
 }
 
-fn newer(value: u32, previous: u32) -> bool {
+pub(crate) fn newer(value: u32, previous: u32) -> bool {
     (1..0x8000_0000).contains(&value.wrapping_sub(previous))
 }
 
@@ -240,12 +259,22 @@ mod tests {
             position(4, Some((9, 42, 64))),
             CursorMessage::Disabled,
             CursorMessage::ImageAck { id: 9 },
+            CursorMessage::PlaybackPressure {
+                sequence: u32::MAX,
+                overloaded: true,
+            },
+            CursorMessage::PlaybackPressure {
+                sequence: 0,
+                overloaded: false,
+            },
         ] {
             let mut bytes = message.encode();
             assert_eq!(CursorMessage::decode(&bytes), Some(message));
             bytes.push(0);
             assert_eq!(CursorMessage::decode(&bytes), None);
         }
+        assert_eq!(CursorMessage::decode(&[5, 1, 0, 0, 0, 2]), None);
+        assert_eq!(CursorMessage::decode(&[5, 1, 0, 0, 0]), None);
         let mut oversized = bitmap();
         oversized.width = MAX_BITMAP_SIDE + 1;
         assert!(

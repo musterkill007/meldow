@@ -149,6 +149,7 @@ mod tests {
                 width: 2560,
                 height: 1440,
                 scale: 1.5,
+                refresh_hz: 144,
             },
         };
         let bytes = v1::frame::encode(&encode(&action).unwrap(), v1::limits::RELIABLE_FRAME).unwrap();
@@ -163,6 +164,7 @@ mod tests {
                 width: 0,
                 height: 1440,
                 scale: 1.5,
+                refresh_hz: 144,
             },
         };
         assert!(encode(&invalid).is_err());

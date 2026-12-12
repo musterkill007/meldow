@@ -4,7 +4,7 @@
 //! and whenever this cannot start, the page's own WebRTC receiver shows the stream.
 
 use oink_foundation::window_share::WindowGeometry;
-use oink_present::{CursorBitmap, CursorOverlay, Event, Frame, Presenter, Rect, Window};
+use oink_present::{CursorBitmap, CursorOverlay, Event, Frame, Presenter, Rect, Stats, Window};
 use oink_video::cursor::{CursorBitmap as SourceBitmap, CursorSample};
 use oink_video::receiver::{ErrorCallback, FrameCallback, ReceivedFrame, Receiver, ReceiverCounters};
 use serde::Serialize;
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, EventTarget};
 
 /// Measured rates and delays are logged once per window.
-const REPORT_WINDOW: Duration = Duration::from_secs(10);
+const REPORT_WINDOW: Duration = Duration::from_secs(2);
 
 /// Set when native presentation failed in a running session: later sessions
 /// of this process use the page's receiver, which worked before this existed.
@@ -143,6 +143,7 @@ struct Shared {
     label: String,
     state: Mutex<State>,
     cursor_presenter: OnceLock<Weak<Presenter>>,
+    visible: AtomicBool,
 }
 
 impl Shared {
@@ -238,6 +239,7 @@ impl NativeViewer {
                 closed: false,
             }),
             cursor_presenter: OnceLock::new(),
+            visible: AtomicBool::new(false),
         });
         let keyframes: Arc<OnceLock<Weak<Receiver>>> = Arc::new(OnceLock::new());
         let events = Arc::clone(&shared);
@@ -314,7 +316,7 @@ impl NativeViewer {
         let receiver = Arc::new(receiver);
         let _ = keyframes.set(Arc::downgrade(&receiver));
         tauri::async_runtime::spawn(report(
-            label.to_owned(),
+            Arc::downgrade(&shared),
             Arc::downgrade(&presenter),
             Arc::downgrade(&receiver),
         ));
@@ -337,15 +339,20 @@ impl NativeViewer {
         GeometrySink(Arc::clone(&self.shared))
     }
 
+    pub fn set_refresh_hz(&self, hz: u32) {
+        self.presenter.set_refresh_hz(hz);
+    }
+
     /// Keeps the picture window on `rect` of the viewer's client area, and
     /// visible there if `shown` and a picture exists; hidden, the page's own
     /// status shows through. Without a rectangle it is only hidden.
     pub fn place(&self, rect: Option<Rect>, shown: bool, toolbar_top: Option<i32>) {
         let status = self.status();
+        let visible = rect.is_some() && shown && status.playing && status.error.is_none();
+        self.shared.visible.store(visible, Ordering::Relaxed);
         match rect {
             Some(rect) => {
-                self.presenter
-                    .place(rect, shown && status.playing && status.error.is_none());
+                self.presenter.place(rect, visible);
                 let height = toolbar_top
                     .map(|top| (top - rect.y).max(0))
                     .filter(|h| *h < rect.height);
@@ -369,24 +376,50 @@ impl NativeViewer {
     }
 }
 
+/// The monitor's peak rate isn't the offered workload. A source sending 60
+/// pictures/s to a 144 Hz panel still gives the decoder 16.7 ms per picture.
+/// A single late packet or a resize can supersede pictures without a slow GPU.
+fn playback_pressure(stats: &Stats, received: u64, seconds: f64, visible: bool) -> bool {
+    if !visible || stats.presented == 0 || stats.decoded < 12 || (received as f64) < seconds * 20.0 {
+        return false;
+    }
+    let budget = seconds * 1000.0 / received as f64;
+    let decode = stats.decode.mean_ms(stats.decoded);
+    let present = stats.present.mean_ms(stats.presented);
+    let queue = stats.queue.mean_ms(stats.presented);
+    let replaced = stats.superseded as f64 / stats.decoded as f64;
+    decode + present >= budget
+        || (queue >= budget && replaced >= 0.05)
+        || (replaced >= 0.15 && (queue >= budget * 0.5 || decode + present >= budget * 0.7))
+}
+
 /// Logs measured rates and per-stage delays once per window while the session lives.
-async fn report(label: String, presenter: Weak<Presenter>, receiver: Weak<Receiver>) {
+async fn report(shared: Weak<Shared>, presenter: Weak<Presenter>, receiver: Weak<Receiver>) {
     let mut previous = (Instant::now(), ReceiverCounters::default());
     loop {
         tokio::time::sleep(REPORT_WINDOW).await;
-        let (Some(presenter), Some(receiver)) = (presenter.upgrade(), receiver.upgrade()) else {
+        let (Some(shared), Some(presenter), Some(receiver)) =
+            (shared.upgrade(), presenter.upgrade(), receiver.upgrade())
+        else {
             return;
         };
         let stats = presenter.take_stats();
         let current = (Instant::now(), receiver.counters());
         let seconds = current.0.duration_since(previous.0).as_secs_f64().max(0.001);
         let (a, b) = (previous.1, current.1);
+        let received = b.assembly.frames.saturating_sub(a.assembly.frames);
+        let visible = shared.visible.load(Ordering::Relaxed);
+        let overloaded = playback_pressure(&stats, received, seconds, visible);
+        receiver.set_playback_pressure(overloaded);
         let pair = |mean: f64, max: f64| format!("{mean:.1}/{max:.1}");
         tracing::info!(
-            view = %label,
+            view = %shared.label,
+            refresh_hz = presenter.refresh_hz(),
+            visible,
+            overloaded,
             window_ms = (seconds * 1000.0).round() as u64,
             presented_fps = %format!("{:.1}", stats.presented as f64 / seconds),
-            received_fps = %format!("{:.1}", (b.assembly.frames - a.assembly.frames) as f64 / seconds),
+            received_fps = %format!("{:.1}", received as f64 / seconds),
             picture_px = ?stats.picture,
             client_px = ?stats.client,
             destination_px = ?stats.destination,
@@ -422,6 +455,40 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 mod tests {
     use super::*;
     use oink_foundation::window_share::WindowRect;
+
+    #[test]
+    fn playback_feedback_uses_actual_load_and_ignores_idle_or_hidden_pictures() {
+        let mut stats = Stats {
+            decoded: 120,
+            presented: 120,
+            ..Default::default()
+        };
+        stats.decode.total_us = 120 * 10_000;
+        // The same 10ms cost fits a 60Hz stream but cannot sustain 120Hz.
+        assert!(!playback_pressure(&stats, 120, 2., true));
+        stats.decoded = 240;
+        stats.presented = 240;
+        stats.decode.total_us = 240 * 10_000;
+        assert!(playback_pressure(&stats, 240, 2., true));
+        assert!(!playback_pressure(&stats, 240, 2., false));
+        assert!(!playback_pressure(&stats, 8, 2., true));
+        assert!(!playback_pressure(&Stats::default(), 240, 2., true));
+    }
+
+    #[test]
+    fn replacement_pressure_needs_local_work_or_queueing() {
+        let mut stats = Stats {
+            decoded: 240,
+            presented: 192,
+            superseded: 48,
+            ..Default::default()
+        };
+        // Reassembly of a network burst can deliver several frames at once.
+        stats.receive.total_us = 192 * 20_000;
+        assert!(!playback_pressure(&stats, 240, 2., true));
+        stats.queue.total_us = 192 * 5_000;
+        assert!(playback_pressure(&stats, 240, 2., true));
+    }
 
     fn geometry(revision: u64, anchor: Option<u32>) -> WindowGeometry {
         WindowGeometry {

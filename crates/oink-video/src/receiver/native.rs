@@ -79,6 +79,7 @@ struct State {
     on_frame: FrameCallback,
     on_error: ErrorCallback,
     on_cursor: Option<CursorCallback>,
+    playback_pressure: watch::Sender<bool>,
     /// The decoder cannot continue from the frames it was given.
     keyframe_wanted: Notify,
     counters: Mutex<ReceiverCounters>,
@@ -151,6 +152,8 @@ async fn read_cursor(state: Arc<State>, channel: Arc<dyn DataChannel>, on_cursor
     let mut retry = tokio::time::interval(CURSOR_READY_RETRY);
     retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut inbox = CursorInbox::default();
+    let mut pressure = state.playback_pressure.subscribe();
+    let mut sequence = 0u32;
     let mut open = false;
     let mut active = false;
     while !state.closed.load(Ordering::Acquire) {
@@ -170,7 +173,7 @@ async fn read_cursor(state: Arc<State>, channel: Arc<dyn DataChannel>, on_cursor
                         }
                         match message {
                             CursorMessage::Disabled => break,
-                            CursorMessage::Ready | CursorMessage::ImageAck { .. } => {}
+                            CursorMessage::Ready | CursorMessage::ImageAck { .. } | CursorMessage::PlaybackPressure { .. } => {}
                             message => {
                                 active = true;
                                 if let Some(sample) = inbox.update(message) {
@@ -188,6 +191,13 @@ async fn read_cursor(state: Arc<State>, channel: Arc<dyn DataChannel>, on_cursor
                 if channel.try_send(ready.as_slice().into()).await.is_err() {
                     break;
                 }
+            }
+            Ok(()) = pressure.changed(), if open && active => {
+                sequence = sequence.wrapping_add(1);
+                let overloaded = *pressure.borrow_and_update();
+                let report = CursorMessage::PlaybackPressure { sequence, overloaded }.encode();
+                // A lost sample must not block cursor ACKs or close the cursor channel.
+                let _ = channel.try_send(report.as_slice().into()).await;
             }
         }
     }
@@ -249,6 +259,7 @@ impl Receiver {
             on_frame,
             on_error,
             on_cursor,
+            playback_pressure: watch::channel(false).0,
             keyframe_wanted: Notify::new(),
             counters: Mutex::new(ReceiverCounters::default()),
             reader: Mutex::new(None),
@@ -360,6 +371,12 @@ impl Receiver {
     /// The decoder cannot continue: drop what is held and ask for a keyframe.
     pub fn request_keyframe(&self) {
         self.state.keyframe_wanted.notify_one();
+    }
+
+    /// Report each completed playback window, even if the state is unchanged.
+    /// Older peers and sessions without the independent cursor need no reply.
+    pub fn set_playback_pressure(&self, overloaded: bool) {
+        self.state.playback_pressure.send_replace(overloaded);
     }
 
     pub fn counters(&self) -> ReceiverCounters {

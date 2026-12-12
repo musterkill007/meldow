@@ -6,7 +6,7 @@ use crate::{CursorOverlay, Rect};
 use anyhow::{Context, Result, bail};
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HBRUSH, SetWindowRgn, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -34,6 +34,7 @@ struct Shared {
 pub(crate) struct PictureWindow {
     hwnd: isize,
     shared: Arc<Shared>,
+    refresh_hz: AtomicU32,
 }
 
 impl PictureWindow {
@@ -101,7 +102,16 @@ impl PictureWindow {
         Ok(Self {
             hwnd: hwnd.0 as isize,
             shared,
+            refresh_hz: AtomicU32::new(0),
         })
+    }
+
+    pub fn set_refresh_hz(&self, hz: u32) {
+        self.refresh_hz.store(hz, Ordering::Relaxed);
+    }
+
+    pub fn refresh_hz(&self) -> u32 {
+        self.refresh_hz.load(Ordering::Relaxed)
     }
 
     pub fn handle(&self) -> isize {

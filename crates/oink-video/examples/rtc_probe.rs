@@ -2,7 +2,7 @@
 //! Usage: cargo run -p oink-video --features test-support --example rtc_probe -- file.h264
 //! Or create an extended display (optionally moving one window onto it) and stream it:
 //! rtc_probe --display [--window-id 123] [--size 1600x900]
-//! `POST resize?w=W&h=H&scale=S` then behaves like a viewer reporting its size.
+//! `POST resize?w=W&h=H&scale=S&hz=120` then behaves like a viewer reporting its size.
 //! A fixture plays at `--fps` (default 60). `GET status` reports cumulative
 //! pipeline counts; the page reports frames it actually presented per window.
 //! A fixture must be 1280x720/30 H.264 constrained baseline with AUDs and repeated
@@ -374,7 +374,7 @@ mod probe {
                     "geometry": *app.geometry.lock().unwrap(),
                     "monotonic_ms": app.started.elapsed().as_secs_f64() * 1000.0,
                     "counters": {
-                        "screen_frames": c.capture.screen_frames, "submitted": c.capture.submitted,
+                        "target_fps":c.capture.target_fps,"screen_frames": c.capture.screen_frames, "submitted": c.capture.submitted,
                         "repeated": c.capture.repeated, "encoded": c.capture.encoded,
                         "encoder_dropped": c.capture.encoder_dropped, "encoder_busy": c.capture.encoder_busy,
                         "sps_level": c.capture.sps_level, "queued": c.queued, "skipped": c.skipped, "sent": c.sent,
@@ -409,14 +409,19 @@ mod probe {
             width: value("w").context("missing w")?.parse()?,
             height: value("h").context("missing h")?.parse()?,
             scale: value("scale").map_or(Ok(1.0), |s| s.parse())?,
+            refresh_hz: value("hz").map_or(Ok(0), |s| s.parse())?,
         };
         ensure!(viewer.valid(), "invalid viewer size");
         let mode = viewer.display_mode(true);
         let points = mode.points;
         let display = Arc::clone(&extended);
-        let rect = tokio::task::spawn_blocking(move || -> Result<WindowRect> {
-            display.display.resize_with_density(points, mode.density)?;
-            display.display.bounds().context("extended display has no bounds")
+        let requested = mode.video_fps(viewer.refresh_hz);
+        let (rect, actual) = tokio::task::spawn_blocking(move || -> Result<(WindowRect, u32)> {
+            let actual = display.display.resize_with_refresh(points, mode.density, requested)?;
+            Ok((
+                display.display.bounds().context("extended display has no bounds")?,
+                actual,
+            ))
         })
         .await??;
         let (width, height) = mode.pixels;
@@ -432,10 +437,11 @@ mod probe {
             width,
             height,
         })?;
+        app.sender.set_frame_rate(requested.min(actual))?;
         Ok((
             200,
             "application/json",
-            serde_json::json!({ "points": points, "encode": [width, height], "rect": rect, "revision": revision })
+            serde_json::json!({ "requested_hz": requested, "display_hz":actual,"points": points, "encode": [width, height], "rect": rect, "revision": revision })
                 .to_string(),
         ))
     }

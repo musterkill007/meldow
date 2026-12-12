@@ -49,6 +49,10 @@ mod unavailable {
             bail!("window video capture is supported only on macOS")
         }
 
+        pub fn set_frame_rate(&self, _fps: u32) -> Result<()> {
+            bail!("window video capture is supported only on macOS")
+        }
+
         pub async fn close(&self) {}
     }
 }

@@ -27,6 +27,36 @@ pub struct Frame {
     pub completed: Instant,
 }
 
+#[cfg(any(windows, test))]
+fn effective_hz(hz: u32) -> u32 {
+    if (30..=240).contains(&hz) { hz } else { 60 }
+}
+
+/// Media Foundation uses 100 ns units. Give the decoder the actual variable
+/// cadence of the RTP stream, keeping sample times strictly increasing even
+/// across a restart or a wrapped timestamp. No playback timer is involved.
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct SampleClock {
+    last_rtp: Option<u32>,
+    time: i64,
+}
+
+#[cfg(any(windows, test))]
+impl SampleClock {
+    fn advance(&mut self, timestamp: u32, refresh_hz: u32) -> (i64, i64) {
+        let previous = self.last_rtp.replace(timestamp);
+        let duration = match previous.map(|last| timestamp.wrapping_sub(last)) {
+            Some(ticks @ 1..=90_000) => (i64::from(ticks) * 10_000_000 + 45_000) / 90_000,
+            _ => 10_000_000 / i64::from(effective_hz(refresh_hz)),
+        };
+        if previous.is_some() {
+            self.time += duration;
+        }
+        (self.time, duration)
+    }
+}
+
 /// A rectangle in the viewer window's client area, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -215,6 +245,22 @@ impl Presenter {
         drop(frame);
     }
 
+    /// The monitor hosting this viewer may change without resizing it.
+    pub fn set_refresh_hz(&self, hz: u32) {
+        #[cfg(windows)]
+        self.inner.set_refresh_hz(hz);
+        #[cfg(not(windows))]
+        let _ = hz;
+    }
+
+    /// Report zero until the monitor's current display mode is known.
+    pub fn refresh_hz(&self) -> u32 {
+        #[cfg(windows)]
+        return self.inner.refresh_hz();
+        #[cfg(not(windows))]
+        0
+    }
+
     /// Whether this viewer can draw a cursor independently of the video.
     pub fn cursor_available(&self) -> bool {
         #[cfg(windows)]
@@ -314,6 +360,20 @@ fn cursor_origin(rect: Rect, position: (u16, u16), hot_spot: (u16, u16)) -> (i32
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn sample_times_follow_rtp_across_refresh_changes_and_wraps() {
+        let mut clock = SampleClock::default();
+        let start = u32::MAX - 374;
+        assert_eq!(clock.advance(start, 120), (0, 83_333));
+        assert_eq!(clock.advance(375, 120), (83_333, 83_333));
+        assert_eq!(clock.advance(1000, 144), (152_777, 69_444));
+        // The sender can lower its frame rate without changing the monitor.
+        assert_eq!(clock.advance(2500, 144), (319_444, 166_667));
+        // Duplicate and discontinuous timestamps must not collide with held metadata.
+        assert_eq!(clock.advance(2500, 240), (361_110, 41_666));
+        assert_eq!(clock.advance(1000, 0), (527_776, 166_666));
+    }
 
     #[test]
     fn a_picture_of_the_areas_shape_fills_it_and_others_are_centred() {

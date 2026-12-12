@@ -1,19 +1,24 @@
 //! The extended display behind one source session. It starts empty; people
 //! drag any windows onto it and those come back to the main display when it closes.
 //! Every method blocks on native display work; call them from blocking threads.
-use oink_foundation::{DeviceId, window_share::WindowRect};
+use oink_foundation::{
+    DeviceId,
+    window_share::{DEFAULT_VIDEO_FPS, DisplayMode, WindowRect},
+};
 use oink_video::capture::VirtualDisplay;
 
 pub(crate) struct ExtendedScreen {
     display: Option<VirtualDisplay>,
-    points: (u32, u32),
+    // Remember the request separately from the effective rate: if macOS
+    // falls back, the same ViewerSize must not cause repeated mode switches.
+    requested: (DisplayMode, u32),
 }
 
 impl std::fmt::Debug for ExtendedScreen {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ExtendedScreen")
             .field("display", &self.display)
-            .field("points", &self.points)
+            .field("requested", &self.requested)
             .finish()
     }
 }
@@ -31,7 +36,14 @@ impl ExtendedScreen {
         let display = VirtualDisplay::create(display_serial(peer), points).map_err(|e| e.to_string())?;
         let screen = Self {
             display: Some(display),
-            points,
+            requested: (
+                DisplayMode {
+                    points,
+                    pixels: points,
+                    density: 1,
+                },
+                DEFAULT_VIDEO_FPS,
+            ),
         };
         let bounds = screen
             .display
@@ -45,23 +57,23 @@ impl ExtendedScreen {
         self.display.as_ref().map_or(0, VirtualDisplay::id)
     }
 
-    pub(crate) fn points(&self) -> (u32, u32) {
-        self.points
+    pub(crate) fn matches(&self, mode: DisplayMode, hz: u32) -> bool {
+        self.requested == (mode, hz)
     }
 
-    /// Changes the display's size in points and returns its new rectangle.
-    pub(crate) fn resize(&mut self, points: (u32, u32), density: u32) -> Result<WindowRect, String> {
+    pub(crate) fn resize(&mut self, mode: DisplayMode, hz: u32) -> Result<(WindowRect, u32), String> {
         let display = self
             .display
             .as_ref()
             .ok_or_else(|| "The extended display is closed".to_string())?;
-        display
-            .resize_with_density(points, density)
+        let actual = display
+            .resize_with_refresh(mode.points, mode.density, hz)
             .map_err(|e| e.to_string())?;
-        self.points = points;
-        display
+        let rect = display
             .bounds()
-            .ok_or_else(|| "The extended display has no position".to_string())
+            .ok_or_else(|| "The extended display has no position".to_string())?;
+        self.requested = (mode, hz);
+        Ok((rect, actual))
     }
 }
 

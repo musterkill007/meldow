@@ -131,6 +131,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oink.input.lock-remote-windows/1",
     "oink.display-extension/1",
     "oink.display-geometry/1",
+    "oink.display-refresh/1",
 ];
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Stream {

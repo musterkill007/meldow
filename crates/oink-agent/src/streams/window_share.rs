@@ -70,6 +70,9 @@ impl WindowStreams {
     pub fn extends(&self, peer: DeviceId) -> bool {
         self.supported(peer) && self.agreed(peer, oink_foundation::window_share::DISPLAY_CAPABILITY)
     }
+    pub fn display_refresh(&self, peer: DeviceId) -> bool {
+        self.agreed(peer, oink_foundation::window_share::REFRESH_CAPABILITY)
+    }
     pub fn flexible_video(&self, peer: DeviceId) -> bool {
         self.agreed(peer, oink_foundation::window_share::FLEXIBLE_VIDEO_CAPABILITY)
     }

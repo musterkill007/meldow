@@ -94,6 +94,14 @@ impl Presenter {
         let _ = self.commands.send(Command::Frame(frame));
     }
 
+    pub fn set_refresh_hz(&self, hz: u32) {
+        self.window.set_refresh_hz(hz);
+    }
+
+    pub fn refresh_hz(&self) -> u32 {
+        self.window.refresh_hz()
+    }
+
     pub fn cursor_available(&self) -> bool {
         self.window.cursor_available()
     }
@@ -299,7 +307,13 @@ impl<'a> Pipeline<'a> {
                 completed: frame.completed,
                 decode_started: Instant::now(),
             };
-            match decoder.decode(&frame.data, meta, &mut pictures) {
+            match decoder.decode(
+                &frame.data,
+                frame.rtp_timestamp,
+                self.window.refresh_hz(),
+                meta,
+                &mut pictures,
+            ) {
                 Ok(()) => {
                     self.awaiting_keyframe = false;
                     let held = decoder.held() as u64;
@@ -348,8 +362,14 @@ impl<'a> Pipeline<'a> {
         // A collapsed window is drawn into once it has a size again.
         let drawn = drawable(window);
         if drawn {
-            self.output
-                .present(&self.gpu, &picture.texture, picture.slice, picture.meta.size, window)?;
+            self.output.present(
+                &self.gpu,
+                &picture.texture,
+                picture.slice,
+                picture.meta.size,
+                window,
+                self.window.refresh_hz(),
+            )?;
             let presented = Instant::now();
             let mut stats = lock(self.stats);
             stats.record_picture(picture.meta.size, window);
@@ -391,6 +411,7 @@ impl<'a> Pipeline<'a> {
                 shown.picture.slice,
                 shown.picture.meta.size,
                 window,
+                self.window.refresh_hz(),
             )?;
             shown.window = window;
             self.window.picture_size(shown.picture.meta.size);

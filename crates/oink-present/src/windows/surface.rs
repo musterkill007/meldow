@@ -92,6 +92,7 @@ struct Converter {
     processor: ID3D11VideoProcessor,
     picture: (u32, u32),
     target: (u32, u32),
+    refresh_hz: u32,
     /// The back buffer as this converter's output; flip-model buffer 0 is
     /// always the one to draw to.
     output: ID3D11VideoProcessorOutputView,
@@ -149,8 +150,10 @@ impl Output {
         slice: u32,
         picture: (u32, u32),
         window: (u32, u32),
+        refresh_hz: u32,
     ) -> Result<()> {
         ensure!(picture.0 > 0 && picture.1 > 0, "decoded picture has no size");
+        let refresh_hz = crate::effective_hz(refresh_hz);
         let window = (window.0.max(1), window.1.max(1));
         // SAFETY: every COM object is live and used on this thread only; structs
         // passed by pointer are live locals.
@@ -166,13 +169,11 @@ impl Output {
                     .context("the swap chain could not follow the window size")?;
                 self.size = window;
             }
-            if !self
-                .converter
-                .as_ref()
-                .is_some_and(|converter| converter.picture == picture && converter.target == self.size)
-            {
+            if !self.converter.as_ref().is_some_and(|converter| {
+                converter.picture == picture && converter.target == self.size && converter.refresh_hz == refresh_hz
+            }) {
                 self.converter = None;
-                self.converter = Some(self.converter_for(gpu, picture)?);
+                self.converter = Some(self.converter_for(gpu, picture, refresh_hz)?);
             }
             let converter = self.converter.as_ref().expect("the converter was just ensured");
             let input_description = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
@@ -214,9 +215,9 @@ impl Output {
     /// # Safety
     /// Call on the thread that owns the device, with no outstanding views of
     /// the back buffer other than the previous converter's (already dropped).
-    unsafe fn converter_for(&self, gpu: &Gpu, picture: (u32, u32)) -> Result<Converter> {
+    unsafe fn converter_for(&self, gpu: &Gpu, picture: (u32, u32), refresh_hz: u32) -> Result<Converter> {
         let rate = DXGI_RATIONAL {
-            Numerator: 60,
+            Numerator: refresh_hz,
             Denominator: 1,
         };
         let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
@@ -292,6 +293,7 @@ impl Output {
             Ok(Converter {
                 enumerator,
                 processor,
+                refresh_hz,
                 picture,
                 target: self.size,
                 output,

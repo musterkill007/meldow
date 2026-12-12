@@ -31,6 +31,10 @@ struct Entry {
     sending: Arc<Mutex<()>>,
     /// The picture-area size last reported to the source's extended display.
     sent_size: Option<ViewerSize>,
+    /// Reported by the monitor hosting the viewer, independent of the picture size.
+    refresh_hz: u32,
+    #[cfg(windows)]
+    display_watch: Option<tokio::sync::oneshot::Sender<()>>,
     /// Receives and presents the stream natively instead of the page.
     native: Option<NativeViewer>,
     /// A native start is in flight; a second attach must not start another.
@@ -76,6 +80,7 @@ const FIXED_1080P: ViewerSize = ViewerSize {
     width: 1920,
     height: 1080,
     scale: 1.0,
+    refresh_hz: 0,
 };
 
 /// Frames the viewer page actually presented in one sampling window.
@@ -224,6 +229,9 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
                     surface_sequence: 0,
                     sending: Arc::new(Mutex::new(())),
                     sent_size: None,
+                    refresh_hz: 0,
+                    #[cfg(windows)]
+                    display_watch: None,
                     native: None,
                     native_starting: false,
                     #[cfg(windows)]
@@ -251,6 +259,12 @@ pub(crate) async fn viewer_attach(
     generation: u32,
 ) -> Result<Attached, ApiError> {
     let current = session(&app, &window, generation)?;
+    #[cfg(windows)]
+    if current.display
+        && let Some(hwnd) = native_parent(&window)
+    {
+        watch_display(&app, window.label(), generation, hwnd);
+    }
     let api = api(&app)?;
     let language = tauri::async_runtime::spawn_blocking(move || api.ui_preferences().map(|p| p.ui_language))
         .await
@@ -270,6 +284,97 @@ fn native_parent(window: &WebviewWindow) -> Option<isize> {
 #[cfg(not(windows))]
 fn native_parent(_: &WebviewWindow) -> Option<isize> {
     None
+}
+
+/// EnumDisplaySettings uses 0/1 for a driver default. Leave the rate
+/// unspecified in that case and cap faster panels at the wire limit.
+#[cfg(any(windows, test))]
+fn monitor_hz(frequency: u32) -> u32 {
+    if frequency < 30 {
+        0
+    } else {
+        frequency.min(oink_foundation::window_share::MAX_VIDEO_FPS)
+    }
+}
+
+#[cfg(windows)]
+fn display_hz(hwnd: isize) -> Option<u32> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{
+        DEVMODEW, DM_DISPLAYFREQUENCY, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW,
+        MONITOR_DEFAULTTONEAREST, MONITORINFOEXW, MonitorFromWindow,
+    };
+    use windows::core::PCWSTR;
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    let mut mode = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    // SAFETY: read-only queries. Both output structs have their required
+    // sizes and live throughout the calls. The device name is owned by info.
+    unsafe {
+        let monitor = MonitorFromWindow(HWND(hwnd as _), MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, std::ptr::from_mut(&mut info).cast()).as_bool()
+            || !EnumDisplaySettingsW(PCWSTR(info.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode).as_bool()
+        {
+            return None;
+        }
+    }
+    Some(if mode.dmFields.contains(DM_DISPLAYFREQUENCY) {
+        monitor_hz(mode.dmDisplayFrequency)
+    } else {
+        0
+    })
+}
+
+/// Moving between equally sized displays and changing refresh in Windows
+/// need not cause a resize or DPI event. Sample outside the UI and media
+/// threads, including when the page has taken over playback.
+#[cfg(windows)]
+fn watch_display(app: &AppHandle, label: &str, generation: u32, hwnd: isize) {
+    let (stop, mut stopped) = tokio::sync::oneshot::channel();
+    {
+        let registry = app.state::<Viewers>();
+        let mut entries = registry.entries.lock().unwrap();
+        let Some(entry) = entries.get_mut(label).filter(|entry| entry.generation == generation) else {
+            return;
+        };
+        entry.display_watch = Some(stop);
+    }
+    let app = app.clone();
+    let label = label.to_owned();
+    tauri::async_runtime::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = &mut stopped => return,
+                _ = interval.tick() => {}
+            }
+            let sample = tauri::async_runtime::spawn_blocking(move || display_hz(hwnd)).await;
+            {
+                let registry = app.state::<Viewers>();
+                let mut entries = registry.entries.lock().unwrap();
+                let Some(entry) = entries.get_mut(&label).filter(|entry| {
+                    entry.generation == generation
+                        && !entry.closing
+                        && matches!(entry.session.state, WindowState::Connecting | WindowState::Ready)
+                }) else {
+                    return;
+                };
+                // Retain the previous reading through transient monitor changes.
+                let Ok(Some(hz)) = sample else { continue };
+                if hz == entry.refresh_hz {
+                    continue;
+                }
+                entry.refresh_hz = hz;
+                tracing::info!(view = %label, refresh_hz = hz, "viewer monitor refresh changed");
+            }
+            let current = label.clone();
+            crate::app::on_main(&app, move |app| refresh_surface(app, &current));
+        }
+    });
 }
 
 /// How long a second attach waits for a native start that is already in flight.
@@ -610,11 +715,17 @@ fn record_native_visibility(window: &WebviewWindow) -> tauri::Result<()> {
 
 /// The size this viewer asks the source to send. A fixed size is independent
 /// of the window size, its DPI and full screen; the picture is letterboxed.
-fn requested_size(bounds: ContentBounds, scale: f64, client: Option<(u32, u32)>) -> Option<ViewerSize> {
-    match bounds.transport {
+fn requested_size(
+    bounds: ContentBounds,
+    scale: f64,
+    client: Option<(u32, u32)>,
+    refresh_hz: u32,
+) -> Option<ViewerSize> {
+    let size = match bounds.transport {
         ViewerTransport::Follow => stage_size(bounds, scale, client),
         ViewerTransport::Fixed1080p => Some(FIXED_1080P),
-    }
+    }?;
+    Some(ViewerSize { refresh_hz, ..size })
 }
 
 /// The stage in physical pixels: what the source's extended display should match.
@@ -634,6 +745,7 @@ fn stage_size(bounds: ContentBounds, scale: f64, client: Option<(u32, u32)>) -> 
         width: width.round() as u32,
         height: height.round() as u32,
         scale,
+        refresh_hz: 0,
     };
     (bounds.stage_width.is_finite()
         && bounds.stage_height.is_finite()
@@ -711,6 +823,7 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
         };
         entry.last_rect = Some(rect);
         if let Some(native) = &entry.native {
+            native.set_refresh_hz(entry.refresh_hz);
             // The picture window covers exactly the picture, in client pixels,
             // from before its first picture; it is visible only with one.
             let shown = visible
@@ -744,13 +857,18 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
                 .as_ref()
                 .is_none_or(|native| native.status().presented_revision == entry.session.geometry.revision);
         entry.surface_sequence = entry.surface_sequence.wrapping_add(1);
-        let resize = requested_size(bounds, scale, client.map(|size| (size.width, size.height)))
-            .filter(|size| {
-                !entry.closing
-                    && matches!(entry.session.state, WindowState::Connecting | WindowState::Ready)
-                    && entry.sent_size != Some(*size)
-            })
-            .map(|size| (entry.session.id.clone(), size));
+        let resize = requested_size(
+            bounds,
+            scale,
+            client.map(|size| (size.width, size.height)),
+            entry.refresh_hz,
+        )
+        .filter(|size| {
+            !entry.closing
+                && matches!(entry.session.state, WindowState::Connecting | WindowState::Ready)
+                && entry.sent_size != Some(*size)
+        })
+        .map(|size| (entry.session.id.clone(), size));
         if let Some((_, size)) = resize {
             entry.sent_size = Some(size);
         }
@@ -941,7 +1059,7 @@ mod tests {
     }
     /// What `refresh_surface` would send next: the requested size, once per change.
     fn next(sent: &mut Option<ViewerSize>, bounds: ContentBounds, scale: f64) -> Option<ViewerSize> {
-        let size = requested_size(bounds, scale, None).filter(|size| *sent != Some(*size))?;
+        let size = requested_size(bounds, scale, None, 0).filter(|size| *sent != Some(*size))?;
         *sent = Some(size);
         Some(size)
     }
@@ -965,7 +1083,8 @@ mod tests {
             Some(ViewerSize {
                 width: 1600,
                 height: 900,
-                scale: 1.0
+                scale: 1.0,
+                refresh_hz: 0,
             })
         );
         // Lock 1080p: one request, independent of the window.
@@ -980,7 +1099,8 @@ mod tests {
             Some(ViewerSize {
                 width: 1000,
                 height: 563,
-                scale: 1.25
+                scale: 1.25,
+                refresh_hz: 0,
             })
         );
         // Locking again in the same session requests 1080p once more.
@@ -1010,7 +1130,7 @@ mod tests {
         assert!((rect.x - 0.).abs() < 1e-6 && (rect.width - 2560.).abs() < 1e-6);
         assert!((rect.y - 47.).abs() < 1e-6 && (rect.height - 1440.).abs() < 1e-6);
         // The stream is still requested at 1080p in full screen.
-        assert_eq!(requested_size(picture, 1.5, Some((2560, 1600))), Some(FIXED_1080P));
+        assert_eq!(requested_size(picture, 1.5, Some((2560, 1600)), 0), Some(FIXED_1080P));
     }
     #[test]
     fn fixed_1080p_is_a_1080p_extended_display_and_stream_on_the_source() {
@@ -1018,6 +1138,31 @@ mod tests {
         let points = screen_points(FIXED_1080P);
         assert_eq!(points, (1920, 1080));
         assert_eq!(encode_size(points, Some(FIXED_1080P)), (1920, 1080));
+    }
+    #[test]
+    fn switching_monitor_rate_alone_updates_follow_and_fixed_requests() {
+        for transport in [ViewerTransport::Follow, ViewerTransport::Fixed1080p] {
+            let area = stage(1600., 900., transport);
+            let request = |hz| requested_size(area, 1.0, None, monitor_hz(hz)).unwrap();
+            let unknown = request(0);
+            assert_eq!(request(1), unknown);
+            assert_eq!(request(29), unknown);
+            for hz in [30, 59, 60, 75, 90, 120, 144, 165, 240] {
+                let changed = request(hz);
+                assert!(changed.valid());
+                assert_ne!(changed, unknown);
+                assert_eq!(
+                    changed,
+                    ViewerSize {
+                        refresh_hz: hz,
+                        ..unknown
+                    }
+                );
+                assert_eq!(changed, request(hz));
+            }
+            assert_eq!(request(360), request(240));
+            assert_ne!(request(120), request(144));
+        }
     }
     #[test]
     fn transport_defaults_to_follow_for_older_pages_and_rejects_unknown_modes() {
@@ -1068,7 +1213,8 @@ mod tests {
             Some(ViewerSize {
                 width: 960,
                 height: 654,
-                scale: 1.5
+                scale: 1.5,
+                refresh_hz: 0,
             })
         );
         let mut value = bounds();
@@ -1087,11 +1233,12 @@ mod tests {
                     ..stage(css_width, css_height, ViewerTransport::Follow)
                 };
                 assert_eq!(
-                    requested_size(area, scale, Some((2560, 1440))),
+                    requested_size(area, scale, Some((2560, 1440)), 0),
                     Some(ViewerSize {
                         width: 2560,
                         height: 1440,
-                        scale
+                        scale,
+                        refresh_hz: 0,
                     })
                 );
             }
