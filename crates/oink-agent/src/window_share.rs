@@ -334,6 +334,50 @@ struct Session {
     drag: DragPacer,
     opened: Instant,
 }
+
+impl Session {
+    /// Pace local Windows drags before serialization. An old pointer must
+    /// never displace a newer pending one, even while changing displays.
+    fn viewer_input(
+        &mut self,
+        local: DeviceId,
+        peer: DeviceId,
+        input: WindowInput,
+        now: Instant,
+    ) -> [Option<WindowInput>; 2] {
+        if self.view.direction != WindowDirection::Viewer
+            || self.view.state != WindowState::Ready
+            || self.view.peer != peer
+            || self.view.id != input.session_id
+            || self.view.geometry.revision != input.geometry_revision
+            || self.last_input >= input.sequence
+        {
+            return [None, None];
+        }
+        self.last_input = input.sequence;
+        let release = matches!(input.event, WindowInputEvent::Release);
+        let events = self.drag.push(local, input, now);
+        if release {
+            self.drag.finish(now);
+        }
+        events
+    }
+
+    fn viewer_tail(&mut self, now: Instant) -> Option<WindowInput> {
+        if self.view.direction != WindowDirection::Viewer
+            || self.view.state != WindowState::Ready
+            || self.drag.deadline()? > now
+        {
+            return None;
+        }
+        self.drag.flush(now).filter(|input| {
+            self.view.id == input.session_id
+                && self.view.geometry.revision == input.geometry_revision
+                && input.sequence == self.last_input
+        })
+    }
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
         if let Some(task) = self.preparing.take() {
@@ -357,6 +401,13 @@ struct Owner {
     resize_deadline: Option<tokio::time::Instant>,
 }
 impl Owner {
+    async fn post_viewer_input(&mut self, peer: DeviceId, input: WindowInput) {
+        if self.streams.send(peer, &Action::Input { input }).is_err() {
+            self.close(Some("Window input connection was interrupted".into()), false)
+                .await;
+        }
+    }
+
     fn publish(&self) {
         let Some(session) = &self.session else {
             return;
@@ -487,6 +538,7 @@ impl Owner {
             wake.notify_one();
         });
         let tx = self.handle.tx.clone();
+        let viewer_pointer = self.node.input_thread()?.begin_display_pointer();
         let mut layout = LayoutGuard::capture(&self.node, peer);
         let task = tokio::spawn(async move {
             let result = tokio::time::timeout(Duration::from_secs(20), async {
@@ -513,7 +565,7 @@ impl Owner {
                 let screen = Arc::new(Mutex::new(screen));
                 layout.opened().await;
                 let started =
-                    oink_video::Sender::start(display, geometry, media_peer_address, oink_input::owns_cursor_hide, on_geometry, on_error).await;
+                    oink_video::Sender::start(display, geometry, media_peer_address, oink_input::owns_cursor_hide, viewer_pointer, on_geometry, on_error).await;
                 let sender = match started {
                     Ok(sender) => Arc::new(sender),
                     Err(error) => {
@@ -839,6 +891,7 @@ impl Owner {
                 if let Some(session) = self.session.as_mut().filter(|s| {
                     s.view.direction == WindowDirection::Viewer && geometry_newer(s.view.geometry, geometry)
                 }) {
+                    session.drag.finish(Instant::now());
                     session.view.geometry = geometry;
                     session.view.source_window.rect = geometry.rect;
                     let id = session.view.id.clone();
@@ -1159,6 +1212,8 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
         resize_deadline: None,
     };
     let task = tokio::spawn(async move {
+        // Drain already-queued reports in bounded batches, never wait to fill one.
+        let mut viewer_inputs = Vec::with_capacity(32);
         let mut bounds_check = tokio::time::interval(Duration::from_millis(200));
         bounds_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut timer = tokio::time::interval(Duration::from_secs(1));
@@ -1180,11 +1235,13 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
                 _=update_wake.notified()=>owner.captured().await,
                 _=timer.tick()=>{if owner.session.as_ref().is_some_and(|s|s.view.state==WindowState::Connecting&&s.opened.elapsed()>Duration::from_secs(30)){owner.close(Some("Video negotiation timed out".into()),true).await;}},
                 command=commands.recv()=>match command{Some(command)=>owner.command(command).await,None=>break},
-                input=inputs.recv()=>match input {
-                    Some((peer,input))=>{
-                        if owner.session.as_ref().is_some_and(|s|s.view.direction==WindowDirection::Viewer&&s.view.peer==peer&&s.view.id==input.session_id&&s.view.state==WindowState::Ready) && owner.streams.send(peer,&Action::Input{input}).is_err(){owner.close(Some("Window input connection was interrupted".into()),false).await;}
-                    },
-                    None=>{owner.close(Some("Window input queue overflowed".into()),true).await;let (tx,rx)=mpsc::channel(256);inputs=rx;input_thread_output(&owner.node,tx);}
+                count=inputs.recv_many(&mut viewer_inputs,32)=>{
+                    if count == 0 {
+                        owner.close(Some("Window input queue overflowed".into()),true).await;
+                        let (tx,rx)=mpsc::channel(256);
+                        inputs=rx;
+                        input_thread_output(&owner.node,tx);
+                    }
                 },
                 change=changes.next()=>match change {Some(crate::config_module::ConfigChange::Facts{device,capabilities_changed})=>owner.streams.facts_changed(device,capabilities_changed),Some(_)=>{},None=>break},
                 event=port.next()=>match event {
@@ -1213,7 +1270,7 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
             // Input and a pending drag tail must not outrun the periodic
             // check. The native query reads a snapshot, never waits on AppKit.
             let check_bounds = check_bounds
-                || drag_at.is_some()
+                || (watch_display && drag_at.is_some())
                 || actions.iter().any(|(_, action)| matches!(action, Action::Input { .. }));
             let input_ready = !check_bounds || owner.sync_display_bounds().await;
             for (peer, action) in actions {
@@ -1221,8 +1278,26 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
                     owner.receive(peer, action).await;
                 }
             }
-            // Drain the wire first so a newer position can replace a due tail.
-            if input_ready {
+            // Retire old geometry before posting the batch. Flush the final
+            // position even when the user holds still with the button down.
+            for (peer, input) in viewer_inputs.drain(..) {
+                let Some(session) = owner.session.as_mut() else { break };
+                let events = session.viewer_input(owner.node.id(), peer, input, Instant::now());
+                for event in events.into_iter().flatten() {
+                    owner.post_viewer_input(peer, event).await;
+                    if owner.session.is_none() {
+                        break;
+                    }
+                }
+            }
+            if inputs.is_empty()
+                && let Some(session) = owner.session.as_mut()
+                && let Some(input) = session.viewer_tail(Instant::now())
+            {
+                let peer = session.view.peer;
+                owner.post_viewer_input(peer, input).await;
+            }
+            if watch_display && input_ready {
                 owner.flush_drag_due();
             }
         }
@@ -1368,6 +1443,107 @@ mod tests {
                 pressed,
             },
         )
+    }
+
+    fn viewer_session() -> Session {
+        let mut view = fixture().0;
+        view.direction = WindowDirection::Viewer;
+        view.peer = DeviceId([7; 32]);
+        Session {
+            view,
+            sender: None,
+            screen: None,
+            layout: None,
+            viewer: None,
+            resizing: false,
+            preparing: None,
+            input_active: false,
+            last_input: 0,
+            drag: DragPacer::default(),
+            opened: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn viewer_paces_a_kilohertz_mouse_before_sending_and_preserves_both_edges() {
+        let mut viewer = viewer_session();
+        let local = fixture().1.origin.device_id;
+        let peer = viewer.view.peer;
+        let at = Instant::now();
+        let mut wire = Vec::new();
+        let mut push = |input, ms| {
+            let sent = viewer.viewer_input(local, peer, input, at + Duration::from_millis(ms));
+            wire.extend(sent.into_iter().flatten().map(|item| item.sequence));
+        };
+        push(left(1, true), 0);
+        for ms in 1..=1000 {
+            push(drag_point(ms + 1), ms);
+        }
+        push(left(1002, false), 1000);
+        assert_eq!(wire.len(), 203);
+        assert_eq!(wire[..3], [1, 2, 7]);
+        assert_eq!(wire[201..], [1001, 1002]);
+        assert!(wire.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(viewer.drag.deadline().is_none());
+    }
+
+    #[test]
+    fn viewer_does_not_mix_pending_positions_across_sources_or_revisions() {
+        let mut viewer = viewer_session();
+        let local = fixture().1.origin.device_id;
+        let peer = viewer.view.peer;
+        let at = Instant::now();
+        viewer.viewer_input(local, peer, left(1, true), at);
+        viewer.viewer_input(local, peer, drag_point(2), at);
+        viewer.viewer_input(local, peer, drag_point(3), at);
+        let mut other_session = drag_point(4);
+        other_session.session_id = "a".repeat(32);
+        let mut old = drag_point(4);
+        old.geometry_revision -= 1;
+        for (target, input) in [
+            (local, drag_point(4)),
+            (peer, other_session),
+            (peer, old),
+            (peer, drag_point(2)),
+        ] {
+            assert_eq!(viewer.viewer_input(local, target, input, at), [None, None]);
+        }
+        assert!(viewer.viewer_tail(at).is_none());
+        assert_eq!(viewer.viewer_tail(at + DRAG_INTERVAL), Some(drag_point(3)));
+        let later = at + DRAG_INTERVAL;
+        viewer.viewer_input(local, peer, drag_point(4), later);
+        let mut returned = drag_point(5);
+        returned.origin.device_id = peer;
+        assert_eq!(
+            viewer.viewer_input(local, peer, returned.clone(), later),
+            [Some(drag_point(4)), Some(returned)]
+        );
+        viewer.viewer_input(local, peer, drag_point(6), later);
+        viewer.view.geometry.revision += 1;
+        assert!(viewer.viewer_tail(later + DRAG_INTERVAL).is_none());
+    }
+
+    #[test]
+    fn viewer_blur_releases_the_drag_and_stops_throttling_hover() {
+        let mut viewer = viewer_session();
+        let local = fixture().1.origin.device_id;
+        let peer = viewer.view.peer;
+        let at = Instant::now();
+        viewer.viewer_input(local, peer, left(1, true), at);
+        viewer.viewer_input(local, peer, drag_point(2), at);
+        viewer.viewer_input(local, peer, drag_point(3), at);
+        let release = drag_input(4, WindowInputEvent::Release);
+        assert_eq!(
+            viewer.viewer_input(local, peer, release.clone(), at),
+            [Some(drag_point(3)), Some(release)]
+        );
+        for seq in 5..10 {
+            assert_eq!(
+                viewer.viewer_input(local, peer, drag_point(seq), at),
+                [None, Some(drag_point(seq))]
+            );
+        }
+        assert!(viewer.viewer_tail(at + DRAG_INTERVAL).is_none());
     }
 
     #[test]

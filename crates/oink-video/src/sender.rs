@@ -26,6 +26,7 @@ mod unavailable {
             _geometry: WindowGeometry,
             _peer_address: std::net::SocketAddr,
             _owns_cursor_hide: fn() -> bool,
+            _viewer_pointer: Arc<std::sync::atomic::AtomicBool>,
             _on_geometry: Arc<dyn Fn(WindowGeometry) + Send + Sync>,
             _on_error: Arc<dyn Fn(String) + Send + Sync>,
         ) -> Result<Self> {

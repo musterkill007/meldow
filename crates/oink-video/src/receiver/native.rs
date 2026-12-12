@@ -275,6 +275,7 @@ impl Receiver {
         let registry = register_default_interceptors(Registry::new(), &mut media_engine)?;
         let connection: Arc<dyn PeerConnection> = Arc::new(
             PeerConnectionBuilder::new()
+                .with_runtime(Arc::new(super::runtime::ViewerRuntime))
                 .with_media_engine(media_engine)
                 .with_interceptor_registry(registry)
                 .with_handler(Arc::new(Handler(Arc::clone(&state))))

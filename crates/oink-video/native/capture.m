@@ -1175,9 +1175,11 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
         atomic_store(&targetBps, 0);
     }
 }
-- (BOOL)makeEncoder:(NSString **)error {
-    [self clearEncoder];
-    NSDictionary *specification = @{ (id)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: @YES };
+- (BOOL)prepareEncoderWithLowLatency:(BOOL)lowLatency error:(NSString **)error {
+    NSMutableDictionary *specification = [@{
+        (id)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: @YES
+    } mutableCopy];
+    if (lowLatency) specification[(id)kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = @YES;
     VTCompressionSessionRef encoder = NULL;
     OSStatus status = VTCompressionSessionCreate(kCFAllocatorDefault, self.geometry.width, self.geometry.height,
         kCMVideoCodecType_H264, (__bridge CFDictionaryRef)specification, NULL, NULL,
@@ -1214,6 +1216,14 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
     atomic_store(&targetBps, bitrate);
     atomic_store(&forceKeyframe, true);
     return YES;
+}
+- (BOOL)makeEncoder:(NSString **)error {
+    [self clearEncoder];
+    // Some hardware/size combinations only accept the ordinary real-time
+    // configuration. Keep the same H.264 profile and physical resolution.
+    NSString *lowLatencyError = nil;
+    if ([self prepareEncoderWithLowLatency:YES error:&lowLatencyError]) return YES;
+    return [self prepareEncoderWithLowLatency:NO error:error];
 }
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
     if (atomic_load(&stopping) || atomic_load(&failed) || atomic_load(&held) || type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sample)) return;

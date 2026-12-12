@@ -205,6 +205,7 @@ impl Sender {
         geometry: WindowGeometry,
         peer_address: SocketAddr,
         owns_cursor_hide: fn() -> bool,
+        viewer_pointer: Arc<AtomicBool>,
         on_geometry: GeometryCallback,
         on_error: ErrorCallback,
     ) -> Result<Self> {
@@ -213,6 +214,7 @@ impl Sender {
         let (cursor_geometry, cursor_rect) = watch::channel(geometry);
         let mut sampler = capture::CursorSampler::new(display, owns_cursor_hide);
         let cursor = CursorSource {
+            viewer_pointer,
             rect: cursor_rect,
             sample: Some(Box::new(move |geometry| sampler.sample(geometry))),
             #[cfg(feature = "test-support")]
@@ -563,6 +565,7 @@ impl Sender {
             on_geometry,
             on_error,
             Some(CursorSource {
+                viewer_pointer: Arc::default(),
                 rect,
                 sample: Some(Box::new(sample)),
                 fixture: true,
@@ -769,6 +772,7 @@ impl Interceptor for WireObserver {
 type SampleCursor = Box<dyn FnMut(WindowGeometry) -> Option<CursorSample> + Send>;
 
 struct CursorSource {
+    viewer_pointer: Arc<AtomicBool>,
     rect: watch::Receiver<WindowGeometry>,
     sample: Option<SampleCursor>,
     #[cfg(feature = "test-support")]
@@ -777,6 +781,9 @@ struct CursorSource {
 
 impl CursorSource {
     async fn sample(&mut self, geometry: WindowGeometry) -> Option<CursorSample> {
+        if self.viewer_pointer.load(Ordering::Acquire) {
+            return Some(CursorSample::Hidden);
+        }
         let mut sampler = self.sample.take()?;
         let (sampler, sample) = tokio::task::spawn_blocking(move || {
             let sample = sampler(geometry);
@@ -785,7 +792,12 @@ impl CursorSource {
         .await
         .ok()?;
         self.sample = Some(sampler);
-        sample
+        // Ownership may have changed while AppKit was loading a bitmap.
+        if self.viewer_pointer.load(Ordering::Acquire) {
+            Some(CursorSample::Hidden)
+        } else {
+            sample
+        }
     }
 
     async fn set_embedded(&mut self, capture: &CaptureOwner, embedded: bool) -> Result<()> {
@@ -1797,6 +1809,61 @@ mod tests {
         assert_eq!(budget.percent, 100);
         // Negotiation with no media never cuts the initial picture budget.
         assert_eq!(budget.observe(base, VideoCounters { overflows: 3, ..base }), None);
+    }
+
+    #[tokio::test]
+    async fn viewer_pointer_suppresses_echo_until_the_mac_moves_again() {
+        let geometry = WindowGeometry {
+            revision: 1,
+            rtp_timestamp: Some(90),
+            rect: WindowRect {
+                x: -1090.,
+                y: -1440.,
+                width: 2560.,
+                height: 1440.,
+            },
+            width: 2560,
+            height: 1440,
+        };
+        let (_, rect) = watch::channel(geometry);
+        let owner = Arc::new(AtomicBool::new(true));
+        let sampler_owner = Arc::clone(&owner);
+        let mut source = CursorSource {
+            rect,
+            viewer_pointer: Arc::clone(&owner),
+            sample: Some(Box::new(move |_| {
+                if sampler_owner.swap(false, Ordering::AcqRel) {
+                    panic!("an echoed cursor should not be sampled");
+                }
+                Some(CursorSample::Visible {
+                    x: 10,
+                    y: 10,
+                    bitmap: Arc::new(CursorBitmap {
+                        width: 1,
+                        height: 1,
+                        hot_x: 0,
+                        hot_y: 0,
+                        bgra: Arc::from([0, 0, 0, 255]),
+                    }),
+                })
+            })),
+            #[cfg(feature = "test-support")]
+            fixture: true,
+        };
+        for _ in 0..3 {
+            assert_eq!(source.sample(geometry).await, Some(CursorSample::Hidden));
+        }
+        owner.store(false, Ordering::Release);
+        assert!(matches!(
+            source.sample(geometry).await,
+            Some(CursorSample::Visible { .. })
+        ));
+        let concurrent = Arc::clone(&owner);
+        source.sample = Some(Box::new(move |_| {
+            concurrent.store(true, Ordering::Release);
+            None
+        }));
+        assert_eq!(source.sample(geometry).await, Some(CursorSample::Hidden));
     }
 
     #[test]

@@ -23,7 +23,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_MWA_NO_ALT_ENTER, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
-    DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1,
+    DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIDevice1, IDXGIFactory2,
+    IDXGISwapChain1,
 };
 use windows::Win32::Media::MediaFoundation::{IMFDXGIDeviceManager, MFCreateDXGIDeviceManager};
 use windows::core::Interface;
@@ -58,6 +59,13 @@ impl Gpu {
             .context("no Direct3D 11 video device is available")?;
             let device: ID3D11Device = device.context("Direct3D returned no device")?;
             let context: ID3D11DeviceContext = context.context("Direct3D returned no context")?;
+            // This dedicated device should not queue several stale desktop
+            // pictures ahead of the compositor during a drag.
+            if let Ok(dxgi) = device.cast::<IDXGIDevice1>()
+                && let Err(error) = dxgi.SetMaximumFrameLatency(1)
+            {
+                tracing::debug!(%error, "using default viewer frame latency");
+            }
             // The decoder uses the same context from its own threads.
             let _ = context
                 .cast::<ID3D11Multithread>()

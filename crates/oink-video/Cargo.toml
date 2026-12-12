@@ -18,6 +18,7 @@ tracing.workspace = true
 # The Mac sends an extended display; a Windows viewer receives it natively.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 async-trait = "0.1"
+socket2 = "0.6"
 getrandom = "0.3"
 webrtc = { version = "=0.21.1", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
 rtc = { version = "=0.21.1", default-features = false }

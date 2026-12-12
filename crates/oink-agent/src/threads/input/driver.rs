@@ -777,6 +777,14 @@ impl Driver {
                     // the native drag raced its ordinary-thread preflight.
                     self.window_share_output = None;
                 } else {
+                    // The native Windows cursor leads this motion. Rendering the
+                    // injected position back on top of it would create a trailing copy.
+                    if matches!(
+                        input.event,
+                        oink_foundation::window_share::WindowInputEvent::Pointer { .. }
+                    ) {
+                        self.shared.viewer_pointer.store(true, Ordering::Release);
+                    }
                     self.adapter.router_mut().window_share_input(input);
                 }
             }
@@ -2515,6 +2523,16 @@ impl CaptureLoop for Driver {
             self.adapter.router_mut().set_mac_caps_switch(enabled.unwrap_or(false));
         }
         let disposition = self.adapter.router_mut().on_local_event(event, now);
+        // A release/blur leaves the Mac cursor parked at its last injected
+        // position. Only real local motion transfers ownership back to macOS.
+        if event.physical
+            && disposition == Disposition::Pass
+            && matches!(event.event, oink_foundation::input::InputEvent::PointerDelta {dx,dy} if dx != 0. || dy != 0.)
+            && self.shared.viewer_pointer.load(Ordering::Relaxed)
+            && self.adapter.router().focus().holder == self.local
+        {
+            self.shared.viewer_pointer.store(false, Ordering::Release);
+        }
         if let Some(trace) = &self.inject.trace {
             trace.finish_capture_path(
                 event,

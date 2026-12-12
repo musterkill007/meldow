@@ -6,6 +6,8 @@ mod assembly;
 mod h264;
 #[cfg(any(target_os = "macos", windows))]
 mod native;
+#[cfg(any(target_os = "macos", windows))]
+mod runtime;
 
 // This hint only gates time spent waiting for the receiver's READY message.
 // The sender relies on the application's authenticated data-channel exchange.

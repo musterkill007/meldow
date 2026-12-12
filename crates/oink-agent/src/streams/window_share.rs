@@ -59,7 +59,7 @@ impl WindowStreams {
                     && entry.state == oink_network::link::LinkState::Ready
                     && entry.agreement.contains(capability)
             })
-        }) && self.config.peer_agreement(peer).is_some_and(|a| a.contains(capability))
+        }) && self.config.peer_supports(peer, capability)
     }
     /// The W0 lane: window sessions as first released.
     pub fn supported(&self, peer: DeviceId) -> bool {

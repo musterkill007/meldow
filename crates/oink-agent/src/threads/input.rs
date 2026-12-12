@@ -360,6 +360,8 @@ mod rate_budget;
 mod trail;
 
 struct Shared {
+    /// Windows already displays its own pointer for input forwarded by the viewer.
+    viewer_pointer: Arc<std::sync::atomic::AtomicBool>,
     commands: commands::Commands,
     status: Snapshot<InputStatus>,
     status_changed: tokio::sync::Notify,
@@ -416,6 +418,7 @@ impl InputThread {
         let inject_timing = inject.timing();
         let (done, received) = std::sync::mpsc::channel();
         let shared = Arc::new(Shared {
+            viewer_pointer: Arc::default(),
             commands: commands::Commands::new(),
             status: Snapshot::new(InputStatus {
                 focus: Some(local),
@@ -447,6 +450,13 @@ impl InputThread {
             InputNotices(notices),
         ))
     }
+    pub(crate) fn begin_display_pointer(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.shared
+            .viewer_pointer
+            .store(false, std::sync::atomic::Ordering::Release);
+        Arc::clone(&self.shared.viewer_pointer)
+    }
+
     pub fn send(&self, command: InputCommand) {
         if self.shared.stopped.load(std::sync::atomic::Ordering::Acquire) {
             return;

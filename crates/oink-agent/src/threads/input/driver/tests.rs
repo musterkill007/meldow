@@ -176,6 +176,7 @@ impl Harness {
         };
         let (done, received) = mpsc::channel();
         let shared = Arc::new(Shared {
+            viewer_pointer: Arc::default(),
             commands: super::super::commands::Commands::new(),
             status: Snapshot::default(),
             status_changed: tokio::sync::Notify::new(),

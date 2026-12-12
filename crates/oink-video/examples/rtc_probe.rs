@@ -225,6 +225,7 @@ mod probe {
                 geometry,
                 std::net::SocketAddr::from(([127, 0, 0, 1], 9)),
                 || false,
+                Arc::default(),
                 on_geometry,
                 on_error,
             )
