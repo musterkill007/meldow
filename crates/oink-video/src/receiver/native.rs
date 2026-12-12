@@ -29,6 +29,10 @@ use webrtc::peer_connection::{
 };
 
 const SIGNAL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Match rtc-interceptor's NACK send history. This H.264 track has no RTX
+/// SSRC, so repairs use their original sequence numbers. A single desktop
+/// frame can advance the default 64-packet SRTP window past a missing packet.
+const SRTP_REPLAY_WINDOW: usize = 1024;
 /// The source opens with a keyframe by itself; ask only if none has arrived by then.
 const FIRST_KEYFRAME_GRACE: Duration = Duration::from_millis(500);
 /// Ask again while no keyframe has arrived. Each request makes the source
@@ -278,6 +282,7 @@ impl Receiver {
                     // Both ends exchange concrete addresses over the paired link.
                     SettingEngineBuilder::new()
                         .with_multicast_dns_mode(MulticastDnsMode::Disabled)
+                        .with_srtp_replay_protection_window(SRTP_REPLAY_WINDOW)
                         .build(),
                 )
                 // One kernel-selected route to the authenticated source; never
@@ -550,6 +555,21 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn srtp_accepts_a_late_repair_once_across_sequence_wrap() {
+        let factory = rtc::srtp::option::srtp_replay_protection(SRTP_REPLAY_WINDOW);
+        let mut detector = factory();
+        let latest = 900_u16;
+        let oldest = latest.wrapping_sub(SRTP_REPLAY_WINDOW as u16 - 1);
+        assert!(detector.check(u64::from(latest)));
+        detector.accept();
+        assert!(!detector.check(u64::from(oldest.wrapping_sub(1))));
+        assert!(detector.check(u64::from(oldest)));
+        detector.accept();
+        assert!(!detector.check(u64::from(oldest)));
+        assert!(!detector.check(u64::from(latest)));
+    }
 
     #[test]
     fn the_route_follows_the_sources_first_numeric_udp_host_candidate() {

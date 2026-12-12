@@ -4,7 +4,7 @@ use crate::receiver::CURSOR_SDP_HINT;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use oink_foundation::window_share::{MAX_SDP_BYTES, WindowGeometry};
 use rtc::ice::mdns::MulticastDnsMode;
-use rtc::interceptor::{Attribute, Interceptor, Packet, Registry, Slot, StreamInfo, TaggedPacket};
+use rtc::interceptor::{Attribute, Interceptor, PacerBuilder, Packet, Registry, Slot, StreamInfo, TaggedPacket};
 use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
 use rtc::peer_connection::configuration::interceptor_registry::register_default_interceptors;
@@ -52,6 +52,12 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Measured rates are logged once per window while the sender runs.
 const RATE_WINDOW: Duration = Duration::from_secs(10);
+const FEEDBACK_WINDOW: Duration = Duration::from_secs(1);
+// A 2K drag can send 80+ KiB in a single picture. Keep ordinary bursts
+// below the viewer socket buffer and budget ~2 ms for a 56 KiB picture.
+// This is a peak transport rate, independent of the encoder average.
+const BURST_BYTES: usize = 24 * 1024;
+const PACING_BPS: f64 = 128_000_000.0;
 /// The capture and encoder target (`OINK_FRAME_RATE` natively); never reported as a measurement.
 const FRAME_RATE: u32 = 60;
 const CURSOR_STARTUP_GRACE: Duration = Duration::from_secs(2);
@@ -305,13 +311,24 @@ impl Sender {
         let registry = register_default_interceptors(Registry::new(), &mut media_engine)?;
         #[cfg(feature = "test-support")]
         let wire_loss = Arc::new(AtomicU64::new(0));
-        // Wire-most: packets are dropped after the retransmission buffer kept them.
-        #[cfg(feature = "test-support")]
+        let frames = Arc::new(FrameQueue::default());
+        // Pace originals before the NACK cache. Repairs bypass the pacing
+        // backlog so they can still meet the receiver's 40 ms deadline.
+        let registry = registry.with(
+            Slot::from(4500),
+            PacerBuilder::new()
+                .with_target_bitrate(PACING_BPS)
+                .with_burst_bits((BURST_BYTES * 8) as f64)
+                .with_queue_limit(4096)
+                .build(),
+        );
         let registry = registry.with(
             Slot::from(500),
-            WireLoss {
+            WireObserver {
+                frames: Arc::clone(&frames),
                 read: VecDeque::new(),
                 write: VecDeque::new(),
+                #[cfg(feature = "test-support")]
                 remaining: Arc::clone(&wire_loss),
             },
         );
@@ -388,7 +405,6 @@ impl Sender {
         } else {
             None
         };
-        let frames = Arc::new(FrameQueue::default());
         let capture: CaptureOwner = Arc::new(Mutex::new(None));
         let reporter = tokio::spawn(report_rates(
             Arc::clone(&state),
@@ -687,16 +703,17 @@ impl EncodedInput {
     }
 }
 
-/// Test-only packet loss at the network edge of the sender.
-#[cfg(feature = "test-support")]
-struct WireLoss {
+/// Count actual media and repairs after the NACK responder. Tests can
+/// simulate wire loss here without deleting the cached originals.
+struct WireObserver {
+    frames: Arc<FrameQueue>,
     read: VecDeque<TaggedPacket>,
     write: VecDeque<TaggedPacket>,
+    #[cfg(feature = "test-support")]
     remaining: Arc<AtomicU64>,
 }
 
-#[cfg(feature = "test-support")]
-impl Protocol<TaggedPacket, TaggedPacket, ()> for WireLoss {
+impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
     type Rout = TaggedPacket;
     type Wout = TaggedPacket;
     type Eout = ();
@@ -713,14 +730,21 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireLoss {
     }
 
     fn handle_write(&mut self, packet: TaggedPacket) -> std::result::Result<(), Self::Error> {
-        let lost = matches!(packet.message.packet, Packet::Rtp(_))
-            && self
+        if matches!(packet.message.packet, Packet::Rtp(_)) {
+            self.frames.packets.fetch_add(1, Ordering::Relaxed);
+            if packet.message.has(&Attribute::Retransmission) {
+                self.frames.repairs.fetch_add(1, Ordering::Relaxed);
+            }
+            #[cfg(feature = "test-support")]
+            if self
                 .remaining
                 .try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1))
-                .is_ok();
-        if !lost {
-            self.write.push_back(packet);
+                .is_ok()
+            {
+                return Ok(());
+            }
         }
+        self.write.push_back(packet);
         Ok(())
     }
 
@@ -729,8 +753,7 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireLoss {
     }
 }
 
-#[cfg(feature = "test-support")]
-impl Interceptor for WireLoss {
+impl Interceptor for WireObserver {
     fn bind_local_stream(&mut self, _info: &StreamInfo) {}
     fn unbind_local_stream(&mut self, _info: &StreamInfo) {}
     fn bind_remote_stream(&mut self, _info: &StreamInfo) {}
@@ -1251,6 +1274,8 @@ struct FrameQueue {
     /// Frames handed to the peer connection.
     sent: AtomicU64,
     sent_bytes: AtomicU64,
+    packets: AtomicU64,
+    repairs: AtomicU64,
     sent_keyframes: AtomicU64,
     overflows: AtomicU64,
     keyframe_requests: AtomicU64,
@@ -1426,6 +1451,8 @@ pub struct VideoCounters {
     pub sent_keyframes: u64,
     /// Encoded bytes accepted by WebRTC, before packetization and retransmission.
     pub sent_bytes: u64,
+    pub packets: u64,
+    pub repairs: u64,
     /// The receiver's declared H.264 `level_idc`, 0 until negotiated.
     pub negotiated_level: u8,
 }
@@ -1444,6 +1471,8 @@ fn counters(state: &State, capture: &CaptureOwner, frames: &FrameQueue) -> Video
         sent: frames.sent.load(Ordering::Relaxed),
         sent_keyframes: frames.sent_keyframes.load(Ordering::Relaxed),
         sent_bytes: frames.sent_bytes.load(Ordering::Relaxed),
+        packets: frames.packets.load(Ordering::Relaxed),
+        repairs: frames.repairs.load(Ordering::Relaxed),
         negotiated_level: state.negotiated_level.load(Ordering::Relaxed),
     }
 }
@@ -1457,19 +1486,101 @@ fn rate(previous: u64, current: u64, elapsed: Duration) -> f64 {
     current.saturating_sub(previous) as f64 / seconds
 }
 
-/// Logs measured rates once per window: screen updates, encoded frames and
-/// sent frames are counted separately, and none of them is the configured target.
+/// Change compression only on sustained recovery pressure. A resize IDR,
+/// a single lost packet and an idle desktop are not bandwidth estimates.
+struct VideoBudget {
+    percent: u32,
+    pressure: u32,
+    stable: u32,
+}
+
+impl VideoBudget {
+    fn new() -> Self {
+        Self {
+            percent: 100,
+            pressure: 0,
+            stable: 0,
+        }
+    }
+
+    fn observe(&mut self, a: VideoCounters, b: VideoCounters) -> Option<u32> {
+        let packets = b.packets.saturating_sub(a.packets);
+        let repairs = b.repairs.saturating_sub(a.repairs);
+        let requests = b.keyframe_requests.saturating_sub(a.keyframe_requests);
+        let overflow = b.overflows.saturating_sub(a.overflows);
+        let active = packets >= 100;
+        let stress = requests > 0 || overflow > 0 || (repairs >= 10 && repairs * 100 >= packets);
+        let old = self.percent;
+        if active && stress {
+            self.stable = 0;
+            self.pressure += if requests >= 2 || overflow >= 2 { 2 } else { 1 };
+            if self.pressure >= 2 {
+                self.percent = (self.percent * 4 / 5).max(50);
+                self.pressure = 0;
+            }
+        } else {
+            self.pressure = self.pressure.saturating_sub(1);
+            if self.percent < 100 && !stress {
+                self.stable += 1;
+                if self.stable >= 6 {
+                    self.percent = (self.percent + 10).min(100);
+                    self.stable = 0;
+                }
+            } else {
+                self.stable = 0;
+            }
+        }
+        (old != self.percent).then_some(self.percent)
+    }
+}
+
+/// Keep the ten-second summary. During motion expose individual seconds so
+/// a burst of stalls is not hidden by an unrelated period of inactivity.
 async fn report_rates(state: Arc<State>, capture: CaptureOwner, frames: Arc<FrameQueue>) {
     let mut previous = (Instant::now(), counters(&state, &capture, &frames));
+    let mut recent = previous;
+    let mut budget = VideoBudget::new();
+    let mut geometry = None;
     loop {
         tokio::select! {
             _ = state.closed() => return,
-            _ = tokio::time::sleep(RATE_WINDOW) => {}
+            _ = tokio::time::sleep(FEEDBACK_WINDOW) => {}
         }
         let current = (Instant::now(), counters(&state, &capture, &frames));
-        let elapsed = current.0.duration_since(previous.0);
-        let (a, b) = (previous.1, current.1);
         let (width, height) = *lock(&state.size);
+        let (last, b) = (recent.1, current.1);
+        let interval = current.0.duration_since(recent.0);
+        recent = current;
+        if geometry.replace((width, height)) != Some((width, height)) {
+            budget.pressure = 0;
+            budget.stable = 0;
+        } else if let Some(percent) = budget.observe(last, b)
+            && let Some(session) = lock(&capture).as_ref()
+        {
+            if let Err(error) = session.set_bitrate_percent(percent) {
+                tracing::warn!(%error, percent, "could not schedule display bitrate change");
+            } else {
+                tracing::info!(percent, width, height, "adjusting display bitrate");
+            }
+        }
+        let requests = b.keyframe_requests.saturating_sub(last.keyframe_requests);
+        let repairs = b.repairs.saturating_sub(last.repairs);
+        if b.capture.screen_frames.saturating_sub(last.capture.screen_frames) >= 25 || requests > 0 || repairs > 0 {
+            tracing::info!(
+                screen_fps = %format!("{:.1}",rate(last.capture.screen_frames,b.capture.screen_frames,interval)),
+                sent_fps = %format!("{:.1}",rate(last.sent,b.sent,interval)),
+                idle_repeats = b.capture.repeated.saturating_sub(last.capture.repeated),
+                skipped = b.skipped.saturating_sub(last.skipped),
+                target_bps = b.capture.target_bps,
+                packets = b.packets.saturating_sub(last.packets),
+                repairs, requests, "window video motion"
+            );
+        }
+        let elapsed = current.0.duration_since(previous.0);
+        if elapsed < RATE_WINDOW {
+            continue;
+        }
+        let a = previous.1;
         tracing::info!(
             window_ms = elapsed.as_millis() as u64,
             width,
@@ -1485,6 +1596,9 @@ async fn report_rates(state: Arc<State>, capture: CaptureOwner, frames: Arc<Fram
             ),
             encoded_fps = %format!("{:.1}", rate(a.capture.encoded, b.capture.encoded, elapsed)),
             sent_fps = %format!("{:.1}", rate(a.sent, b.sent, elapsed)),
+            target_bps = b.capture.target_bps,
+            packets = b.packets.saturating_sub(a.packets),
+            repairs = b.repairs.saturating_sub(a.repairs),
             sent_mbit_per_s = %format!("{:.2}", rate(a.sent_bytes, b.sent_bytes, elapsed) * 8.0 / 1e6),
             screen_frames = b.capture.screen_frames.saturating_sub(a.capture.screen_frames),
             idle_repeats = b.capture.repeated.saturating_sub(a.capture.repeated),
@@ -1638,6 +1752,45 @@ mod tests {
         assert_eq!(validate_h264_answer(&fmtp("34")).unwrap(), 52);
         assert!(validate_h264_answer(&fmtp("1e")).is_err());
         assert!(validate_h264_answer("packetization-mode=0;profile-level-id=42e01f").is_err());
+    }
+
+    #[test]
+    fn desktop_bitrate_tracks_sustained_recovery_and_returns_to_full_quality() {
+        let mut budget = VideoBudget::new();
+        let base = VideoCounters::default();
+        let clean = VideoCounters {
+            packets: 2500,
+            repairs: 1,
+            ..base
+        };
+        let damaged = VideoCounters {
+            keyframe_requests: 1,
+            ..clean
+        };
+        assert_eq!(budget.observe(base, damaged), None);
+        assert_eq!(budget.observe(base, clean), None);
+        assert_eq!(budget.observe(base, damaged), None);
+        assert_eq!(budget.observe(base, damaged), Some(80));
+        let loss = VideoCounters { repairs: 35, ..clean };
+        assert_eq!(budget.observe(base, loss), None);
+        assert_eq!(budget.observe(base, loss), Some(64));
+        let burst = VideoCounters {
+            keyframe_requests: 3,
+            ..clean
+        };
+        assert_eq!(budget.observe(base, burst), Some(51));
+        assert_eq!(budget.observe(base, burst), Some(50));
+        assert_eq!(budget.observe(base, burst), None);
+        for _ in 0..5 {
+            assert_eq!(budget.observe(base, clean), None);
+        }
+        assert_eq!(budget.observe(base, clean), Some(60));
+        for _ in 0..24 {
+            budget.observe(base, clean);
+        }
+        assert_eq!(budget.percent, 100);
+        // Negotiation with no media never cuts the initial picture budget.
+        assert_eq!(budget.observe(base, VideoCounters { overflows: 3, ..base }), None);
     }
 
     #[test]

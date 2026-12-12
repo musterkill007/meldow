@@ -22,8 +22,7 @@ pub struct EncodedFrame {
     pub geometry: WindowGeometry,
 }
 
-/// Cumulative capture and encoder counts for one capture session; rates come
-/// from the difference of two snapshots over a monotonic interval.
+/// Cumulative capture and encoder counts, plus the current profile and rate target.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CaptureCounters {
@@ -41,6 +40,8 @@ pub struct CaptureCounters {
     pub encoder_busy: u64,
     /// `level_idc` of the latest encoded SPS, 0 before the first keyframe.
     pub sps_level: u64,
+    /// Average bitrate accepted by the current encoder, 0 when it is absent.
+    pub target_bps: u64,
 }
 
 pub type FrameCallback = Arc<dyn Fn(EncodedFrame) + Send + Sync>;
@@ -170,7 +171,9 @@ mod platform {
             error: *mut *mut c_char,
         ) -> *mut c_void;
         fn oink_video_resize(handle: *mut c_void, geometry: NativeGeometry) -> bool;
-        fn oink_video_bitrate(width: u32, height: u32) -> i64;
+        fn oink_video_bitrate(width: u32, height: u32, percent: u32) -> i64;
+        fn oink_video_set_bitrate_percent(handle: *mut c_void, percent: u32, rejected: extern "C" fn(u32, i32))
+        -> bool;
         fn oink_video_set_embedded_cursor(handle: *mut c_void, embedded: bool, error: *mut *mut c_char) -> bool;
         fn oink_video_cursor_position(display: u32, geometry: NativeGeometry, x: *mut f64, y: *mut f64) -> i32;
         fn oink_video_cursor_available() -> bool;
@@ -235,6 +238,24 @@ mod platform {
             // SAFETY: The native owner is alive; the out-pointer is a valid repr(C) value.
             unsafe { oink_video_counters(self.native.as_ptr(), &mut counters) };
             counters
+        }
+        /// Queue an in-place rate change relative to the full desktop bitrate.
+        /// The encoder's last accepted rate is available in `counters().target_bps`.
+        pub fn set_bitrate_percent(&self, percent: u32) -> Result<()> {
+            if !(50..=100).contains(&percent) {
+                bail!("video bitrate must be between 50 and 100 percent");
+            }
+            extern "C" fn rejected(percent: u32, status: i32) {
+                let _ = std::panic::catch_unwind(|| {
+                    tracing::warn!(percent, status, "VideoToolbox rejected a live bitrate change");
+                });
+            }
+            // SAFETY: The capture is alive and the callback is a static function
+            // with no borrowed state. Stop drains pending capture work.
+            if !unsafe { oink_video_set_bitrate_percent(self.native.as_ptr(), percent, rejected) } {
+                bail!("display capture could not schedule a bitrate change");
+            }
+            Ok(())
         }
         /// Applies a new display rectangle and/or encoded size. Frames of the new
         /// geometry start with a keyframe; earlier-size frames are discarded natively.
@@ -700,14 +721,14 @@ mod platform {
                 if *revision != geometry.revision {
                     *revision = geometry.revision;
                     // SAFETY: Pure native function of the verified frame dimensions.
-                    let target_bps = unsafe { oink_video_bitrate(geometry.width, geometry.height) };
+                    let full_rate_bps = unsafe { oink_video_bitrate(geometry.width, geometry.height, 100) };
                     tracing::info!(
                         revision = geometry.revision,
                         points_width = geometry.rect.width,
                         points_height = geometry.rect.height,
                         encoded_width = geometry.width,
                         encoded_height = geometry.height,
-                        target_bps,
+                        full_rate_bps,
                         "first encoded frame at display geometry"
                     );
                 }
@@ -776,6 +797,9 @@ mod unavailable {
         pub fn request_keyframe(&self) {}
         pub fn counters(&self) -> CaptureCounters {
             CaptureCounters::default()
+        }
+        pub fn set_bitrate_percent(&self, _: u32) -> Result<()> {
+            bail!("display capture is available on macOS only")
         }
         pub fn resize(&self, _: WindowGeometry) -> Result<()> {
             bail!("display capture is available on macOS only")
@@ -863,12 +887,12 @@ mod tests {
         let reserve = |now, previous| unsafe { oink_video_fresh_slot(now, previous) };
         assert_eq!(reserve(100_000, 0), 100_000);
         assert_eq!(reserve(108_333, 100_000), 0);
-        assert_eq!(reserve(116_667, 100_000), 116_667);
+        assert_eq!(reserve(116_667, 100_000), 116_666);
         // A 60 Hz picture can arrive early, but another one cannot accumulate the allowance.
         let early = reserve(115_000, 100_000);
         assert_eq!(early, 116_666);
         assert_eq!(reserve(130_000, early), 0);
-        assert_eq!(reserve(133_333, early), 133_333);
+        assert_eq!(reserve(133_333, early), 133_332);
         assert_eq!(reserve(113_000, 100_000), 0);
         // Every 120 Hz refresh carries a new picture: one in two is sent, evenly.
         let mut previous = 0;
@@ -877,13 +901,32 @@ mod tests {
             let pts = 1_000_000 + refresh * 1_000_000 / 120;
             let slot = reserve(pts, previous);
             if slot != 0 {
-                sent.push(pts - previous);
+                sent.push(slot - previous);
                 previous = slot;
             }
         }
         assert_eq!(sent.len(), 12);
         assert!(sent[1..].iter().all(|gap| (16_666..=16_667).contains(gap)), "{sent:?}");
     }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn late_drag_callbacks_do_not_move_the_next_refresh_deadline() {
+        unsafe extern "C" {
+            fn oink_video_fresh_slot(pts_us: u64, previous_slot_us: u64) -> u64;
+        }
+        // SAFETY: Pure timing logic.
+        let reserve = |now, previous| unsafe { oink_video_fresh_slot(now, previous) };
+        let mut previous = 1_000_000;
+        for i in 1..=300 {
+            let at = 1_000_000 + i * 1_000_000 / 60 + if i % 8 == 0 { 4000 } else { 0 };
+            previous = reserve(at, previous);
+            assert_ne!(previous, 0, "missed refresh {i}");
+        }
+        let after_idle = previous + 250_000;
+        assert_eq!(reserve(after_idle, previous), after_idle);
+        assert_eq!(reserve(after_idle + 8333, after_idle), 0);
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn keepalives_yield_to_encoder_work_and_recovery_does_not_wait_for_idle() {
@@ -919,15 +962,31 @@ mod tests {
     #[test]
     fn bitrate_follows_the_60_fps_picture_size_within_lan_bounds() {
         unsafe extern "C" {
-            fn oink_video_bitrate(width: u32, height: u32) -> i64;
+            fn oink_video_bitrate(width: u32, height: u32, percent: u32) -> i64;
         }
-        // SAFETY: A pure native function of two integers.
+        // SAFETY: A pure native function of three integers.
         unsafe {
-            assert_eq!(oink_video_bitrate(640, 400), 6_000_000);
-            assert_eq!(oink_video_bitrate(1280, 720), 6_912_000);
-            assert_eq!(oink_video_bitrate(1920, 1080), 15_552_000);
-            assert_eq!(oink_video_bitrate(2560, 1384), 26_572_800);
-            assert_eq!(oink_video_bitrate(3840, 2160), 45_000_000);
+            assert_eq!(oink_video_bitrate(640, 400, 100), 6_000_000);
+            assert_eq!(oink_video_bitrate(1280, 720, 100), 6_912_000);
+            assert_eq!(oink_video_bitrate(1920, 1080, 100), 15_552_000);
+            assert_eq!(oink_video_bitrate(2560, 1384, 100), 26_572_800);
+            assert_eq!(oink_video_bitrate(3840, 2160, 100), 45_000_000);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bitrate_percentage_scales_the_bounded_target_at_each_size() {
+        unsafe extern "C" {
+            fn oink_video_bitrate(width: u32, height: u32, percent: u32) -> i64;
+        }
+        // SAFETY: This calculation never creates a display or encoder.
+        unsafe {
+            assert_eq!(oink_video_bitrate(2560, 1440, 49), 0);
+            assert_eq!(oink_video_bitrate(2560, 1440, 101), 0);
+            assert_eq!(oink_video_bitrate(2560, 1440, 50), 13_824_000);
+            assert_eq!(oink_video_bitrate(2560, 1440, 75), 20_736_000);
+            assert_eq!(oink_video_bitrate(3840, 2160, 75), 33_750_000);
+            assert_eq!(oink_video_bitrate(640, 400, 75), 4_500_000);
         }
     }
     #[cfg(target_os = "macos")]

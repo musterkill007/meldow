@@ -13,7 +13,7 @@ use crate::{
     threads::input::InputCommand,
 };
 use layout_restore::LayoutGuard;
-use oink_foundation::{DeviceId, window_share::*};
+use oink_foundation::{DeviceId, input::MouseButton, session::Boot, window_share::*};
 use oink_network::link::{ModuleEvent, ModulePort};
 use screen::ExtendedScreen;
 use std::{
@@ -234,6 +234,90 @@ impl Handle {
     }
 }
 
+// A 1 kHz mouse can outpace serial drag event delivery on macOS. Keep only
+// the newest absolute position between posts, without delaying the first move.
+const DRAG_INTERVAL: Duration = Duration::from_millis(5);
+
+struct Drag {
+    origin: Boot,
+    started: Instant,
+    posted: Option<Instant>,
+    pending: Option<WindowInput>,
+    received: u64,
+    moves: u64,
+    max_gap: Duration,
+}
+
+#[derive(Default)]
+struct DragPacer(Option<Drag>);
+
+impl DragPacer {
+    fn deadline(&self) -> Option<Instant> {
+        let drag = self.0.as_ref()?;
+        drag.pending.as_ref()?;
+        Some(drag.posted? + DRAG_INTERVAL)
+    }
+
+    fn flush(&mut self, now: Instant) -> Option<WindowInput> {
+        let drag = self.0.as_mut()?;
+        let point = drag.pending.take()?;
+        if let Some(last) = drag.posted.replace(now) {
+            drag.max_gap = drag.max_gap.max(now.duration_since(last));
+        }
+        drag.moves += 1;
+        Some(point)
+    }
+
+    /// Called only for authenticated, in-order input in this session and geometry.
+    /// Non-motion events are ordering barriers, including the final button up.
+    fn push(&mut self, peer: DeviceId, input: WindowInput, now: Instant) -> [Option<WindowInput>; 2] {
+        if matches!(input.event, WindowInputEvent::Pointer { .. })
+            && let Some(drag) = self.0.as_mut().filter(|d| d.origin == input.origin)
+        {
+            drag.received += 1;
+            drag.pending = Some(input);
+            if drag.posted.is_some_and(|last| now.duration_since(last) < DRAG_INTERVAL) {
+                return [None, None];
+            }
+            return [self.flush(now), None];
+        }
+        let tail = self.flush(now);
+        if let WindowInputEvent::Button {
+            button: MouseButton::Left,
+            pressed,
+        } = input.event
+            && input.origin.device_id == peer
+        {
+            self.finish(now);
+            if pressed {
+                self.0 = Some(Drag {
+                    origin: input.origin,
+                    started: now,
+                    posted: None,
+                    pending: None,
+                    received: 0,
+                    moves: 0,
+                    max_gap: Duration::ZERO,
+                });
+            }
+        }
+        [tail, Some(input)]
+    }
+
+    /// Closing, changing geometry or releasing the input route retires any tail.
+    fn finish(&mut self, now: Instant) {
+        if let Some(drag) = self.0.take().filter(|drag| drag.moves > 0) {
+            tracing::info!(
+                received_moves = drag.received,
+                moves = drag.moves,
+                duration_ms = now.duration_since(drag.started).as_millis() as u64,
+                max_move_gap_us = drag.max_gap.as_micros() as u64,
+                "extended display drag input"
+            );
+        }
+    }
+}
+
 struct Session {
     view: WindowSession,
     sender: Option<Arc<oink_video::Sender>>,
@@ -247,6 +331,7 @@ struct Session {
     preparing: Option<tokio::task::JoinHandle<()>>,
     input_active: bool,
     last_input: u64,
+    drag: DragPacer,
     opened: Instant,
 }
 impl Drop for Session {
@@ -290,6 +375,7 @@ impl Owner {
         let Some(mut session) = self.session.take() else {
             return;
         };
+        session.drag.finish(Instant::now());
         if let Some(task) = session.preparing.take() {
             task.abort();
         }
@@ -468,6 +554,7 @@ impl Owner {
             preparing: Some(task),
             input_active: false,
             last_input: 0,
+            drag: DragPacer::default(),
             opened: Instant::now(),
         });
         self.publish();
@@ -702,6 +789,7 @@ impl Owner {
                 preparing: None,
                 input_active: false,
                 last_input: 0,
+                drag: DragPacer::default(),
                 opened: Instant::now(),
             });
             self.publish();
@@ -834,6 +922,7 @@ impl Owner {
         let session = self.session.as_mut().expect("validated resize session");
         session.view.geometry = geometry;
         session.view.source_window.rect = geometry.rect;
+        session.drag.finish(Instant::now());
         session.input_active = false;
         self.input(InputCommand::WindowShareRelease { session_id: id });
         self.publish();
@@ -846,6 +935,39 @@ impl Owner {
             self.resize_deadline = Some(tokio::time::Instant::now());
         }
     }
+    fn origin_current(&self, peer: DeviceId, origin: Boot) -> bool {
+        if origin.device_id == self.node.id() {
+            origin == self.node.inner.boot
+        } else {
+            self.node.links().ok().is_some_and(|links| {
+                links.links().links.iter().any(|entry| {
+                    entry.peer == peer
+                        && entry.peer_boot == origin
+                        && entry.state == oink_network::link::LinkState::Ready
+                })
+            })
+        }
+    }
+
+    fn flush_drag_due(&mut self) {
+        let Some(session) = self.session.as_mut() else { return };
+        let Some(due) = session.drag.deadline() else { return };
+        let now = Instant::now();
+        if now < due {
+            return;
+        }
+        let Some(input) = session.drag.flush(now) else { return };
+        let peer = session.view.peer;
+        if session.input_active
+            && session.last_input == input.sequence
+            && session.view.geometry.revision == input.geometry_revision
+            && lock(&self.handle.stop_request).as_ref() != Some(&input.session_id)
+            && self.origin_current(peer, input.origin)
+        {
+            self.input(InputCommand::WindowShareInput(input));
+        }
+    }
+
     async fn receive_input(&mut self, peer: DeviceId, input: WindowInput) {
         let cancelled = lock(&self.handle.stop_request).as_ref() == Some(&input.session_id);
         if cancelled {
@@ -859,18 +981,7 @@ impl Owner {
         else {
             return;
         };
-        let origin_current = if input.origin.device_id == self.node.id() {
-            input.origin == self.node.inner.boot
-        } else {
-            self.node.links().ok().is_some_and(|links| {
-                links.links().links.iter().any(|entry| {
-                    entry.peer == peer
-                        && entry.peer_boot == input.origin
-                        && entry.state == oink_network::link::LinkState::Ready
-                })
-            })
-        };
-        if !origin_current {
+        if !self.origin_current(peer, input.origin) {
             return;
         }
         if matches!(input.event, WindowInputEvent::Release) {
@@ -878,6 +989,7 @@ impl Owner {
                 session_id: input.session_id.clone(),
             });
             if let Some(s) = self.session.as_mut() {
+                s.drag.finish(Instant::now());
                 s.input_active = false;
                 s.last_input = input.sequence;
             }
@@ -908,11 +1020,12 @@ impl Owner {
                 geometry,
             });
         }
-        if let Some(session) = self.session.as_mut() {
-            session.input_active = true;
-            session.last_input = input.sequence;
+        let session = self.session.as_mut().expect("validated input session");
+        session.input_active = true;
+        session.last_input = input.sequence;
+        for event in session.drag.push(peer, input, Instant::now()).into_iter().flatten() {
+            self.input(InputCommand::WindowShareInput(event));
         }
-        self.input(InputCommand::WindowShareInput(input));
     }
     async fn captured(&mut self) {
         let requested = lock(&self.handle.stop_request).take();
@@ -942,6 +1055,7 @@ impl Owner {
             })
         {
             session.view.geometry = geometry;
+            session.drag.finish(Instant::now());
             session.input_active = false;
             if session.preparing.is_some() {
                 self.publish();
@@ -995,8 +1109,10 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let resize_at = owner.resize_deadline;
+            let drag_at = owner.session.as_ref().and_then(|s| s.drag.deadline());
             tokio::select! {
                 _=stop.changed()=>break,
+                _=tokio::time::sleep_until(drag_at.unwrap_or_else(Instant::now).into()), if drag_at.is_some()=>{},
                 _=tokio::time::sleep_until(resize_at.unwrap_or_else(tokio::time::Instant::now)), if resize_at.is_some()=>owner.apply_resize(),
                 _=wake.notified()=>{},
                 _=update_wake.notified()=>owner.captured().await,
@@ -1034,12 +1150,15 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
             for (peer, action) in owner.streams.poll() {
                 owner.receive(peer, action).await;
             }
+            // Drain the wire first so a newer position can replace a due tail.
+            owner.flush_drag_due();
         }
         owner.close(None, true).await;
         lock(&owner.handle.peers).clear();
     });
     Ok((handle, task))
 }
+
 fn input_thread_output(node: &Node, tx: mpsc::Sender<(DeviceId, WindowInput)>) {
     if let Ok(input) = node.input_thread() {
         input.send(InputCommand::WindowShareOutput(tx));
@@ -1096,7 +1215,6 @@ fn drag_blocks_input(dnd_active: bool, event: &WindowInputEvent) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oink_foundation::session::Boot;
     fn fixture() -> (WindowSession, WindowInput) {
         let id = "0123456789abcdef0123456789abcdef".to_string();
         let rect = WindowRect {
@@ -1140,6 +1258,98 @@ mod tests {
         };
         (session, input)
     }
+
+    fn drag_input(sequence: u64, event: WindowInputEvent) -> WindowInput {
+        WindowInput {
+            sequence,
+            event,
+            ..fixture().1
+        }
+    }
+
+    fn drag_point(sequence: u64) -> WindowInput {
+        drag_input(sequence, WindowInputEvent::Pointer { u: 0.5, v: 0.3 })
+    }
+
+    fn left(sequence: u64, pressed: bool) -> WindowInput {
+        drag_input(
+            sequence,
+            WindowInputEvent::Button {
+                button: MouseButton::Left,
+                pressed,
+            },
+        )
+    }
+
+    #[test]
+    fn drag_paces_across_reads_and_flushes_the_latest_idle_tail() {
+        let peer = fixture().0.peer;
+        let mut drag = DragPacer::default();
+        let at = Instant::now();
+        let ms = |n| at + Duration::from_millis(n);
+        assert_eq!(drag.push(peer, left(1, true), at), [None, Some(left(1, true))]);
+        assert_eq!(drag.push(peer, drag_point(2), ms(1)), [Some(drag_point(2)), None]);
+        for n in 2..6 {
+            assert_eq!(drag.push(peer, drag_point(n + 1), ms(n)), [None, None]);
+            assert_eq!(drag.deadline(), Some(ms(6)));
+        }
+        assert_eq!(drag.push(peer, drag_point(7), ms(6)), [Some(drag_point(7)), None]);
+        assert_eq!(drag.deadline(), None);
+        drag.push(peer, drag_point(8), ms(7));
+        drag.push(peer, drag_point(9), ms(8));
+        assert_eq!(drag.deadline(), Some(ms(11)));
+        assert_eq!(drag.flush(ms(11)), Some(drag_point(9)));
+        assert_eq!(drag.deadline(), None);
+        let sample = drag.0.as_ref().unwrap();
+        assert_eq!((sample.received, sample.moves, sample.max_gap), (8, 3, DRAG_INTERVAL));
+    }
+
+    #[test]
+    fn drag_orders_tail_before_key_and_button_and_forgets_old_geometry() {
+        let peer = fixture().0.peer;
+        let mut drag = DragPacer::default();
+        let at = Instant::now();
+        let key = drag_input(
+            4,
+            WindowInputEvent::Key {
+                code: oink_foundation::input::KeyCode::LEFT_CTRL,
+                pressed: true,
+            },
+        );
+        drag.push(peer, left(1, true), at);
+        drag.push(peer, drag_point(2), at);
+        drag.push(peer, drag_point(3), at);
+        assert_eq!(drag.push(peer, key.clone(), at), [Some(drag_point(3)), Some(key)]);
+        drag.push(peer, drag_point(5), at);
+        assert_eq!(
+            drag.push(peer, left(6, false), at),
+            [Some(drag_point(5)), Some(left(6, false))]
+        );
+        assert_eq!(drag.push(peer, drag_point(7), at), [None, Some(drag_point(7))]);
+        drag.push(peer, left(8, true), at);
+        drag.push(peer, drag_point(9), at);
+        drag.push(peer, drag_point(10), at);
+        drag.finish(at);
+        assert_eq!(drag.deadline(), None);
+        assert_eq!(drag.flush(at + DRAG_INTERVAL), None);
+    }
+
+    #[test]
+    fn ordinary_motion_and_returned_mac_drags_are_never_paced() {
+        let mut drag = DragPacer::default();
+        let now = Instant::now();
+        let peer = fixture().0.peer;
+        for seq in 1..5 {
+            assert_eq!(drag.push(peer, drag_point(seq), now), [None, Some(drag_point(seq))]);
+        }
+        let other = DeviceId([3; 32]);
+        drag.push(other, left(5, true), now);
+        for seq in 6..9 {
+            assert_eq!(drag.push(other, drag_point(seq), now), [None, Some(drag_point(seq))]);
+        }
+        assert_eq!(drag.deadline(), None);
+    }
+
     #[test]
     fn initial_frame_anchor_can_arrive_after_offer_but_cannot_retarget_an_anchored_revision() {
         let (session, _) = fixture();

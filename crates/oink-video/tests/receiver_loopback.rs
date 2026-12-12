@@ -377,6 +377,78 @@ async fn lost_packets_come_back_by_retransmission_without_a_keyframe() -> Result
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_burst_beyond_the_default_srtp_window_is_repaired_in_place() -> Result<()> {
+    let frames = fixture_frames();
+    let link = connect().await?;
+    link.play(&frames, Duration::from_secs(4), |link| link.count() >= 5)
+        .await;
+    // Let the final warm-up picture leave the wire before arming the loss.
+    let before = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let sent = link.sender.counters();
+            let received = link.receiver.counters();
+            if received.assembly.frames >= 5
+                && received.assembly.frames == sent.sent
+                && sent.sent + sent.skipped == link.pushed.load(Ordering::Relaxed) as u64
+            {
+                break received;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .context("warm-up frames did not arrive")?;
+
+    // One small user_data_unregistered SEI NAL per RTP packet. The first
+    // surviving packet is already 80 ahead of the first loss, independent of
+    // link speed. Keep the byte count small enough for the loopback socket.
+    const LOST: u8 = 80;
+    let mut data = Vec::new();
+    for index in 0..LOST {
+        data.extend([0, 0, 0, 1, 0x06, 5, 17]);
+        data.extend([0x55; 16]);
+        data.extend([index, 0x80]);
+    }
+    let index = link.pushed.load(Ordering::Relaxed) % frames.len();
+    data.extend_from_slice(&frames[index]);
+    link.input.lose_packets(u64::from(LOST));
+    link.input.push(EncodedFrame {
+        data: data.clone(),
+        duration: FRAME,
+        timestamp: Instant::now(),
+        geometry: geometry(),
+    })?;
+    let after = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let counters = link.receiver.counters();
+            if counters.assembly.frames > before.assembly.frames
+                || counters.keyframe_requests > before.keyframe_requests
+            {
+                break counters;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .context("missing burst was neither repaired nor abandoned")?;
+    ensure!(
+        after.assembly.recovered_packets - before.assembly.recovered_packets >= u64::from(LOST)
+            && after.assembly.restarts == before.assembly.restarts
+            && after.keyframe_requests == before.keyframe_requests,
+        "late repairs should reach the assembler without a restart: {before:?} -> {after:?}"
+    );
+    {
+        let received = link.received.lock().unwrap();
+        let recovered = &received[before.assembly.frames as usize];
+        ensure!(
+            picture_units(&recovered.data) == picture_units(&data),
+            "the repaired access unit changed"
+        );
+    }
+    link.close().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_burst_loss_and_a_decoder_request_both_restart_at_a_keyframe() -> Result<()> {
     let frames = fixture_frames();
     let link = connect().await?;
@@ -427,6 +499,56 @@ async fn a_burst_loss_and_a_decoder_request_both_restart_at_a_keyframe() -> Resu
     ensure!(
         link.sender.counters().skipped > 0,
         "the sender dropped its dependent frames and resumed at a keyframe"
+    );
+    link.close().await
+}
+
+/// Put the same pressure on the RTP path as a moving 2K desktop. The
+/// extra bytes are unregistered SEI data, which survives RTP packetization.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sustained_large_pictures_keep_their_frame_order_and_clock() -> Result<()> {
+    let mut frames = fixture_frames();
+    for (index, frame) in frames.iter_mut().enumerate() {
+        let bytes = if index == 0 { 192 * 1024 } else { 64 * 1024 };
+        let start = frame
+            .windows(5)
+            .position(|nal| nal[..4] == [0, 0, 0, 1] && matches!(nal[4] & 31, 1 | 5))
+            .unwrap();
+        let mut sei = vec![0, 0, 0, 1, 6, 5];
+        sei.extend(std::iter::repeat_n(0xff, bytes / 255));
+        sei.push((bytes % 255) as u8);
+        sei.extend(std::iter::repeat_n(0x55, bytes));
+        sei.push(0x80);
+        frame.splice(start..start, sei);
+    }
+    let link = connect().await?;
+    let sent = link.play(&frames, Duration::from_secs(10), |l| l.count() >= 180).await;
+    let received = link.received.lock().unwrap().clone();
+    ensure!(received.len() >= 180, "only {} large frames received", received.len());
+    let counters = link.receiver.counters();
+    ensure!(
+        counters.assembly.restarts == 0 && counters.keyframe_requests == 0,
+        "unexpected recovery: {counters:?}"
+    );
+    let mut durations = Vec::new();
+    for (offset, picture) in received.iter().enumerate() {
+        ensure!(
+            picture_units(&picture.data) == picture_units(&frames[offset % frames.len()]),
+            "changed large frame {offset}"
+        );
+        durations.push(picture.completed.duration_since(picture.first_packet).as_secs_f64() * 1000.);
+    }
+    let elapsed = received[179]
+        .completed
+        .duration_since(received[0].completed)
+        .as_secs_f64();
+    eprintln!(
+        "large pictures: {:.1} fps, assembly p50 {:.1} ms p95 {:.1} ms max {:.1} ms; {} submitted; {counters:?}",
+        179. / elapsed,
+        percentile(&mut durations, 0.50),
+        percentile(&mut durations, 0.95),
+        percentile(&mut durations, 1.),
+        sent.len()
     );
     link.close().await
 }

@@ -746,6 +746,12 @@ impl Driver {
         self.status_dirty |= !matches!(
             command,
             InputCommand::PointerSample { .. }
+                // A viewer pointer updates the terminal position and posts
+                // absolute motion. Neither changes the published peer status.
+                | InputCommand::WindowShareInput(oink_foundation::window_share::WindowInput {
+                    event: oink_foundation::window_share::WindowInputEvent::Pointer { .. },
+                    ..
+                })
                 | InputCommand::EdgeResistance(_)
                 | InputCommand::VolumeExit(..)
                 | InputCommand::EventFrequency(_)
