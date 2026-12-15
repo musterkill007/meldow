@@ -7,7 +7,7 @@ fn main() -> std::process::ExitCode {
 
 fn run() -> std::process::ExitCode {
     if let Err(error) = oink_foundation::process::initialize_priority() {
-        eprintln!("Oink process priority initialization failed: {error}");
+        eprintln!("Meldow process priority initialization failed: {error}");
         return std::process::ExitCode::FAILURE;
     }
     #[cfg(windows)]
@@ -37,7 +37,7 @@ fn run() -> std::process::ExitCode {
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        eprintln!("Oink 界面只支持 macOS 与 Windows");
+        eprintln!("Meldow 界面只支持 macOS 与 Windows");
         std::process::ExitCode::FAILURE
     }
 }

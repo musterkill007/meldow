@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 pub const SERVICE_ARG: &str = "--service";
-/// SYSTEM pre-login backend, created only by OinkInput on the logon desktop.
+/// SYSTEM pre-login backend, created only by MeldowInput on the logon desktop.
 pub const PRELOGIN_ARG: &str = "--prelogin";
 pub const STOP_SERVICE_ARG: &str = "--stop-service";
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -159,7 +159,7 @@ fn validate_running_backend(_api: &RemoteApi) -> Result<(), String> {
     {
         use oink_agent::api::AgentApi;
         if _api.status().map_err(|e| e.to_string())?.backend_uiaccess != Some(true) {
-            return Err("现有后台没有 UIAccess；请退出后通过 OinkInput 系统服务重新打开".into());
+            return Err("后台未启用 UIAccess，请退出 Meldow 并通过 MeldowInput 系统服务重新启动。".into());
         }
     }
     Ok(())
@@ -189,7 +189,7 @@ pub fn wait_previous_pair(data_dir: &Path) -> Result<(), String> {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            return Err("原有 Oink 进程未退出".into());
+            return Err("Meldow 上一次运行尚未完全退出，请稍后重试。".into());
         }
         std::thread::sleep(Duration::from_millis(50));
     }

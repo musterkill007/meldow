@@ -278,12 +278,23 @@ fn builder(app: &AppHandle, view: View) -> WebviewWindowBuilder<'_, tauri::Wry, 
     // App URLs preserve the query in both devUrl and the embedded asset protocol.
     let path = format!("index.html?view={}", view.label());
     let builder = WebviewWindowBuilder::new(app, view.label(), WebviewUrl::App(path.into()))
-        .title("Oink")
+        .title("Meldow")
         .initialization_script(crate::app::ERROR_REPORTER)
         .initialization_script(crate::system_locale::initialization_script());
     #[cfg(windows)]
     let builder = builder.data_directory(oink_foundation::paths::data_dir().join("WebView2"));
     builder
+}
+
+fn viewer_title(window: &str, source: &str) -> String {
+    const SUFFIX: &str = " — Meldow";
+    // Identifying the source comes first when several displays are open.
+    let mut title: String = format!("{source} · {window}")
+        .chars()
+        .take(160 - SUFFIX.chars().count())
+        .collect();
+    title.push_str(SUFFIX);
+    title
 }
 
 fn create_viewer(app: &AppHandle, label: &str) -> tauri::Result<()> {
@@ -304,13 +315,7 @@ fn create_viewer(app: &AppHandle, label: &str) -> tauri::Result<()> {
         crate::app_icon::dock(app, true);
         app.set_activation_policy(tauri::ActivationPolicy::Regular)?;
     }
-    let title: String = format!(
-        "{} · {} — Oink",
-        session.source_window.title, session.source_window.app_name
-    )
-    .chars()
-    .take(160)
-    .collect();
+    let title = viewer_title(&session.source_window.title, &session.source_window.app_name);
     let width = (session.geometry.width as f64).clamp(480.0, 1280.0);
     let height =
         (width * session.geometry.height as f64 / session.geometry.width.max(1) as f64 + 44.0).clamp(320.0, 900.0);
@@ -679,6 +684,15 @@ pub fn window_destroyed(app: &AppHandle, label: &str) {
         *app.state::<Shell>().anchor.lock().unwrap() = None;
     }
     sync_activation(app);
+}
+
+#[test]
+fn viewer_titles_keep_source_and_product_for_long_window_names() {
+    assert_eq!(viewer_title("扩展屏", "工作室 Mac"), "工作室 Mac · 扩展屏 — Meldow");
+    let title = viewer_title(&"文".repeat(200), "工作室 Mac");
+    assert_eq!(title.chars().count(), 160);
+    assert!(title.starts_with("工作室 Mac · "));
+    assert!(title.ends_with(" — Meldow"));
 }
 
 #[cfg(all(test, windows))]

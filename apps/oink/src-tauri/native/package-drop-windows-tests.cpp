@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     if (argc == 3 && std::string(argv[1]) == "--child") {
         auto root = reinterpret_cast<HWND>(std::stoull(argv[2]));
-        auto outer = window(root, L"OinkForeignBrowser"); window(outer, L"OinkForeignRender");
+        auto outer = window(root, L"MeldowForeignBrowser"); window(outer, L"MeldowForeignRender");
         MSG message{};
         while (IsWindow(root) && IsWindow(outer)) {
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&message); DispatchMessageW(&message); }
@@ -93,22 +93,22 @@ int main(int argc, char** argv) {
         return 0;
     }
     using namespace package_drop;
-    assert(installer_name(L"C:\\Downloads\\Oink.MSI"));
-    assert(!installer_name(L"C:\\Downloads\\Oink.msi.txt"));
-    assert(!installer_name(L"C:\\Downloads\\Oink.dmg"));
+    assert(installer_name(L"C:\\Downloads\\Meldow.MSI"));
+    assert(!installer_name(L"C:\\Downloads\\Meldow.msi.txt"));
+    assert(!installer_name(L"C:\\Downloads\\Meldow.dmg"));
     assert(!installer_name(L""));
     std::cout << "installer filename policy passed\n";
     if (argc != 2 || std::string(argv[1]) != "--owned-vm") return 0;
     assert(SUCCEEDED(OleInitialize(nullptr)));
-    auto root = window(nullptr, L"OinkDropRegression");
+    auto root = window(nullptr, L"MeldowDropRegression");
     SetForegroundWindow(root);
     auto old_target = new Target(hover, received);
     assert(SUCCEEDED(RegisterDragDrop(root, old_target))); old_target->Release();
     // Wry's initial enumeration has finished. The visible render window then
     // arrives in a different process; a registered host ancestor is insufficient.
     auto first = child(root); HWND browser = nullptr, render = nullptr;
-    pump_until([&] { browser = FindWindowExW(root, nullptr, L"OinkForeignBrowser", nullptr);
-        render = browser ? FindWindowExW(browser, nullptr, L"OinkForeignRender", nullptr) : nullptr; return render != nullptr; });
+    pump_until([&] { browser = FindWindowExW(root, nullptr, L"MeldowForeignBrowser", nullptr);
+        render = browser ? FindWindowExW(browser, nullptr, L"MeldowForeignRender", nullptr) : nullptr; return render != nullptr; });
     assert(!GetPropW(render, registration_property));
     std::cout << "red: one-shot host registration leaves the late foreign render HWND unregistered\n";
     assert(oink_package_drop_attach(root, hover, received, failure) == ERROR_SUCCESS);
@@ -128,8 +128,8 @@ int main(int argc, char** argv) {
     SendMessageW(browser, WM_CLOSE, 0, 0);
     assert(WaitForSingleObject(first.hProcess, 4000) == WAIT_OBJECT_0); CloseHandle(first.hProcess);
     auto second = child(root); render = nullptr;
-    pump_until([&] { browser = FindWindowExW(root, nullptr, L"OinkForeignBrowser", nullptr);
-        render = browser ? FindWindowExW(browser, nullptr, L"OinkForeignRender", nullptr) : nullptr;
+    pump_until([&] { browser = FindWindowExW(root, nullptr, L"MeldowForeignBrowser", nullptr);
+        render = browser ? FindWindowExW(browser, nullptr, L"MeldowForeignRender", nullptr) : nullptr;
         return render && GetPropW(render, registration_property); });
     assert(exercise(receiver, render, {L"C:\\recovered.msi"}) == DROPEFFECT_COPY && dropped == 3);
     assert(!failures);

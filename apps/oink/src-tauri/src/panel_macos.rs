@@ -21,7 +21,7 @@ define_class!(
     // main thread, including the WKWebView and event monitor destructors.
     #[unsafe(super(NSPanel))]
     #[thread_kind = MainThreadOnly]
-    #[name = "OinkWebPanel"]
+    #[name = "MeldowWebPanel"]
     struct WebPanel;
     impl WebPanel {
         #[unsafe(method(canBecomeKeyWindow))]

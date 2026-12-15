@@ -21,11 +21,11 @@ const REPORT_WINDOW: Duration = Duration::from_secs(2);
 static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
 /// Whether a new session may try native presentation.
-/// `OINK_VIEWER_NATIVE=0` keeps every session on the page's receiver.
+/// `MELDOW_VIEWER_NATIVE=0` keeps every session on the page's receiver.
 pub(crate) fn allowed() -> bool {
     cfg!(windows)
         && !UNAVAILABLE.load(Ordering::Relaxed)
-        && std::env::var_os("OINK_VIEWER_NATIVE").is_none_or(|value| value != "0")
+        && std::env::var_os("MELDOW_VIEWER_NATIVE").is_none_or(|value| value != "0")
 }
 
 /// What the viewer page needs to know about the native picture.

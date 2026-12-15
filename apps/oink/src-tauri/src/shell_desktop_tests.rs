@@ -60,9 +60,9 @@ fn frontend_error(message: String) {
 }
 
 #[test]
-#[ignore = "requires explicit desktop input authorization, isolated OINK_HOME, Common-Controls manifest and external timeout; run alone with custom-protocol"]
+#[ignore = "requires explicit desktop input authorization, isolated MELDOW_HOME, Common-Controls manifest and external timeout; run alone with custom-protocol"]
 fn secondary_windows_open_from_webview_ipc() {
-    let home = std::env::var_os("OINK_HOME").expect("set an isolated OINK_HOME before running");
+    let home = std::env::var_os("MELDOW_HOME").expect("set an isolated MELDOW_HOME before running");
     assert_ne!(
         std::path::PathBuf::from(&home),
         oink_foundation::paths::StoragePaths::windows(&std::path::PathBuf::from(

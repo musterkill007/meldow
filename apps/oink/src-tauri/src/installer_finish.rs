@@ -81,7 +81,7 @@ pub fn dispatch_args() -> Option<std::process::ExitCode> {
     Some(match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Oink installer finish: {error}");
+            eprintln!("Meldow installer finish: {error}");
             std::process::ExitCode::FAILURE
         }
     })

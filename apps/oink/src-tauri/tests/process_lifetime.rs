@@ -96,7 +96,7 @@ fn product_stop_cannot_succeed_while_a_ui_still_owns_the_home() {
     let _ui = oink_agent::instance::acquire_ui(dir.path()).unwrap();
     assert!(
         !oink_agent::host::stop_service(dir.path(), Duration::from_millis(40)).unwrap(),
-        "backend absence alone does not mean Oink has quit"
+        "backend absence alone does not mean Meldow has quit"
     );
 }
 

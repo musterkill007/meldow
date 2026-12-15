@@ -39,7 +39,7 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(snap_proc),
                 hInstance: GetModuleHandleW(None).unwrap().into(),
-                lpszClassName: w!("OinkMainSnapButton"),
+                lpszClassName: w!("MeldowMainSnapButton"),
                 hbrBackground: HBRUSH::default(),
                 ..Default::default()
             };
@@ -52,7 +52,7 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
         // would pass the hit test back into WebView2). The HTML stays visible.
         let overlay = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
-            w!("OinkMainSnapButton"),
+            w!("MeldowMainSnapButton"),
             w!(""),
             WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
             0,
