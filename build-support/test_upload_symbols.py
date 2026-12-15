@@ -11,6 +11,12 @@ class UploadTests(unittest.TestCase):
     def test_no_token_never_downloads_or_uploads(self):
         with patch('upload_symbols.urllib.request.urlopen') as download, patch('upload_symbols.subprocess.run') as run:
             upload_symbols.upload('/does-not-exist', '/does-not-exist', {})
+            upload_symbols.upload('/does-not-exist', '/does-not-exist', {'SENTRY_AUTH_TOKEN': 'ambient'})
+            upload_symbols.upload('/does-not-exist', '/does-not-exist', {'MELDOW_SENTRY_AUTH_TOKEN': 'fixture'})
+            for org in ('', 'hachiwii', 'HACHIWII', 'invalid/slug'):
+                with self.subTest(org=org), self.assertRaisesRegex(ValueError, 'organization'):
+                    upload_symbols.upload('/does-not-exist', '/does-not-exist', {
+                        'MELDOW_UPLOAD_SYMBOLS': 'true', 'MELDOW_SENTRY_AUTH_TOKEN': 'fixture', 'MELDOW_SENTRY_ORG': org})
             download.assert_not_called()
             run.assert_not_called()
 
@@ -28,7 +34,8 @@ class UploadTests(unittest.TestCase):
             tool.parent.mkdir()
             tool.write_bytes(b'fixture tool')
             assets = {'Darwin': (tool.name, hashlib.sha256(tool.read_bytes()).hexdigest())}
-            env = {'SENTRY_AUTH_TOKEN': 'fixture-token', 'OINK_REPORT_DSN': 'https://' + 'a'*32 + '@o1.ingest.de.sentry.io/42'}
+            env = {'MELDOW_UPLOAD_SYMBOLS': 'true', 'MELDOW_SENTRY_AUTH_TOKEN': 'fixture-token', 'MELDOW_SENTRY_ORG': 'example-org',
+                   'MELDOW_REPORT_REGION': 'eu', 'MELDOW_REPORT_DSN': 'https://' + 'a'*32 + '@o1.ingest.de.sentry.io/42'}
             with patch.object(upload_symbols, 'ASSETS', assets), patch('upload_symbols.platform.system', return_value='Darwin'), patch('upload_symbols.subprocess.run') as run:
                 upload_symbols.upload(symbols, root, env)
             args, kwargs = run.call_args
@@ -38,7 +45,9 @@ class UploadTests(unittest.TestCase):
             self.assertIn('https://de.sentry.io/', command)
             self.assertEqual(command[command.index('--project')+1], '42')
             self.assertNotIn('fixture-token', ' '.join(command))
-            self.assertEqual(kwargs['env']['SENTRY_ORG'], 'hachiwii')
+            self.assertEqual(kwargs['env']['SENTRY_ORG'], 'example-org')
+            self.assertEqual(kwargs['env']['SENTRY_AUTH_TOKEN'], 'fixture-token')
+            self.assertEqual(command[command.index('--org') + 1], 'example-org')
             pdb.write_bytes(b'wrong binary symbols')
             with self.assertRaises(ValueError):
                 upload_symbols.symbol_files(symbols)

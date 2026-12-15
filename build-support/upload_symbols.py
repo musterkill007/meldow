@@ -44,13 +44,17 @@ def symbol_files(root):
 
 def upload(root, cache, environment=None):
     environment = dict(os.environ if environment is None else environment)
-    if not environment.get('SENTRY_AUTH_TOKEN'):
-        print('Symbols: SENTRY_AUTH_TOKEN unset; skipping Sentry upload (local archive retained).')
+    token = environment.pop('MELDOW_SENTRY_AUTH_TOKEN', '')
+    if environment.get('MELDOW_UPLOAD_SYMBOLS') != 'true' or not token:
+        print('Meldow symbol upload is disabled. Local archive retained.')
         return
+    org = environment.get('MELDOW_SENTRY_ORG', '')
+    if not re.fullmatch('[a-z0-9][a-z0-9_-]*', org) or org == 'hachiwii':
+        raise ValueError('Symbol upload requires a Meldow Sentry organization')
     # Use the very same project as the compiled EU DSN, not an independent slug.
-    match = re.fullmatch(r'https://[a-fA-F0-9]{32}@o[0-9]+\.ingest\.de\.sentry\.io/([0-9]+)', environment.get('OINK_REPORT_DSN', ''))
-    if not match:
-        raise ValueError('Symbol upload requires the existing EU OINK_REPORT_DSN')
+    match = re.fullmatch(r'https://[a-fA-F0-9]{32}@o[0-9]+\.ingest\.de\.sentry\.io/([0-9]+)', environment.get('MELDOW_REPORT_DSN', ''))
+    if not match or environment.get('MELDOW_REPORT_REGION') != 'eu':
+        raise ValueError('Symbol upload requires an EU MELDOW_REPORT_DSN')
     files = symbol_files(root)
     asset, digest = ASSETS[platform.system()]
     tool = Path(cache) / ('sentry-cli-' + VERSION) / asset
@@ -67,11 +71,11 @@ def upload(root, cache, environment=None):
         raise ValueError('Cached sentry-cli checksum mismatch')
     # Disable ambient CLI configuration; credentials stay in the environment,
     # never command arguments, generated records or the shipped product.
-    environment.update(SENTRY_URL='https://de.sentry.io/', SENTRY_ORG='hachiwii',
+    environment.update(SENTRY_URL='https://de.sentry.io/', SENTRY_ORG=org, SENTRY_AUTH_TOKEN=token,
                        SENTRY_PROJECT=match[1], SENTRY_DISABLE_UPDATE_CHECK='1',
                        SENTRY_LOAD_DOTENV='0', SENTRY_LOG_LEVEL='warn')
     command = [str(tool), '--url', 'https://de.sentry.io/', 'debug-files', 'upload',
-               '--org', 'hachiwii', '--project', match[1], '--no-sources']
+               '--org', org, '--project', match[1], '--no-sources']
     # Explicit manifest-listed PDB/DWARF files only: never recurse a package or
     # symbols tree (which also carries JS maps). No --include-sources.
     subprocess.run([*command, *map(str, files)], check=True, env=environment)
@@ -84,7 +88,7 @@ def main():
     parser.add_argument('--tool-cache', type=Path, required=True)
     args = parser.parse_args()
     roots = sorted(args.packages.rglob('symbols.noindex'))
-    if not os.environ.get('SENTRY_AUTH_TOKEN'):
+    if os.environ.get('MELDOW_UPLOAD_SYMBOLS') != 'true' or not os.environ.get('MELDOW_SENTRY_AUTH_TOKEN'):
         upload(args.packages, args.tool_cache)
         return
     if not roots:
