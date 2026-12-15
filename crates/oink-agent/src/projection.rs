@@ -423,14 +423,17 @@ fn view(node: &Node, online: &BTreeSet<DeviceId>) -> View {
     };
     let owners = visible_owners(node, &owners);
     let displays = group.local_displays();
+    // The viewer sees the source overlay in its captured picture. Do not
+    // render it on unrelated headless or third-party virtual displays.
+    let active_extension = node.projected_extension();
     let projections =
         oink_display::projection::compute(&layout.effective(&owners), node.id(), |d| online.contains(d), None)
             .into_iter()
             .filter_map(|geometry| {
-                let d = displays
-                    .displays
-                    .iter()
-                    .find(|d| d.key == geometry.host.display && !d.is_virtual)?;
+                let d = displays.displays.iter().find(|d| {
+                    d.key == geometry.host.display
+                        && (!d.is_virtual || Some(d.key.as_str()) == active_extension.as_deref())
+                })?;
                 Some(NamedProjection {
                     name: projection_name(
                         &layout,

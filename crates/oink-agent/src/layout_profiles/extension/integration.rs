@@ -106,10 +106,13 @@ fn extension_viewer_can_move_only_its_live_virtual_screen_and_undo_in_session() 
         let key = screen(&owner);
         let original = query(&viewer).await;
         assert!(original.devices.iter().all(|d| d.editable_extension.is_none()));
+        assert!(owner.projected_extension().is_none());
         let source_view = session(viewer.id(), WindowDirection::Source);
         let receiver_view = session(owner.id(), WindowDirection::Viewer);
         install_fixture(&owner, Some(source_view.clone()));
         install_fixture(&viewer, Some(receiver_view.clone()));
+        assert_eq!(owner.projected_extension().as_deref(), Some(EXTENDED));
+        assert!(viewer.projected_extension().is_none());
         let state = query(&viewer).await;
         assert_ne!(state.token, original.token);
         let local_state = query(&owner).await;

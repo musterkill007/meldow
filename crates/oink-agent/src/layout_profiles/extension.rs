@@ -66,6 +66,13 @@ impl Binding {
 }
 
 impl Node {
+    /// Project onto the display that is actually being captured on this Mac.
+    /// Other virtual displays must never acquire a preview or an edit grant.
+    pub(crate) fn projected_extension(&self) -> Option<String> {
+        let binding = self.active_extension(self.id().into())?;
+        (binding.screen.device.0 == self.id()).then_some(binding.screen.display)
+    }
+
     pub(super) fn active_extension(&self, requester: DeviceKey) -> Option<Binding> {
         // Take a copy, so no session lock spans a config read or an OS call.
         let sessions = self.inner.window_share.get().map(|h| h.sessions());
@@ -75,7 +82,16 @@ impl Node {
             .map(|session| vec![session])
             .or(sessions);
         let sessions = sessions?;
-        let [session] = sessions.as_slice() else { return None };
+        let mut matching = sessions.iter().filter(|s| {
+            s.display
+                && s.state == WindowState::Ready
+                && s.error.is_none()
+                && (requester.0 == self.id() || requester.0 == s.peer)
+        });
+        let session = matching.next()?;
+        if matching.next().is_some() {
+            return None;
+        }
         let config = self.link_config().ok()?;
         let applied = config.applied();
         if applied.paused || applied.emergency || !applied.members.contains(&session.peer) {

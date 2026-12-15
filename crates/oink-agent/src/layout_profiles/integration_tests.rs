@@ -1323,9 +1323,29 @@ fn multi_group_profile_overflow_completes_handoff_without_pending_joins() {
             .clone();
         let target_active = query(&nodes[2]).await.active_profile_id.unwrap();
         common::pair(&nodes[0], &nodes[2]).await;
+        // pair() waits for the two endpoints only. A ready catalog can still
+        // contain offline members whose live owner preferences have not arrived.
+        let participants = nodes.iter().collect::<Vec<_>>();
+        common::active(&participants).await;
+        let complete = |state: &LayoutProfilesState| {
+            state.readiness == Readiness::Ready
+                && state.snapshot.as_ref().is_some_and(|snapshot| {
+                    nodes.iter().all(|node| {
+                        state
+                            .devices
+                            .iter()
+                            .any(|d| d.device.0 == node.id() && d.availability == Availability::Ready)
+                            && snapshot.placements.iter().any(|p| p.device.0 == node.id())
+                            && snapshot
+                                .native
+                                .iter()
+                                .any(|n| n.device.0 == node.id() && n.screens.len() == 2)
+                    })
+                })
+        };
         common::converge(
-            &nodes.iter().collect::<Vec<_>>(),
-            "overflow completes instead of remaining pending",
+            &participants,
+            "overflow completes with all four owners and eight displays",
             || {
                 let catalogs = nodes
                     .iter()
@@ -1338,13 +1358,18 @@ fn multi_group_profile_overflow_completes_handoff_without_pending_joins() {
                         && c.completed_joins.len() == 2
                 }) && catalogs.iter().all(|c| c == &catalogs[0])
                     && nodes[0].pending_profile_joins(nodes[2].id()).unwrap().is_empty()
-                    && nodes.iter().all(common::profile_layout_ready)
+                    && nodes.iter().all(|node| match node.profile_snapshot() {
+                        Ok(state) => complete(&state),
+                        Err(error) if error.code == ErrorCode::FactsUnavailable => false,
+                        Err(error) => panic!("unexpected profile observation failure: {error}"),
+                    })
             },
         )
         .await;
         for node in &nodes {
             let state = query(node).await;
             assert_ne!(state.readiness, Readiness::Syncing);
+            assert!(complete(&state), "IPC snapshot lost one or more live owners");
             let catalog = lock(&node.inner.profiles.data).catalog.clone().unwrap();
             assert!(catalog.profiles.iter().all(|p| p.content.placements.len() == 4));
             assert_eq!(
