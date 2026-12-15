@@ -60,7 +60,9 @@ int main(void) {
     @autoreleasepool {
         OinkUpdateDriver *stableDriver=[OinkUpdateDriver new];
         SPUUpdater *stableUpdater=(SPUUpdater *)[TestUpdater new];
-        assert([[stableDriver feedURLStringForUpdater:stableUpdater] isEqualToString:@"https://updates.oink.hachiwii.com/mac/v1/mac-2026-01/stable/appcast.xml"]);
+        assert([stableDriver feedURLStringForUpdater:stableUpdater]==nil);
+        stableDriver.signedFeed=@"https://updates.example.test/mac/v1/meldow-mac-1/stable/appcast.xml";
+        assert([[stableDriver feedURLStringForUpdater:stableUpdater] isEqualToString:stableDriver.signedFeed]);
         assert([stableDriver allowedChannelsForUpdater:stableUpdater].count==0);
         // Sparkle wraps URLSession failures in SUDownloadError before showing
         // them to our driver. A TLS failure must stay Network across the bridge.
@@ -88,7 +90,7 @@ int main(void) {
         NSMutableDictionary *properties=[@{@"sparkle:version":@"2",@"sparkle:shortVersionString":@"1.0.1",
             @"enclosure":@{@"url":@"https://example.test/update.dmg",@"length":@"2"},
             @"description":@{@"content":@"Only one locale chosen by Sparkle",@"format":@"plain-text"},
-            @"oink:releaseNotes":json} mutableCopy];
+            @"meldow:releaseNotes":json} mutableCopy];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
         SUAppcastItem *item=[[SUAppcastItem alloc] initWithDictionary:properties];
@@ -154,7 +156,7 @@ int main(void) {
         owner=[OinkUpdateDriver new];owner.callback=captureCandidate;
         [owner showUpdateFoundWithAppcastItem:item state:(SPUUserUpdateState *)[TestUpdateState new] reply:^(SPUUserUpdateChoice choice) {}];
         assert([[NSJSONSerialization JSONObjectWithData:[candidateNotes dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL] isEqual:notes]);
-        [properties removeObjectForKey:@"oink:releaseNotes"];
+        [properties removeObjectForKey:@"meldow:releaseNotes"];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
         item=[[SUAppcastItem alloc] initWithDictionary:properties];

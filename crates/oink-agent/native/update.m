@@ -51,6 +51,7 @@ typedef NS_ENUM(uint32_t, OinkUpdateBoundary) {
 }
 @end
 @interface OinkUpdateDriver : NSObject <SPUUserDriver, SPUUpdaterDelegate>
+@property(nonatomic, copy) NSString *signedFeed;
 @property(nonatomic, strong) SPUUpdater *updater;
 @property(nonatomic, strong) OinkUpdateTiming *timing;
 @property UpdateEvent callback;
@@ -111,7 +112,7 @@ static char updateReadinessContext;
     if (_callback) _callback(event,_build,_expected,progress,"","");
 }
 - (NSString *)feedURLStringForUpdater:(SPUUpdater *)updater {
-    return @"https://updates.oink.hachiwii.com/mac/v1/mac-2026-01/stable/appcast.xml";
+    return self.signedFeed;
 }
 - (NSSet<NSString *> *)allowedChannelsForUpdater:(SPUUpdater *)updater {return [NSSet set];}
 - (void)showUpdatePermissionRequest:(SPUUpdatePermissionRequest *)request reply:(void (^)(SUUpdatePermissionResponse *))reply {
@@ -136,7 +137,7 @@ static char updateReadinessContext;
     // Sparkle chooses only one localized <description>. A single signed custom
     // element preserves the complete language map as JSON for the common Rust validator
     // and Candidate shape; never fall back to localized HTML itemDescription.
-    id notes=item.propertiesDictionary[@"oink:releaseNotes"];
+    id notes=item.propertiesDictionary[@"meldow:releaseNotes"];
     if (![notes isKindOfClass:NSString.class]) notes=@"";
     // A cached installer can send an Installing state here. Never reply Install
     // before a new backend drain token; retain it as the ready continuation.
@@ -214,13 +215,18 @@ bool oink_update_start(UpdateEvent callback,UpdateTiming timing,bool checks) {
     // Bundle policy/public-key fields are sealed and checked by packaging;
     // Sparkle validates its own configuration when startUpdater runs.
     if (owner) return true;
+    NSString *url=bundle.infoDictionary[@"SUFeedURL"];
+    NSString *key=bundle.infoDictionary[@"SUPublicEDKey"];
+    if (![url isKindOfClass:NSString.class] || ![url hasPrefix:@"https://"] ||
+        ![key isKindOfClass:NSString.class] || !key.length) return false;
     owner=[OinkUpdateDriver new];owner.callback=callback;owner.timing.callback=timing;
+    owner.signedFeed=url;
     owner.updater=[[SPUUpdater alloc] initWithHostBundle:bundle applicationBundle:bundle userDriver:owner delegate:owner];
     // The custom driver owns download/install intent; Sparkle only schedules checks.
     owner.updater.automaticallyDownloadsUpdates=NO;
-    // Oink's persisted policy is authoritative, including a corrupt/off policy.
+    // Meldow's persisted policy is authoritative, including a corrupt/off policy.
     // Sparkle persists its own mirror in defaults; an older mirror must not
-    // override the setting shown by Oink after restart.
+    // override the setting shown by Meldow after restart.
     owner.updater.automaticallyChecksForUpdates=checks;
     NSError *error=nil;
     if (![owner.updater startUpdater:&error]) {owner.updater=nil;owner=nil;return false;}

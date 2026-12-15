@@ -38,7 +38,7 @@ pub(super) fn open(node: &Node, path: &str) -> ApiResult<UpdateStatus> {
         // Cloud Files callbacks belong to this user session. SYSTEM must only
         // see a fully copied ordinary file, never a received placeholder path.
         let directory = tempfile::Builder::new()
-            .prefix("oink-local-")
+            .prefix("meldow-local-")
             .tempdir()
             .map_err(|_| Error::Storage)?;
         let copy = directory.path().join("package.msi");

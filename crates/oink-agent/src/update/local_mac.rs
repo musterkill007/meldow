@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 unsafe extern "C" {
-    fn oink_local_verify_app(path: *const std::ffi::c_char) -> u32;
+    fn oink_local_verify_app(path: *const std::ffi::c_char, team: *const std::ffi::c_char) -> u32;
 }
 fn io_step<T>(step: &'static str, result: std::io::Result<T>, error: Error) -> Result<T, Error> {
     result.map_err(|source| {
@@ -33,10 +33,20 @@ fn run(step: &'static str, binary: &str, args: &[&std::ffi::OsStr]) -> Result<Ve
     }
     Ok(output.stdout)
 }
+// Local DMG verification is independent of the feed. Only the Developer ID
+// team selected for this binary is trusted; never infer it from a candidate.
+fn signing_team(team: Option<&str>) -> Result<CString, Error> {
+    let id = team.ok_or(Error::NotConfigured)?;
+    if id.len() != 10 || id == "893V37X2CW" || !id.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) {
+        return Err(Error::NotConfigured);
+    }
+    CString::new(id).map_err(|_| Error::NotConfigured)
+}
 pub fn verify_app(path: &Path) -> Result<(), Error> {
+    let team = signing_team(option_env!("MELDOW_APPLE_TEAM_ID"))?;
     let path = CString::new(path.as_os_str().as_encoded_bytes()).map_err(|_| Error::Storage)?;
-    // SAFETY: immutable staged bundle; pointer remains live through native checks.
-    let result = match unsafe { oink_local_verify_app(path.as_ptr()) } {
+    // SAFETY: both C strings remain live through the synchronous native check.
+    let result = match unsafe { oink_local_verify_app(path.as_ptr(), team.as_ptr()) } {
         0 => Ok(()),
         2 => Err(Error::NotNotarized),
         _ => Err(Error::Signature),
@@ -151,11 +161,12 @@ pub(super) fn stage(path: &Path) -> Result<Staged, Error> {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dmg")) {
         return Err(Error::WrongProduct);
     }
+    signing_team(option_env!("MELDOW_APPLE_TEAM_ID"))?;
     let destination = bundle()?;
     // A sibling staging directory proves replacement access before any drain.
     // No privilege escalation or authorization dialog is attempted on macOS.
     let directory = tempfile::Builder::new()
-        .prefix(".oink-local-")
+        .prefix(".meldow-local-")
         .suffix(".noindex")
         .tempdir_in(destination.parent().ok_or(Error::NotWritable)?)
         .map_err(|_| Error::NotWritable)?;
@@ -179,7 +190,7 @@ pub(super) fn stage(path: &Path) -> Result<Staged, Error> {
         ],
     )?;
     let mounted = Mount(mount.clone());
-    let source = mount.join("Oink.app");
+    let source = mount.join("Meldow.app");
     if fs::symlink_metadata(&source)
         .map_err(|_| Error::WrongProduct)?
         .file_type()
@@ -189,7 +200,7 @@ pub(super) fn stage(path: &Path) -> Result<Staged, Error> {
     }
     let canonical_source = fs::canonicalize(&source).map_err(|_| Error::CorruptPackage)?;
     tree(&source, &canonical_source, &mut 0)?;
-    let app = directory.path().join("Oink.app");
+    let app = directory.path().join("Meldow.app");
     run(
         "copy_bundle",
         "/usr/bin/ditto",
@@ -202,10 +213,10 @@ pub(super) fn stage(path: &Path) -> Result<Staged, Error> {
         return Err(Error::WrongProduct);
     }
     let executable = plist(&info, "CFBundleExecutable")?;
-    if executable != "oink-backend" {
+    if executable != "meldow-backend" {
         return Err(Error::WrongProduct);
     }
-    if !arm64_executable(&app.join("Contents/MacOS/oink-backend"))? {
+    if !arm64_executable(&app.join("Contents/MacOS/meldow-backend"))? {
         return Err(Error::WrongArchitecture);
     }
     verify_app(&app)?;
@@ -237,7 +248,7 @@ pub(super) fn stage(path: &Path) -> Result<Staged, Error> {
     })
 }
 fn read_notes(app: &Path) -> Result<Option<oink_update::feed::ReleaseNotes>, Error> {
-    let path = app.join("Contents/Resources/oink-update-notes.json");
+    let path = app.join("Contents/Resources/meldow-update-notes.json");
     let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -288,7 +299,7 @@ pub(super) fn install(node: &Node, staged: Staged) -> Result<(), Error> {
     // is valid. Keep the readiness socket in a private short /tmp directory.
     let ready_directory = io_step(
         "readiness_directory",
-        tempfile::Builder::new().prefix("oink-ready-").tempdir_in("/tmp"),
+        tempfile::Builder::new().prefix("meldow-ready-").tempdir_in("/tmp"),
         Error::Storage,
     )?;
     let socket = ready_directory.path().join("ready.sock");
@@ -304,7 +315,7 @@ pub(super) fn install(node: &Node, staged: Staged) -> Result<(), Error> {
     )?;
     let mut child = io_step(
         "spawn_helper",
-        Command::new(mac.join("oink-agent"))
+        Command::new(mac.join("meldow-agent"))
             .arg("complete-local-update")
             .arg(&staged.path)
             .arg(&destination)
@@ -415,8 +426,8 @@ fn replacement_reopen_command(path: &Path, data_dir: &Path) -> Command {
 fn safe_stage(stage: &Path, destination: &Path) -> Result<(), Error> {
     let directory = stage.parent().ok_or(Error::Policy)?;
     let name = directory.file_name().and_then(|s| s.to_str()).ok_or(Error::Policy)?;
-    if stage.file_name().is_none_or(|s| s != "Oink.app")
-        || !name.starts_with(".oink-local-")
+    if stage.file_name().is_none_or(|s| s != "Meldow.app")
+        || !name.starts_with(".meldow-local-")
         || !name.ends_with(".noindex")
     {
         return Err(Error::Policy);
@@ -530,6 +541,20 @@ pub unsafe fn attach_drop_view(
 mod tests {
     use super::*;
     #[test]
+    fn local_updates_only_use_a_configured_meldow_team() {
+        for value in [
+            None,
+            Some(""),
+            Some("893V37X2CW"),
+            Some("abcd123456"),
+            Some("ABCDEF\"123"),
+            Some("123"),
+        ] {
+            assert_eq!(signing_team(value), Err(Error::NotConfigured));
+        }
+        assert_eq!(signing_team(Some("ABCDE12345")).unwrap().to_bytes(), b"ABCDE12345");
+    }
+    #[test]
     fn readiness_survives_helper_closing_immediately_after_its_byte() {
         use std::io::Write;
         let (receiver, mut helper) = UnixStream::pair().unwrap();
@@ -569,14 +594,14 @@ mod tests {
     }
     #[test]
     fn replacement_reopen_keeps_private_state_and_clears_login_launch() {
-        let command = replacement_reopen_command(Path::new("/isolated/Oink.app"), Path::new("/private/update-state"));
+        let command = replacement_reopen_command(Path::new("/isolated/Meldow.app"), Path::new("/private/update-state"));
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
         assert!(
             args.windows(2)
-                .any(|pair| pair == ["--env", "OINK_HOME=/private/update-state"])
+                .any(|pair| pair == ["--env", "MELDOW_HOME=/private/update-state"])
         );
         assert!(
             args.windows(2)
@@ -590,7 +615,7 @@ mod tests {
         assert_eq!(read_notes(root.path()), Ok(None));
         let resources = root.path().join("Contents/Resources");
         fs::create_dir_all(&resources).unwrap();
-        let path = resources.join("oink-update-notes.json");
+        let path = resources.join("meldow-update-notes.json");
         fs::write(&path, br#"{"schema":1,"notes":{"en":"Fixed drag"}}"#).unwrap();
         assert_eq!(
             read_notes(root.path()).unwrap().unwrap().for_language("ko"),
@@ -633,15 +658,15 @@ mod tests {
     #[test]
     fn cleanup_rejects_ordinary_directories_and_symlinks() {
         let root = tempfile::tempdir().unwrap();
-        let destination = root.path().join("Oink.app");
+        let destination = root.path().join("Meldow.app");
         assert_eq!(
-            safe_stage(&root.path().join("Oink.app"), &destination),
+            safe_stage(&root.path().join("Meldow.app"), &destination),
             Err(Error::Policy)
         );
-        let candidate = root.path().join(".oink-local-test.noindex");
+        let candidate = root.path().join(".meldow-local-test.noindex");
         std::os::unix::fs::symlink(root.path(), &candidate).unwrap();
         assert_eq!(
-            safe_stage(&candidate.join("Oink.app"), &destination),
+            safe_stage(&candidate.join("Meldow.app"), &destination),
             Err(Error::Policy)
         );
     }
@@ -661,11 +686,11 @@ mod tests {
             .suffix(".noindex")
             .tempdir_in(&evidence)
             .unwrap();
-        let directory = root.path().join(".oink-local-probe.noindex");
+        let directory = root.path().join(".meldow-local-probe.noindex");
         fs::create_dir(&directory).unwrap();
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
-        let stage = directory.join("Oink.app");
-        let destination = root.path().join("Oink.app");
+        let stage = directory.join("Meldow.app");
+        let destination = root.path().join("Meldow.app");
         for (source, path) in [(&candidate, &stage), (&baseline, &destination)] {
             assert!(
                 Command::new("/usr/bin/ditto")
@@ -682,7 +707,7 @@ mod tests {
         fs::write(data.join("pairing-marker"), "preserved").unwrap();
         super::super::presentation::begin(&data, before.parse().unwrap(), expected.parse().unwrap()).unwrap();
         let ready_directory = tempfile::Builder::new()
-            .prefix("oink-ready-test-")
+            .prefix("meldow-ready-test-")
             .tempdir_in("/tmp")
             .unwrap();
         let socket = ready_directory.path().join("ready.sock");
@@ -738,11 +763,11 @@ mod tests {
             .suffix(".noindex")
             .tempdir_in(&evidence)
             .unwrap();
-        let directory = root.path().join(".oink-local-probe.noindex");
+        let directory = root.path().join(".meldow-local-probe.noindex");
         fs::create_dir(&directory).unwrap();
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
-        let stage = directory.join("Oink.app");
-        let destination = root.path().join("Oink.app");
+        let stage = directory.join("Meldow.app");
+        let destination = root.path().join("Meldow.app");
         for path in [&stage, &destination] {
             assert!(
                 Command::new("/usr/bin/ditto")
@@ -760,7 +785,7 @@ mod tests {
         fs::create_dir(&preserved).unwrap();
         fs::write(preserved.join("pairing-marker"), "preserved").unwrap();
         let ready_directory = tempfile::Builder::new()
-            .prefix("oink-ready-test-")
+            .prefix("meldow-ready-test-")
             .tempdir_in("/tmp")
             .unwrap();
         let socket = ready_directory.path().join("ready.sock");
@@ -774,9 +799,9 @@ mod tests {
                     expected_inode
                 );
                 let log = fs::File::create(evidence.join("isolated-mac-relaunch.log")).unwrap();
-                let mut backend = Command::new(app.join("Contents/MacOS/oink-backend"))
+                let mut backend = Command::new(app.join("Contents/MacOS/meldow-backend"))
                     .arg("--launch-smoke")
-                    .env("OINK_HOME", &data)
+                    .env("MELDOW_HOME", &data)
                     .stdout(log.try_clone().unwrap())
                     .stderr(log)
                     .spawn()

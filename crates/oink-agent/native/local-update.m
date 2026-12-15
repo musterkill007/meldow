@@ -2,7 +2,11 @@
 // meet Apple's Developer ID requirement; notarization is a separate requirement.
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
-static NSString *const identityRequirement=@"anchor apple generic and identifier \"com.hachiwii.oink\" and certificate leaf[subject.OU] = \"893V37X2CW\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists";
+#include <string.h>
+static NSString *identityRequirement(const char *team) {
+    if (!team || strlen(team)!=10 || strspn(team,"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")!=10) return nil;
+    return [NSString stringWithFormat:@"anchor apple generic and identifier \"app.meldow.workspace\" and certificate leaf[subject.OU] = \"%s\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists",team];
+}
 static uint32_t verifyIdentity(const char *path, NSString *identity) {
     @autoreleasepool {
         NSURL *url=[NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
@@ -29,7 +33,12 @@ static uint32_t verifyIdentity(const char *path, NSString *identity) {
     }
 }
 
-uint32_t oink_local_verify_app(const char *path) {return verifyIdentity(path,identityRequirement);}
+uint32_t oink_local_verify_app(const char *path,const char *team) {
+    @autoreleasepool {
+        NSString *requirement=identityRequirement(team);
+        return requirement ? verifyIdentity(path,requirement) : 1;
+    }
+}
 
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
@@ -87,9 +96,9 @@ static BOOL dropPerform(id self,SEL selector,id<NSDraggingInfo> drag,IMP origina
         NSURL *url=[object filePathURL] ?: object;
         owner.callback(url.path.UTF8String);return YES;
     }
-    NSString *directory=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"oink-drop-%@.noindex",NSUUID.UUID.UUIDString]];
+    NSString *directory=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"meldow-drop-%@.noindex",NSUUID.UUID.UUIDString]];
     if (![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:NULL]) return NO;
-    // Oink's native cross-device drag can offer a File Provider URL or a file
+    // Meldow's native cross-device drag can offer a File Provider URL or a file
     // promise. Wry 0.57 reads only NSFilenamesPboardType, losing modern URLs and
     // promises. The attached instance adds those two AppKit forms while
     // forwarding all other drags to the original Wry implementation.
