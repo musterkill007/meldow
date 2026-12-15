@@ -1,4 +1,4 @@
-import { LANGUAGES, secondaryName, tr } from '../i18n';
+import { LANGUAGES, formatNumber, secondaryName, tr, useLanguage } from '../i18n';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Accordion, Button, ColorSwatches, DropdownMenu, MenuItem, Group, Icon, Input, Row, Segmented, Select, Switch, toast, useOink } from 'oink-ui';
@@ -21,10 +21,11 @@ import { useGrant } from './useGrant';
 import { UninstallControl } from './UninstallControl';
 import { canEnableReports, PrivacyNotice } from './PrivacyNotice';
 import { UpdateCheck, UpdatePreferences, manualUpdates } from './UpdatePreferences';
-import { SHORTCUTS, deviceShortcuts, ShortcutRecorder, spokenKeys } from './Shortcuts';
+import { ShortcutRecorder, spokenKeys } from './Shortcuts';
 import type { ShortcutId } from './Shortcuts';
 import type { LogLevel, PermissionId, Prefs, PrefsApi } from './prefs';
-import { searchSections, sectionsFor, text } from './schema';
+import { settingsIndex, text } from './schema';
+import { settingsText } from './organization';
 import { LayoutProfileFailure } from '../api/layoutProfiles';
 import { profileErrorText } from '../arrange/snapshot';
 import type { ItemMeta, SectionId } from './schema';
@@ -83,11 +84,9 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
     const { theme, setTheme, accent, setAccent, motion, setMotion } = useOink();
     const scroller = useRef<HTMLDivElement | null>(null);
     const uid = useId();
-    // This device's own system-arrangement preference; hidden where the owner cannot write it at all.
-    const arrangement = agentState.layoutProfiles?.devices.find(d => d.device === agentState.overview?.this_device.id);
+    useLanguage();
+    const { shortcuts, entries, arrangement } = settingsIndex(platform, query, agentState, perms.network !== 'not_required');
     const [syncPending, setSyncPending] = useState(false);
-    const applicable = (item: ItemMeta) => (item.id !== 'perm-network' || perms.network !== 'not_required')
-        && (item.id !== 'syncSystemArrangement' || arrangement?.availability !== 'unsupported');
     const contactsAvailable = agentState.input?.contacts_injection_available === true;
     const setSync = async (enabled: boolean, label: string) => {
         if (!arrangement) return;
@@ -99,13 +98,7 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
             toast.danger({ title: tr('无法更改「{0}」', label), description: e instanceof LayoutProfileFailure ? profileErrorText(e.problem) : tr('不可用') });
         } finally { setSyncPending(false); }
     };
-    const shortcuts = [...SHORTCUTS.filter(s => !s.only || s.only === platform), ...deviceShortcuts(agentState.input?.hotkeys ?? [], agentState.cards?.cards ?? [])];
-    const sections = sectionsFor(platform, shortcuts).map(s => ({ ...s, items: s.items.filter(applicable) }));
-    const found = searchSections(platform, query, shortcuts);
-    const shown = sections.filter((s) => {
-        const keep = found.get(s.id);
-        return keep === 'all' || (keep && s.items.some(i => keep.has(i.id)));
-    });
+    const shown = entries.filter(section => section.matched);
     const lockUntil = useRef(0);
     const spy = () => {
         const el = scroller.current;
@@ -124,7 +117,11 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
             cur = secs[secs.length - 1];
         onActive(cur.dataset.section as SectionId);
     };
-    useEffect(() => { scroller.current?.scrollTo({ top: 0 }); spy(); }, [query]);
+    useEffect(() => {
+        lockUntil.current = 0;
+        scroller.current?.scrollTo({ top: 0 });
+        spy();
+    }, [query]);
     const [flash, setFlash] = useState<{
         id: string;
         n: number;
@@ -136,11 +133,13 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
         const target = el.querySelector<HTMLElement>(jump.item ? `[data-item="${jump.item}"]` : `[data-section="${jump.section}"]`);
         if (!target)
             return;
-        const smooth = open;
+        const smooth = open && motion !== 'reduced' && !(motion === 'auto' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         // Measure from the rows' own box: it carries the entry rise, so a
         // jump that opens the page lands where the row settles.
         const inner = target.closest<HTMLElement>('.setp__inner')!;
-        const y = target.getBoundingClientRect().top - inner.getBoundingClientRect().top + inner.offsetTop - (jump.item ? 48 : 0);
+        const header = target.closest('section')?.querySelector<HTMLElement>('.setp__heading');
+        const inset = jump.item ? (header?.offsetHeight ?? 48) + 12 : 0;
+        const y = target.getBoundingClientRect().top - inner.getBoundingClientRect().top + inner.offsetTop - inset;
         lockUntil.current = performance.now() + (smooth ? 900 : 0);
         el.scrollTo({ top: Math.max(0, y), behavior: smooth ? 'smooth' : 'auto' });
         onActive(jump.section);
@@ -444,40 +443,64 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
         }
         return { node: null };
     };
-    const empty = shown.length === 0;
-    return (<div className="setp ok-scroll" data-open={open ? '' : undefined} ref={(el) => { scroller.current = el; if (el)
-        el.inert = !open; }} onScroll={spy} aria-hidden={!open || undefined}>
-      <div className="setp__inner">
-        {shown.map((s) => {
-            const keep = found.get(s.id)!;
-            const items = s.items.filter((i) => keep === 'all' || keep.has(i.id));
-            return (<section key={s.id} className="setp__sec" data-section={s.id} aria-labelledby={`${uid}-${s.id}`}>
-              <h2 className="setp__title" id={`${uid}-${s.id}`}>{hl(s.title, query)}</h2>
-              {s.id === 'permissions' && <p className="setp__lead">{tr('这里显示本机的系统权限。请为需要的共享功能授权。')}</p>}
-              <Group className="setp__card" aria-busy={api.pending}>
-                {items.length === 0 && <p className="setp__none">{tr('暂无可调整的设置')}</p>}
-                {items.map((i) => {
-                    const label = i.id === 'updates' && manualUpdates(agentState.update)
-                        ? tr('手动更新') : text(i.label, platform);
-                    const c = control(i, label);
-                    const desc = c.desc ?? (i.desc ? hl(text(i.desc, platform), query) : undefined);
-                    const node = api.canEdit(i.id) || ['touchpadInject','nativeMultifinger','macScrollFeel'].includes(i.id) ? c.node : <span className="setp__note">{tr('不可用')}</span>;
-                    const marks = { id: i.id === 'virtualMicrophone' ? 'settings-virtual-microphone' : undefined, 'data-item': i.id, 'data-parent': i.parent, 'data-flash': flash?.id === i.id ? flash.n : undefined, onAnimationEnd: () => setFlash(null) };
-                    if (c.panel)
-                        return (<Accordion key={i.id} {...marks} variant="plain" headingLevel={3} className="setp__row setp__acc" items={[{ value: i.id, content: node,
-                            title: <span className="ok-row__text"><span className="ok-row__label">{hl(label, query)}</span>{desc && <span className="ok-row__desc">{desc}</span>}</span> }]}/>);
-                    const ItemRow = i.id.startsWith('perm-') ? PermissionRow : Row;
-                    return (<ItemRow key={i.id} {...marks} className={c.className ? `setp__row ${c.className}` : 'setp__row'} label={hl(label, query)} description={desc} stack={c.stack}>
-                      {node}
-                    </ItemRow>);
-                })}
-              </Group>
-            </section>);
-        })}
-        {empty && (<div className="setp__empty">
+    const renderItem = (i: ItemMeta) => {
+        const label = i.id === 'updates' && manualUpdates(agentState.update)
+            ? tr('手动更新') : text(i.label, platform);
+        const c = control(i, label);
+        const desc = c.desc ?? (i.desc ? hl(text(i.desc, platform), query) : undefined);
+        const node = api.canEdit(i.id) || ['touchpadInject','nativeMultifinger','macScrollFeel'].includes(i.id) ? c.node : <span className="setp__note">{tr('不可用')}</span>;
+        const marks = { id: i.id === 'virtualMicrophone' ? 'settings-virtual-microphone' : undefined, 'data-item': i.id, 'data-parent': i.parent, 'data-flash': flash?.id === i.id ? flash.n : undefined, onAnimationEnd: () => setFlash(null) };
+        if (c.panel)
+            return (<Accordion key={i.id} {...marks} variant="plain" headingLevel={4} className="setp__row setp__acc" items={[{ value: i.id, content: node,
+                title: <span className="ok-row__text"><span className="ok-row__label">{hl(label, query)}</span>{desc && <span className="ok-row__desc">{desc}</span>}</span> }]}/>);
+        const ItemRow = i.id.startsWith('perm-') ? PermissionRow : Row;
+        return (<ItemRow key={i.id} {...marks} className={c.className ? `setp__row ${c.className}` : 'setp__row'} label={hl(label, query)} description={desc} stack={c.stack}>
+          {node}
+        </ItemRow>);
+    };
+    const deviceName = agentState.overview?.this_device.name;
+    return (
+      <div className="setp ok-scroll" data-open={open ? '' : undefined}
+        ref={el => { scroller.current = el; if (el) el.inert = !open; }}
+        onScroll={spy} onWheel={() => { lockUntil.current = 0; }} aria-hidden={!open || undefined}>
+        <div className="setp__inner">
+          {!!query.trim() && shown.length > 0 && (
+            <div role="status" className="setp__results">
+              <Icon name="search"/>
+              {settingsText('results')}
+              <span>{formatNumber(shown.reduce((total, section) => total + section.count, 0))}</span>
+            </div>
+          )}
+          {shown.map(section => {
+            const titleId = `${uid}-${section.id}`;
+            return <section key={section.id} className="setp__sec" data-section={section.id} aria-labelledby={titleId}>
+              <header className="setp__heading">
+                <span className="setp__glyph" aria-hidden="true">{section.icon}</span>
+                <h2 className="setp__title" id={titleId}>{hl(section.title, query)}</h2>
+                {deviceName && (section.id === 'general' || section.id === 'permissions') && (
+                  <span className="setp__device" title={deviceName}>
+                    <Icon name="monitor"/><bdi>{deviceName}</bdi>
+                  </span>
+                )}
+              </header>
+              {section.id === 'permissions' && <p className="setp__lead">{tr('这里显示本机的系统权限。请为需要的共享功能授权。')}</p>}
+              {section.groups.map((group, index) => {
+                const subtitleId = `${titleId}-${index}`;
+                return <div key={group.items[0].id} className="setp__group" data-group={group.id}>
+                  <h3 id={subtitleId} className="setp__subtitle">{hl(group.title, query)}</h3>
+                  <Group className="setp__card" role="group" aria-labelledby={subtitleId} aria-busy={api.pending}>
+                    {group.items.map(renderItem)}
+                  </Group>
+                </div>;
+              })}
+              {!section.groups.length && <p className="setp__none">{tr('暂无可调整的设置')}</p>}
+            </section>;
+          })}
+          {!shown.length && <div className="setp__empty" role="status">
             <Icon name="search"/>
             <p>{tr('没有找到与“{0}”相关的设置', query.trim())}</p>
-          </div>)}
+          </div>}
+        </div>
       </div>
-    </div>);
+    );
 }

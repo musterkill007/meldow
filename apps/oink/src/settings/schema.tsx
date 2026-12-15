@@ -2,7 +2,9 @@ import { tr } from '../i18n';
 import { Icon } from 'oink-ui';
 import type { ReactNode } from 'react';
 import type { Platform } from '../window/DesktopWindow';
-import { SHORTCUTS } from './Shortcuts';
+import { SHORTCUTS, deviceShortcuts } from './Shortcuts';
+import type { AgentState } from '../api/store';
+import { groupsFor } from './organization';
 export type SectionId = 'general' | 'appearance' | 'layout' | 'input' | 'clipboard' | 'audio' | 'shortcuts' | 'permissions' | 'diagnostics';
 type Text = string | ((p: Platform) => string);
 export interface ItemMeta {
@@ -305,9 +307,13 @@ export const sectionsFor = (p: Platform, shortcuts = SHORTCUTS): SectionMeta[] =
     .map((s) => ({ ...s, items: (s.id === 'shortcuts' ? shortcuts.filter(row=>!row.only || row.only===p).map(row=>({id:`sc-${row.id}`,label:row.label,desc:row.desc,keywords:`${tr('快捷键 热键')} ${row.keywords}`})) : s.items).filter((i: ItemMeta) => !i.only || i.only === p) }));
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '');
 export function searchSections(p: Platform, query: string, shortcuts = SHORTCUTS): Map<SectionId, Set<string> | 'all'> {
+    return matchSections(p, query, sectionsFor(p, shortcuts));
+}
+
+function matchSections(p: Platform, query: string, sections: SectionMeta[]): Map<SectionId, Set<string> | 'all'> {
     const q = norm(query);
     const out = new Map<SectionId, Set<string> | 'all'>();
-    for (const s of sectionsFor(p, shortcuts)) {
+    for (const s of sections) {
         if (!q) {
             out.set(s.id, 'all');
             continue;
@@ -316,7 +322,9 @@ export function searchSections(p: Platform, query: string, shortcuts = SHORTCUTS
             out.set(s.id, 'all');
             continue;
         }
-        const hit = s.items.filter((i) => [text(i.label, p), text(i.desc, p), i.keywords ?? ''].some((t) => norm(t).includes(q)));
+        const hit = groupsFor(s).flatMap(group => norm(group.title).includes(q) ? group.items : group.items.filter(
+            i => [text(i.label, p), text(i.desc, p), i.keywords ?? ''].some(t => norm(t).includes(q))
+        ));
         if (hit.length) {
             const matches = new Set(hit.map((i) => i.id));
             // Keep dependent controls usable when search finds only a child.
@@ -326,4 +334,29 @@ export function searchSections(p: Platform, query: string, shortcuts = SHORTCUTS
         }
     }
     return out;
+}
+
+/** The navigation rail and the detail pane share one device-aware search index. */
+export function settingsIndex(
+    platform: Platform, query: string, state: AgentState,
+    networkApplicable = state.permissions?.some(p => p.kind === 'local_network' && p.state !== 'NotApplicable'),
+) {
+    const arrangement = state.layoutProfiles?.devices.find(d => d.device === state.overview?.this_device.id);
+    const shortcuts = [
+        ...SHORTCUTS.filter(s => !s.only || s.only === platform),
+        ...deviceShortcuts(state.input?.hotkeys ?? [], state.cards?.cards ?? []),
+    ];
+    const sections = sectionsFor(platform, shortcuts).map(s => ({
+        ...s, items: s.items.filter(item => (item.id !== 'perm-network' || networkApplicable)
+            && (item.id !== 'syncSystemArrangement' || arrangement?.availability !== 'unsupported')),
+    }));
+    const found = matchSections(platform, query, sections);
+    const entries = sections.map(section => {
+        const keep = found.get(section.id);
+        const groups = groupsFor(section).map(group => ({
+            ...group, items: group.items.filter(i => keep === 'all' || keep?.has(i.id)),
+        })).filter(group => group.items.length > 0);
+        return { ...section, groups, matched: !!keep, count: groups.reduce((n, group) => n + group.items.length, 0) };
+    });
+    return { shortcuts, entries, arrangement };
 }

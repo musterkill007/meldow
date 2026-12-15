@@ -40,7 +40,7 @@ const timing = (transition: string, property: string) =>
 describe('settings page transition', () => {
   it('paints its own surface on one layer above the arrangement', () => {
     const page = rule('.setp');
-    expect(page.background).toBe('var(--ok-surface)');
+    expect(page.background).toBe('var(--mw-paper, var(--ok-surface))');
     expect(page.position).toBe('relative');
     expect(Number(page['z-index'])).toBeGreaterThan(0);
     // The canvas tools' z-index must not escape above the page.
