@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-const NAME: &CStr = c"com.hachiwii.oink.cache-usage.changed";
+const NAME: &CStr = c"app.meldow.workspace.cache-usage.changed";
 
 unsafe extern "C" {
     fn notify_register_dispatch(
@@ -30,7 +30,7 @@ impl OwnerWatch {
         Self::register(NAME, move || crate::cache::changed(&root))
     }
     fn register(name: &CStr, changed: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
-        let queue = DispatchQueue::new("com.hachiwii.oink.cache-owner", None);
+        let queue = DispatchQueue::new("app.meldow.workspace.cache-owner", None);
         let handler = RcBlock::new(move |_: i32| changed());
         let mut token = 0;
         // SAFETY: notify.h copies the block and retains the queue until cancel.
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn explicit_owner_post_reaches_dispatch_without_filesystem_activity() {
         let (send, receive) = std::sync::mpsc::channel();
-        let name = std::ffi::CString::new(format!("com.hachiwii.oink.cache-test.{}", std::process::id())).unwrap();
+        let name = std::ffi::CString::new(format!("app.meldow.workspace.cache-test.{}", std::process::id())).unwrap();
         let _watch = OwnerWatch::register(&name, move || {
             let _ = send.send(());
         })

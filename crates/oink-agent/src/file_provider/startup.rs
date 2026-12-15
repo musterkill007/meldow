@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 const MARKER: &str = "file-provider-launch.json";
+const INSTALLED_APP: &str = "/Applications/Meldow.app";
+const PROVIDER_ID: &str = "app.meldow.workspace.fileprovider";
+const PROVIDER_PATH: &str = "Contents/PlugIns/MeldowFileProvider.appex";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum LaunchAction {
@@ -193,35 +196,63 @@ pub(crate) fn reset_if_fresh(data: &Path, mut reset: impl FnMut() -> anyhow::Res
     Ok(())
 }
 
+fn installed_backend(home: &Path, data: &Path, executable: &Path) -> bool {
+    executable == Path::new(oink_clipboard::file_provider::INSTALLED_BACKEND)
+        && data == oink_foundation::paths::StoragePaths::macos(home).data
+        && data.canonicalize().is_ok_and(|actual| actual == data)
+}
+
+fn with_verified_host(
+    state: Option<LaunchState>,
+    verify: impl FnOnce() -> anyhow::Result<()>,
+    launch: impl FnOnce(LaunchState) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    // Even a previously prepared build must authenticate before warm-up.
+    verify()?;
+    state.map_or(Ok(()), launch)
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn prepare(data: &Path) -> anyhow::Result<Option<Worker>> {
     let home = std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME unavailable"))?;
-    let installed = Path::new("/Applications/Oink.app/Contents/MacOS");
+    let executable = std::env::current_exe()?;
     // Isolated instances and bare development executables never manipulate the
     // installed provider's namespace. The registered manager is required by macOS.
-    if data != oink_foundation::paths::StoragePaths::macos(&std::path::PathBuf::from(home)).data
-        || std::env::current_exe()?.parent() != Some(installed)
-    {
+    if !installed_backend(Path::new(&home), data, &executable) {
+        set_failure(Some(
+            "File Provider requires the installed Meldow app and its default data directory.".into(),
+        ));
+        oink_clipboard::file_provider::block_after_startup_failure();
         return Ok(None);
     }
     // Choose and persist Reset before identity generation. The expensive native
     // work runs independently of IPC/window startup, while clipboard's gate
     // prevents container adoption, warm-up, publication and domain queries.
-    let Some(state) = plan_launch(data, env!("OINK_RELEASE_VERSION"), env!("OINK_RELEASE_BUILD"))? else {
-        return Ok(None);
-    };
+    let state = plan_launch(data, env!("OINK_RELEASE_VERSION"), env!("OINK_RELEASE_BUILD"))?;
     oink_clipboard::file_provider::begin_launch_preparation();
     let data = data.to_owned();
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stopping = cancelled.clone();
     let thread = std::thread::Builder::new()
-        .name("oink-provider-launch".into())
+        .name("meldow-provider-launch".into())
         .spawn(move || {
             crate::telemetry::fatal_boundary(move || {
-                let result = prepare_native(&data, state, &|| !stopping.load(std::sync::atomic::Ordering::Acquire));
+                let result = with_verified_host(
+                    state,
+                    || {
+                        let app = Path::new(INSTALLED_APP);
+                        let manager = executable.with_file_name(oink_clipboard::file_provider::MANAGER_NAME);
+                        for path in [&executable, &manager, &app.join(PROVIDER_PATH)] {
+                            anyhow::ensure!(path.canonicalize()? == *path, "File Provider path is redirected");
+                        }
+                        crate::microphone_plugin::verify_installed_host(app)
+                            .map_err(|_| anyhow::anyhow!("Meldow installation could not be verified"))
+                    },
+                    |state| prepare_native(&data, state, &|| !stopping.load(std::sync::atomic::Ordering::Acquire)),
+                );
                 let failure = result.err().map(|error| {
                     tracing::error!(%error, "File Provider launch preparation failed; retry on next launch");
-                    format!("File Provider launch recovery failed: {error}. Quit and reopen Oink to retry.")
+                    format!("File Provider launch recovery failed: {error}. Quit and reopen Meldow to retry.")
                 });
                 let success = failure.is_none();
                 set_failure(failure);
@@ -237,15 +268,17 @@ pub(crate) fn prepare(data: &Path) -> anyhow::Result<Option<Worker>> {
 
 #[cfg(target_os = "macos")]
 fn prepare_native(data: &Path, state: LaunchState, current: &dyn Fn() -> bool) -> anyhow::Result<()> {
-    let installed = Path::new("/Applications/Oink.app/Contents/MacOS");
-    let app = installed.parent().unwrap().parent().unwrap();
+    let app = Path::new(INSTALLED_APP);
+    let manager = app
+        .join("Contents/MacOS")
+        .join(oink_clipboard::file_provider::MANAGER_NAME);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(85);
     let reset_token = state.reset_token.clone();
     finish_launch(data, state, |action| {
         match action {
             LaunchAction::Suspend => {
                 let (status, _) = run(
-                    &installed.join("oink-file-provider"),
+                    &manager,
                     &["prepare-update".as_ref()],
                     std::time::Instant::now() + std::time::Duration::from_secs(15),
                     current,
@@ -280,7 +313,7 @@ fn prepare_native(data: &Path, state: LaunchState, current: &dyn Fn() -> bool) -
                 }
                 let result = (|| {
                     loop {
-                        let output = run(&installed.join("oink-file-provider"), &arguments, end, current)?;
+                        let output = run(&manager, &arguments, end, current)?;
                         if output.0.success() {
                             return Ok(());
                         }
@@ -301,7 +334,7 @@ fn prepare_native(data: &Path, state: LaunchState, current: &dyn Fn() -> bool) -
                     result,
                     || {
                         let (status, _) = run(
-                            &installed.join("oink-file-provider"),
+                            &manager,
                             &["check-launch".as_ref()],
                             std::time::Instant::now() + std::time::Duration::from_secs(15),
                             current,
@@ -400,19 +433,20 @@ fn registration_paths(output: &str) -> std::collections::BTreeSet<std::path::Pat
         .lines()
         .filter_map(|line| {
             let line = line.trim_start_matches([' ', '+', '-', '=', '!', '?']);
-            if !line.starts_with("com.hachiwii.oink.fileprovider(") {
+            if !line.strip_prefix(PROVIDER_ID).is_some_and(|rest| rest.starts_with('(')) {
                 return None;
             }
             let path = line.split('\t').next_back()?.trim();
-            (path.starts_with('/') && path.ends_with(".appex")).then(|| path.into())
+            let path = Path::new(path);
+            (path.is_absolute() && path.ends_with(PROVIDER_PATH)).then(|| path.into())
         })
         .collect()
 }
 
 #[cfg(target_os = "macos")]
 fn register_provider(app: &Path, deadline: std::time::Instant, current: &dyn Fn() -> bool) -> anyhow::Result<()> {
-    let own = app.join("Contents/PlugIns/OinkFileProvider.appex");
-    anyhow::ensure!(own.is_dir(), "Oink File Provider extension is missing");
+    let own = app.join(PROVIDER_PATH);
+    anyhow::ensure!(own.is_dir(), "Meldow File Provider extension is missing");
     let checked = |program: &Path, args: &[&std::ffi::OsStr]| -> anyhow::Result<String> {
         let (status, output) = run(program, args, deadline, current)?;
         // A query may find no provider yet while automatic registration settles.
@@ -431,23 +465,18 @@ fn register_provider_with(
     mut wait: impl FnMut() -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let plugin = Path::new("/usr/bin/pluginkit");
-    let own = app.join("Contents/PlugIns/OinkFileProvider.appex");
+    let own = app.join(PROVIDER_PATH);
     // macOS 26 kept a killed extension's working-set stream throttled after a
     // drag/Replace update; resolving new URLs or signalling did not recover it.
     // LaunchServices and PlugInKit also settle asynchronously after a move, and
     // a mounted copy of this same extension can win provider selection. Register
-    // the running installed bundle, remove ONLY other registrations of Oink's
+    // the running installed bundle, remove ONLY other registrations of Meldow's
     // exact extension ID, then verify selection before reconnecting its domain. Do
     // not elect "use": that would override the user's disabled extension. The
     // disconnect/reconnect is separate and preserves domain identity/content.
     // The triggering throttle was observed on macOS 26; macOS 14/26 installed
     // manual-update acceptance is required for this launch workaround.
-    let selected_args = [
-        "-m".as_ref(),
-        "-v".as_ref(),
-        "-i".as_ref(),
-        "com.hachiwii.oink.fileprovider".as_ref(),
-    ];
+    let selected_args = ["-m".as_ref(), "-v".as_ref(), "-i".as_ref(), PROVIDER_ID.as_ref()];
     let own_selected =
         registration_paths(&checked(plugin, &selected_args)?) == std::collections::BTreeSet::from([own.clone()]);
     let all = checked(
@@ -458,7 +487,7 @@ fn register_provider_with(
             "-D".as_ref(),
             "-v".as_ref(),
             "-i".as_ref(),
-            "com.hachiwii.oink.fileprovider".as_ref(),
+            PROVIDER_ID.as_ref(),
         ],
     )?;
     let paths = registration_paths(&all);
@@ -496,6 +525,64 @@ fn register_provider_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_installed_backend_and_default_store_may_manage_domains() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let data = home.join("Library/Application Support/Meldow Workspace");
+        std::fs::create_dir_all(&data).unwrap();
+        let backend = Path::new("/Applications/Meldow.app/Contents/MacOS/meldow-backend");
+        assert!(installed_backend(&home, &data, backend));
+        for path in [
+            "/Applications/Oink.app/Contents/MacOS/oink-backend",
+            "/Applications/Meldow.app/Contents/MacOS/Meldow",
+            "/Applications/Meldow.app/Contents/MacOS/meldow-agent",
+            "/tmp/target/debug/meldow-backend",
+        ] {
+            assert!(!installed_backend(&home, &data, Path::new(path)), "{path}");
+        }
+        for path in [
+            "sandbox.noindex",
+            "Library/Application Support/Oink",
+            "Library/Application Support/Meldow",
+        ] {
+            let other = home.join(path);
+            std::fs::create_dir_all(&other).unwrap();
+            assert!(!installed_backend(&home, &other, backend), "{path}");
+        }
+        std::fs::remove_dir(&data).unwrap();
+        std::os::unix::fs::symlink(home.join("Library/Application Support/Oink"), &data).unwrap();
+        assert!(!installed_backend(&home, &data, backend));
+    }
+
+    #[test]
+    fn verify_once_even_on_warm_launch_and_never_prepare_an_untrusted_provider() {
+        let temp = tempfile::tempdir().unwrap();
+        for trusted in [false, true] {
+            for fresh in [false, true] {
+                let state = fresh.then(|| plan_launch(temp.path(), "0.4.0", "1").unwrap().unwrap());
+                let mut checks = 0;
+                let mut launches = 0;
+                let result = with_verified_host(
+                    state,
+                    || {
+                        checks += 1;
+                        anyhow::ensure!(trusted, "unverified");
+                        Ok(())
+                    },
+                    |state| {
+                        launches += 1;
+                        assert_eq!(state.pending, Some(LaunchAction::Reset));
+                        Ok(())
+                    },
+                );
+                assert_eq!(result.is_ok(), trusted);
+                assert_eq!(checks, 1);
+                assert_eq!(launches, usize::from(trusted && fresh));
+            }
+        }
+    }
 
     #[test]
     fn uncertain_recover_rechecks_readiness_without_repeating_registration_or_needing_content() {
@@ -585,15 +672,15 @@ mod tests {
 
     #[test]
     fn already_selected_installed_provider_is_not_registered_again() {
-        let app = Path::new("/Applications/Oink.app");
-        let own = app.join("Contents/PlugIns/OinkFileProvider.appex");
+        let app = Path::new("/Applications/Meldow.app");
+        let own = app.join("Contents/PlugIns/MeldowFileProvider.appex");
         let mut mutations = vec![];
         register_provider_with(
             app,
             |program, args| {
                 if args.first() == Some(&std::ffi::OsStr::new("-m")) {
                     return Ok(format!(
-                        " com.hachiwii.oink.fileprovider(0.2.0)\tUUID\tDATE\t{}\n",
+                        " app.meldow.workspace.fileprovider(0.2.0)\tUUID\tDATE\t{}\n",
                         own.display()
                     ));
                 }
@@ -629,7 +716,7 @@ mod tests {
                 &[
                     "-c".as_ref(),
                     "printf ready > \"$1\"; exec /bin/sleep 10".as_ref(),
-                    "oink-provider-test".as_ref(),
+                    "meldow-provider-test".as_ref(),
                     child_ready.as_os_str(),
                 ],
                 std::time::Instant::now() + std::time::Duration::from_secs(10),
@@ -665,13 +752,16 @@ mod tests {
     }
 
     #[test]
-    fn registration_prunes_only_oink_duplicates_then_waits_for_own_selection() {
-        let app = Path::new("/Applications/Oink.app");
-        let own = app.join("Contents/PlugIns/OinkFileProvider.appex");
-        let duplicate = "/Volumes/Oink Update/Oink.app/Contents/PlugIns/OinkFileProvider.appex";
-        let row = |path: &str| format!("-    com.hachiwii.oink.fileprovider(0.1.0)\tUUID\tDATE\t{path}\n");
+    fn registration_prunes_only_meldow_duplicates_then_waits_for_own_selection() {
+        let app = Path::new("/Applications/Meldow.app");
+        let own = app.join("Contents/PlugIns/MeldowFileProvider.appex");
+        let duplicate = "/Volumes/Meldow Update/Meldow.app/Contents/PlugIns/MeldowFileProvider.appex";
+        let row = |path: &str| format!("-    app.meldow.workspace.fileprovider(0.1.0)\tUUID\tDATE\t{path}\n");
         let all = row(own.to_str().unwrap())
             + &row(duplicate)
+            + "     com.hachiwii.oink.fileprovider(0.2.0)\tUUID\tDATE\t/Applications/Oink.app/Contents/PlugIns/OinkFileProvider.appex\n"
+            + "     app.meldow.workspace.fileprovider.test(1.0)\tUUID\tDATE\t/Applications/Other.app/Contents/PlugIns/MeldowFileProvider.appex\n"
+            + &row("/Applications/Oink.app/Contents/PlugIns/OinkFileProvider.appex")
             + "     com.example.other(1.0)\tUUID\tDATE\t/Applications/Other.appex\n (3 plug-ins)\n";
         let mut calls = vec![];
         let mut selected_queries = 0;
@@ -720,7 +810,7 @@ mod tests {
     #[test]
     fn registration_wait_failure_is_reported_without_accessing_a_domain() {
         let result = register_provider_with(
-            Path::new("/Applications/Oink.app"),
+            Path::new("/Applications/Meldow.app"),
             |_, _| Ok(String::new()),
             || anyhow::bail!("registration timed out"),
         );

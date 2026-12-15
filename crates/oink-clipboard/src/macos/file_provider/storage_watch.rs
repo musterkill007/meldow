@@ -43,7 +43,7 @@ impl StorageWatch {
             release: Some(release_root),
             copyDescription: None,
         };
-        let queue = DispatchQueue::new("com.hachiwii.oink.cache-storage", None);
+        let queue = DispatchQueue::new("app.meldow.workspace.cache-storage", None);
         // FSEvents watches the whole hierarchy. FileEvents is necessary to keep
         // data/metadata edits visible, rather than just directory changes. Keep
         // the previous backend's 0s latency + NoDefer for prompt invalidation;

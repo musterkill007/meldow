@@ -134,7 +134,7 @@ fn read_domains(sender: watch::Sender<Option<Status>>, generation: Arc<Mutex<u64
             } else if let Some(domains) = domains.as_ref() {
                 Ok(domains.iter().find_map(|domain| {
                     let id: Retained<NSString> = msg_send![&*domain, identifier];
-                    if id.to_string() != "oink-files" {
+                    if id.to_string() != super::DOMAIN_ID {
                         return None;
                     }
                     let hidden: Bool = msg_send![&*domain, isHidden];

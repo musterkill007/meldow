@@ -1,5 +1,5 @@
 //! System File Provider catalogs and an authenticated, read-only loopback content bridge.
-//! The separate signed manager resolves URLs without marking the Oink process dataless-I/O exempt.
+//! The separate signed manager resolves URLs without marking the Meldow process dataless-I/O exempt.
 use crate::FileProviderReason;
 use crate::model::{ContentSize, DirectoryCursor, FileNode, NodeId, NodeKind};
 use std::collections::{HashMap, HashSet};
@@ -40,6 +40,9 @@ use crate::provider_preparation::PreparationTiming;
 pub use observer::Observer;
 pub use placeholders::{configure_placeholder_pool, placeholder_pool_status, placeholder_status};
 
+const DOMAIN_ID: &str = "meldow-workspace-files";
+pub const INSTALLED_BACKEND: &str = "/Applications/Meldow.app/Contents/MacOS/meldow-backend";
+pub const MANAGER_NAME: &str = "meldow-file-provider";
 const MANAGER_TIMEOUT: Duration = Duration::from_secs(12);
 struct Batch {
     owner: Weak<Batch>,
@@ -514,11 +517,15 @@ pub struct DomainStatus {
 
 pub fn inspect() -> Result<Option<DomainStatus>, ClipboardError> {
     let json = manager(&["inspect"], Instant::now() + Duration::from_secs(3))?;
-    let domains: Vec<DomainStatus> = serde_json::from_str(&json).map_err(|e| error_at("decode_helper_response", e))?;
-    Ok(domains.into_iter().find(|d| d.id == "oink-files"))
+    inspect_domains(&json)
 }
 
-/// Open only Oink's hidden root in Finder. The system Enable button is left to the user.
+fn inspect_domains(json: &str) -> Result<Option<DomainStatus>, ClipboardError> {
+    let domains: Vec<DomainStatus> = serde_json::from_str(json).map_err(|e| error_at("decode_helper_response", e))?;
+    Ok(domains.into_iter().find(|d| d.id == DOMAIN_ID))
+}
+
+/// Open only Meldow's hidden root in Finder. The system Enable button is left to the user.
 pub fn open_enable() -> Result<(), ClipboardError> {
     manager(&["open-enable"], Instant::now() + MANAGER_TIMEOUT).map(|_| ())
 }
@@ -613,17 +620,24 @@ fn check_publication(deadline: Instant, current: &dyn Fn() -> bool) -> Result<()
     }
     Ok(())
 }
+// All three helper modes (status, streaming and cache) share the launch gate.
+// Only the installed backend can use the manager authenticated at launch.
+fn manager_path() -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    if STARTUP.result() != Some(true) || exe != std::path::Path::new(INSTALLED_BACKEND) {
+        return Err(io::ErrorKind::NotConnected.into());
+    }
+    let path = exe.with_file_name(MANAGER_NAME);
+    if !path.symlink_metadata()?.is_file() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(path)
+}
+
 fn manager_while(args: &[&str], deadline: Instant, current: &dyn Fn() -> bool) -> Result<String, ClipboardError> {
     check_launch_preparation()?;
     check_publication(deadline, current)?;
-    let exe = std::env::current_exe().map_err(error)?;
-    let path = exe
-        .parent()
-        .ok_or_else(|| error("missing executable directory"))?
-        .join("oink-file-provider");
-    if !path.is_file() {
-        return Err(ClipboardError::FileProvider(FileProviderReason::ExtensionNotRegistered));
-    }
+    let path = manager_path().map_err(|_| ClipboardError::FileProvider(FileProviderReason::ExtensionNotRegistered))?;
     let mut command = Command::new(path);
     command.args(args);
     let result = run_manager(command, deadline, current);
@@ -2187,7 +2201,7 @@ fn remove_catalog(path: &std::path::Path) {
     remove_catalog_in(root, path);
 }
 fn cancel_catalog_in(root: &std::path::Path, path: &std::path::Path) {
-    assert_eq!(path.parent(), Some(root), "catalog cancellation escaped Oink storage");
+    assert_eq!(path.parent(), Some(root), "catalog cancellation escaped Meldow storage");
     if std::fs::symlink_metadata(root).is_ok_and(|m| !crate::cache::is_link(&m)) {
         // Explicit failure withdraws provisional paths, including hydrated
         // previews. Retention, in contrast, preserves delivered user payload.
@@ -2252,7 +2266,7 @@ pub fn open_received() -> io::Result<()> {
         .map_err(io::Error::other)
 }
 fn remove_catalog_in(root: &std::path::Path, path: &std::path::Path) {
-    assert_eq!(path.parent(), Some(root), "catalog removal escaped Oink storage");
+    assert_eq!(path.parent(), Some(root), "catalog removal escaped Meldow storage");
     if std::fs::symlink_metadata(root).is_ok_and(|m| !crate::cache::is_link(&m)) {
         if std::fs::read(path)
             .ok()
@@ -2370,19 +2384,13 @@ pub fn cache_usage(clear: bool) -> (Vec<crate::cache::CacheSize>, u64, bool, Vec
         }
     }
     let result = (|| -> Result<serde_json::Value, ClipboardError> {
-        let mut child = Command::new(
-            std::env::current_exe()
-                .map_err(error)?
-                .parent()
-                .ok_or_else(|| error("missing executable directory"))?
-                .join("oink-file-provider"),
-        )
-        .arg(if clear { "cache-clear" } else { "cache" })
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(error)?;
+        let mut child = Command::new(manager_path().map_err(error)?)
+            .arg(if clear { "cache-clear" } else { "cache" })
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(error)?;
         let input = serde_json::to_vec(&serde_json::json!({"items": protected, "paths": sources})).map_err(error)?;
         child
             .stdin
@@ -2560,6 +2568,18 @@ fn batch_needed(batch: &Arc<Batch>, sources: &[PathBuf]) -> bool {
 #[cfg(all(test, debug_assertions))]
 mod tests {
     #[test]
+    fn helper_results_exclude_upstream_and_unrelated_domains() {
+        let legacy = r#"{"id":"oink-files","hidden":true,"userEnabled":true,"disconnected":false}"#;
+        let other = r#"{"id":"meldow-workspace-files-links","hidden":true,"userEnabled":true,"disconnected":false}"#;
+        let own = r#"{"id":"meldow-workspace-files","hidden":true,"userEnabled":false,"disconnected":true}"#;
+        assert_eq!(inspect_domains(&format!("[{legacy},{other}]")).unwrap(), None);
+        let domain = inspect_domains(&format!("[{legacy},{other},{own}]")).unwrap().unwrap();
+        assert_eq!(domain.id, "meldow-workspace-files");
+        assert!(!domain.user_enabled);
+        assert!(domain.disconnected);
+    }
+
+    #[test]
     fn read_only_cache_helper_does_not_block_foreground_publication() {
         let storage = Arc::new(Mutex::new(()));
         let cache = storage.clone();
@@ -2729,7 +2749,10 @@ mod tests {
         }
         finish_launch_preparation(true);
         let clipboard = super::super::MacClipboard {
-            name: Some(format!("com.hachiwii.oink.test.source-failure.{}", std::process::id())),
+            name: Some(format!(
+                "app.meldow.workspace.test.source-failure.{}",
+                std::process::id()
+            )),
             watcher: Mutex::new(None),
             registration: Arc::new(Mutex::new(None)),
             local: Arc::new(Mutex::new(None)),

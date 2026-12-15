@@ -294,8 +294,21 @@ pub(crate) fn spawn(node: &Node) -> tokio::task::JoinHandle<()> {
                 _ = &mut ready => {},
             }
         }
+        if let Some(error) = startup::failure() {
+            // A failed launch stays blocked until the next process. In
+            // particular, an isolated instance must not adopt the live domain.
+            if let Some(inner) = weak.upgrade() {
+                let node = Node { inner };
+                let mut state = lock(&node.inner.file_provider);
+                state.startup_error = Some(error);
+                state.observe(Phase::Error, None, false);
+                drop(state);
+                report(&node);
+            }
+            return;
+        }
         if let Some(inner) = weak.upgrade() {
-            lock(&inner.file_provider).startup_error = startup::failure();
+            lock(&inner.file_provider).startup_error = None;
         }
         let mut domains = oink_clipboard::file_provider::Observer::new();
         let mut domain_status = None;
@@ -385,13 +398,13 @@ mod tests {
     #[test]
     fn launch_failure_remains_visible_despite_enabled_domain_notifications() {
         let mut state = State::fresh();
-        state.startup_error = Some("Launch recovery failed; reopen Oink".into());
+        state.startup_error = Some("Launch recovery failed; reopen Meldow".into());
         assert!(!state.observe(Phase::Available, None, true));
         assert_eq!(state.snapshot().state, Phase::Error);
         assert_eq!(state.snapshot().reason, Some(Reason::RegistrationFailed));
         assert_eq!(
             state.snapshot().detail.as_deref(),
-            Some("Launch recovery failed; reopen Oink")
+            Some("Launch recovery failed; reopen Meldow")
         );
         state.request_open();
         assert!(!state.take_open(true));
@@ -580,7 +593,7 @@ mod tests {
         use oink_clipboard::file_provider::DomainStatus;
         let d = |hidden, user_enabled, disconnected| {
             Some(DomainStatus {
-                id: "oink-files".into(),
+                id: "meldow-workspace-files".into(),
                 hidden,
                 user_enabled,
                 disconnected,

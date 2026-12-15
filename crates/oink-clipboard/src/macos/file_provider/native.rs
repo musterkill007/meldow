@@ -89,10 +89,7 @@ pub(super) struct Helper {
 }
 impl Helper {
     pub(super) fn start(args: &[String], check: Option<ReaderGuard>) -> io::Result<Self> {
-        let path = std::env::current_exe()?
-            .parent()
-            .ok_or(io::ErrorKind::NotFound)?
-            .join("oink-file-provider");
+        let path = super::manager_path()?;
         let mut child = Command::new(path)
             .args(args)
             .stdout(Stdio::piped())
