@@ -1,29 +1,37 @@
-Oink 0.3.3 improves audio forwarding, adds audio quality options and fixes several keyboard, mouse and clipboard issues.
+# Meldow 0.4.0
 
-## New
+## English
 
-- Choose the quality of forwarded audio in Settings: Smooth, Quality or Lossless.
-- Clicking with a mouse that is in local mode now brings control back to that computer.
-- Pointer shortcuts can now move the pointer to screens hidden in the layout.
-- If another app is using Oink's network port, Oink now switches to another port automatically.
-- On a Mac, files of up to 16 MB in total copied on another computer are fetched in advance, so pasting them is faster.
+Meldow 0.4.0 is an independent development build. Testing on physical Macs and Windows PCs is in progress.
 
-## Fixes
+- Pair the devices in your group again. Keep your previous app and data, and review the permissions requested on each computer.
+- Arrange displays on one canvas and use one keyboard and mouse across multiple computers. Switch layouts, share the clipboard, drag files between apps and route audio from several devices to one output.
+- On a Mac, open an extended display for an online Windows PC. The Windows viewer can follow the window size, stay at 1080p or go full screen. Each device can join one display session at a time.
+- To roll back, stop the extended display, quit this build on all devices and reopen the previous build.
 
-- Fixed the "Open the Oink window" shortcut not being shown in Settings.
-- Fixed Shift sometimes switching WeChat Input Method between Chinese and English on a Mac controlled from another device.
-- Fixed some keys sometimes staying pressed when a Windows keyboard controls another device.
-- Fixed the pitch of forwarded audio rising and falling every few seconds on Wi-Fi.
-- Fixed playback on one device being paused repeatedly when several devices forward audio at the same time.
-- Fixed images copied on a Mac showing no preview in Windows clipboard history (Win+V).
-- Fixed Macs failing to connect over Tailscale.
-- Oink uses less CPU when idle on Mac and Windows.
+## 简体中文
 
-## Compatibility
+Meldow 0.4.0 独立开发版 · Mac 与 Windows 真机验收进行中。
 
-- 0.3.3 works with 0.3.0 and later.
+- 首次使用需在组内设备上重新配对。请保留旧版应用和数据，逐台检查本版所需的系统权限。
+- 在同一张画布上排列屏幕，用一套键鼠操作多台电脑。可以切换布局、共享剪贴板、跨应用拖放文件，并将多台设备的声音转发到同一个音频出口。
+- 在 Mac 上为在线的 Windows 电脑开启扩展屏。Windows 查看器可跟随窗口、固定 1080p 或全屏显示。每台设备同时只能参与一个扩展屏会话。
+- 回退时先停止扩展屏，在各台设备上退出本版，再打开旧版。
 
-## Downloads
+## 日本語
 
-- **Mac:** the `.dmg` file — Apple silicon, macOS 14.2 or later.
-- **Windows:** the `.msi` file — x64, Windows 10 22H2 (build 19045) or later, or Windows 11.
+Meldow 0.4.0 は独自に開発中のバージョンです。Mac と Windows の実機で検証を進めています。
+
+- グループ内のデバイスを再度ペアリングしてください。以前のアプリとデータを残し、各デバイスで必要な権限を確認します。
+- 1 枚のキャンバスに画面を配置し、1 組のキーボードとマウスで複数のデバイスを操作できます。レイアウトの切り替え、クリップボードの共有、アプリ間のファイルのドラッグ＆ドロップ、複数のデバイスから 1 つの出力先への音声転送に対応します。
+- Mac でオンラインの Windows PC を選んで拡張ディスプレイを開始します。Windows のビューアではウインドウに合わせた表示、1080p 固定、フルスクリーンを選べます。同時に使える拡張セッションは各デバイス 1 つです。
+- 元に戻すには、拡張ディスプレイを停止し、すべてのデバイスでこのバージョンを終了してから以前のアプリを起動します。
+
+## 한국어
+
+Meldow 0.4.0은 독립적으로 개발 중인 버전입니다. 실제 Mac과 Windows 기기에서 검증을 진행하고 있습니다.
+
+- 그룹의 기기를 다시 페어링하세요. 기존 앱과 데이터를 보관하고 기기마다 필요한 권한을 확인하세요.
+- 하나의 캔버스에 화면을 배치하고 키보드와 마우스 한 세트로 여러 컴퓨터를 제어하세요. 레이아웃 전환, 클립보드 공유, 앱 간 파일 끌어다 놓기, 여러 기기의 오디오를 한 기기로 보내는 기능을 사용할 수 있습니다.
+- Mac에서 온라인 상태인 Windows PC를 선택해 확장 디스플레이를 시작하세요. Windows 뷰어에서 창에 맞춤, 1080p 고정, 전체 화면을 선택할 수 있습니다. 기기당 확장 디스플레이 세션은 한 번에 하나만 지원합니다.
+- 이전 버전으로 돌아가려면 확장 디스플레이를 중지하고 모든 기기에서 이 버전을 종료한 뒤 기존 앱을 여세요.

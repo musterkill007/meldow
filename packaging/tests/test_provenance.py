@@ -32,15 +32,28 @@ class Provenance(unittest.TestCase):
             P.verify_no_builder_paths(image, [private])
 
     def test_export_boundary_keeps_product_inputs_and_only_approved_documents(self):
-        for path in ('Cargo.lock', 'build-support/build.py', 'apps/oink/src/main.ts',
-                     'README.md', 'README.zh-CN.md', 'README.ja.md', 'README.ko.md',
-                     'LICENSE-ADDITIONAL-TERMS.md', 'PRIVACY.md', 'THIRD_PARTY_LICENSES.md', 'licenses/native/LICENSE.md'):
+        for path in ('Cargo.lock', 'package-lock.json', 'build-support/build.py', 'apps/oink/src/main.ts',
+                     'packaging/tests/test_provenance.py', 'build-support/generate-licenses.test.mjs',
+                     '.github/release-notes.txt', '.github/update-notes.json', 'licenses/native-inventory.json',
+                     'LICENSE', 'NOTICE', 'LICENSE-ADDITIONAL-TERMS.md', 'THIRD_PARTY_LICENSES.md',
+                     'third-party-licenses.json', 'licenses/native/LICENSE.md',
+                     'apps/audio-plugin/README.md', 'apps/oink/src-tauri/icons/menu/README.md'):
             self.assertTrue(P.product_source(path), path)
         for path in ('.claude/agents/developer.md', 'AGENTS.md', 'CLAUDE.md',
                      'RELEASING.md', 'docs/release/packaging.md', 'docs/nested/example.md', 'docs/example.md', 'build-support/update/README.md',
                      'crates/example/README.md', 'scripts/dev.sh', 'tools/probe/main.swift',
                      'target/output', 'evidence/check.json'):
             self.assertFalse(P.product_source(path), path)
+
+    def test_localized_readmes_link_to_exported_privacy_and_license_files(self):
+        for suffix in ('', '.zh-CN', '.ja', '.ko'):
+            readme = f'README{suffix}.md'
+            self.assertTrue(P.product_source(readme), readme)
+            text = (ROOT / readme).read_text(encoding='utf-8')
+            for path in (f'PRIVACY{suffix}.md', 'LICENSE', 'LICENSE-ADDITIONAL-TERMS.md',
+                         'NOTICE', 'THIRD_PARTY_LICENSES.md', 'third-party-licenses.json'):
+                self.assertIn(f']({path})', text, readme)
+                self.assertTrue(P.product_source(path) and (ROOT / path).is_file(), path)
 
     def test_archive_hash_survives_tauri_generated_ide_schemas(self):
         with tempfile.TemporaryDirectory() as temp:

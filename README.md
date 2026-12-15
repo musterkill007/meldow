@@ -1,64 +1,52 @@
-# oink-v
+# Meldow
 
-A modified version of [Oink](https://github.com/oinkvm/oink), maintained in this repository with a Mac extended display shown on Windows.
+**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-From a paired, online Windows device, the Mac opens an empty extended display (a virtual monitor). Drag any number of Mac windows onto it or back as with any monitor; it is captured alone, encoded with hardware H.264 at a rate matched to the Windows viewer’s monitor (up to 240 fps depending on resolution and load, 60 fps with older viewers), sent over WebRTC and shown in one Oink viewer window on Windows, which can follow its own size, keep a fixed 1080p stream, or go full screen. Input over the viewer is routed back to the Mac through Oink. Closing a window does not end the session; stopping the extended display does, and windows still on it move back to the main display (best effort, not their exact earlier positions). One session per device. Both devices need builds from this repository: a peer with only the earlier window-sharing release is told to update, and a Windows build from this repository still shows a single window shared by an earlier Mac build. Two-device acceptance of the extended display is in progress.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
+  <img alt="Meldow — a shared workspace for Mac and Windows" src=".github/assets/banner-light.png" width="860">
+</picture>
 
-Follow Window uses the physical pixels of the Windows picture area. In full screen, move the pointer to the bottom edge to reveal the toolbar. With both devices updated, landscape, portrait and ultrawide displays share a 3840×2160 pixel budget with a maximum of 4096 pixels per side. Larger pictures scale down proportionally, with even dimensions for video. Earlier extended-display viewers keep their 3840 by 2160 width and height limits.
+Use one keyboard and mouse across a desk full of Macs and Windows PCs. Place their displays on one canvas, drag files between apps and listen to several computers through one pair of headphones.
 
-This is an independently modified version. Original Oink attribution, commit history, licensing, and third-party notices are retained. The documentation below describes the upstream project.
+**0.4.0 is an independent development build.** Testing on physical Mac and Windows devices is still in progress. Use matching builds on all participating computers. Target systems are Apple silicon Macs running macOS 14.2 or later and x64 PCs running Windows 10 22H2 (build 19045) or later, including Windows 11.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
-    <img alt="Oink — Oink Is Not only a KVM. Your computers, working as one." src=".github/assets/banner-light.png" width="860">
-  </picture>
-</p>
+## Set up a workspace
 
-## Upstream Oink — Oink Is Not only a KVM
+1. **Create a device group.** Find a computer on the local network or enter its IP address. Check the device and its group, then enter the six-digit pairing code when prompted. Repeat for each trusted computer. Group members can control this computer. Connections are authenticated and encrypted.
+2. **Choose what to share.** Choose which devices share their keyboard, mouse and clipboard. On macOS, review each permission prompt for this build, including Accessibility, Input Monitoring and screen recording as needed. See the [privacy notice](PRIVACY.md).
+3. **Arrange displays.** Drag displays to match your desk. Check the edge guides, then move the pointer across a shared edge to switch computers. Changes are saved to the active layout. Create separate layouts for different desks. If the emergency shortcut is enabled, hold Esc for five seconds to pause sharing across the group.
+4. **Move content and audio.** Copy or drag text, images and files into supported apps. Choose a group audio output and send audio from several devices to it. Select the audio quality and configure microphone sharing separately.
 
-**English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
+## Extend a Mac desktop to Windows
 
-Oink, short for "Oink Is Not only a KVM", is modern software that builds a peer-to-peer sharing network across multiple Windows and Mac computers. Use the keyboard, mouse and trackpad of any device to control any nearby device, with the same native feel everywhere; play the audio of several devices through the speakers or headphones connected to one of them; share the clipboard and drag and drop between devices; discover devices on the local network automatically; all traffic is encrypted by default.
+On the Mac, choose **Open extended display** for an online Windows PC. Drag Mac windows onto the new virtual display. Only that display is captured and sent to the Windows viewer using H.264 over WebRTC. Keyboard and pointer input in the viewer returns to the Mac.
 
-## Install
+- **Follow window** uses the viewer’s physical pixel dimensions. **Fixed 1080p** keeps the resolution steady. In full screen, move to the bottom edge for the toolbar.
+- The encoder scales the picture proportionally to fit a 3840 × 2160 pixel budget, with a 4096-pixel limit per side. Its target rate follows the monitor and resolution, up to 240 fps. Actual performance depends on the hardware and network.
+- Each device can participate in one extended display session at a time. Closing an individual Mac window leaves the session active. Choose **Stop extended display** to end it. Remaining windows may move back to the main display in different positions.
 
-Get installers and matching source from [GitHub Releases](https://github.com/oinkvm/oink/releases).
+## Switch builds or roll back
 
-Supported operating systems and versions:
+This build uses its own identity (`app.meldow.workspace`) and data directory. Pair again on first use. Keep the previous application and its data intact, including any existing `Meldow.app`. Run only one build at a time. To switch back, stop the extended display, quit this build on every device and reopen the previous build with its original data.
 
-- **Mac:** Apple silicon (arm64) only, macOS 14.2+
-- **Windows:** x64, Windows 10 22H2 (build 19045)+ or Windows 11
+## Build from source
 
-If SmartScreen says "Windows protected your PC", use **More info → Run anyway** only if offered. UAC may show an unknown publisher.
+Use Node.js 24.14.1, npm 11.11.0, Rust 1.99.0 and CMake with Xcode on macOS or MSVC and the Windows SDK on Windows. From the repository root, build the frontend and native binaries and run the tests.
 
-### Sponsor
+```sh
+npm ci
+npm run -w apps/oink build
+cargo build --workspace --locked
+npm test -w apps/oink
+cargo test --workspace --locked
+npm run licenses:test
+```
 
-If this project helps you, consider sponsoring some of my AI subscription costs. Those tokens help make Oink better.
+These commands leave installation and signing separate. See the [CI workflow](.github/workflows/ci.yml), [packaging entry point](build-support/package.py) and [Mac virtual microphone build](apps/audio-plugin/README.md). The virtual microphone driver requires a signed app with a configured team.
 
-<a href="https://ko-fi.com/hachiwii"><img alt="Ko-fi" src="https://ko-fi.com/img/githubbutton_sm.svg" height="36"></a>
+## Origin and license
 
-## Contributing
+Meldow contributors modified the identity, interface, artwork and packaging on 2026-12-15. This independent project preserves the history of [Oink](https://github.com/oinkvm/oink), © 2026 Hachiwii and contributors. The extended display comes from the locally maintained `feat/extended-display` branch at `928ee3e`.
 
-This project does not accept pull requests without context, because there is no one to review the code. Please use [Issues](https://github.com/oinkvm/oink/issues) for all bug reports and feature requests. When you report a problem, please include your device environment, diagnostic data, steps to reproduce and your AI-assisted investigation's conclusions. Using Oink in real environments and sending feedback is the biggest contribution to this project.
-
-## FAQ
-
-**Is Oink based on, or compatible with, Deskflow?**\
-No. Oink is a project started completely from scratch. It uses its own peer-to-peer (not client–server) protocol and is not compatible with other software KVMs.
-
-**Do I have to designate one device as the controller?**\
-No. Oink uses a peer-to-peer design: the keyboard and mouse connected to any device can control the other devices.
-
-**Can I share trackpad gestures?**\
-Yes, but trackpads on Windows have not been tested.
-
-**Does it support clipboard sharing and drag and drop across operating systems?**\
-Yes. The clipboard is synced across devices automatically, and you can drag text, images and files directly from one device to another — even straight into apps such as Chrome.
-
-**Do I need to buy a license for personal or commercial use?**\
-No. Oink is free software released under GPL-3.0-only with additional terms, so you can use it for any personal or commercial purpose without asking for any further license. If you distribute Oink or a modified version of it, you must provide the complete source code under the same license, keep the original author attribution and license notices, and mark your changes; under the additional terms you also may not use the Oink name to promote derived products. Modifying Oink only for your own use, without distributing it, carries none of these obligations.
-
-## License
-
-This project is licensed under [GPL-3.0-only](LICENSE) with [additional terms](LICENSE-ADDITIONAL-TERMS.md).
+[GPL-3.0-only](LICENSE) and the [additional terms](LICENSE-ADDITIONAL-TERMS.md) apply. When distributing binaries, provide the complete corresponding source, retain the original attribution and notices, and identify modifications and dates. The upstream name may not be used for promotion or endorsement. See [NOTICE](NOTICE), [third-party licenses](THIRD_PARTY_LICENSES.md) and the [component inventory](third-party-licenses.json).
