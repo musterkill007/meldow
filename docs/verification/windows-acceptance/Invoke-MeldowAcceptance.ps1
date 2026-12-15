@@ -176,7 +176,13 @@ if (-not $Build) { return }
 if ($OutputRoot -notmatch '^[A-Za-z]:[\\/]' -or $OutputRoot.Substring(2).Contains(':')) {
     throw 'A new absolute output path on a local drive is required.'
 }
-$outputParent = Get-LocalInput ([IO.Path]::GetDirectoryName($OutputRoot))
+# A trailing separator names the new directory, not its parent. Only the
+# existing parent may be inspected before the isolated builder creates it.
+$OutputRoot = $OutputRoot.TrimEnd([char[]]@('\', '/'))
+if ($OutputRoot.Length -le 3) { throw 'Choose a new subdirectory, not the root of a drive.' }
+$parentPath = [IO.Path]::GetDirectoryName($OutputRoot)
+if ([string]::IsNullOrEmpty($parentPath)) { throw 'A parent directory is required.' }
+$outputParent = Get-LocalInput $parentPath
 $outputDrive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($outputParent))
 if ($outputDrive.DriveFormat -ne 'NTFS') {
     throw 'Build output requires a local NTFS volume for installer tests. No output directory was created.'
