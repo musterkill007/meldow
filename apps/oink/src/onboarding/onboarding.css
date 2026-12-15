@@ -111,6 +111,9 @@
 .ob-page .ok-row__desc { color: var(--ob-muted); font-weight: 400; }
 .ob-page .ok-row + .ok-row { border-color: var(--ob-line); }
 .ob-perms__card { text-align: start; }
+.ob-perms .permission-row > .setp__note,
+.ob-perms .permission-row > .ok-row__control:has(> .setp__note) { max-width: 40%; }
+.ob-perms .setp__note { text-align: end; text-wrap: balance; overflow-wrap: anywhere; line-height: 1.4; }
 .ob-perms .ob-sub { margin-bottom: 16px; }
 .ob-perms__row .ok-btn { --_h: 28px; font-size: 12.5px; }
 /* Permission actions size to their label and share the page's small button height
@@ -180,8 +183,10 @@
   .ob-foot { padding-block: 8px 18px; }
   .ob-col { padding-block: 10px; }
   .ob-sub, .ob-perms .ob-sub { margin-block: 6px 12px; }
-  .ob-perms .ok-group { --_row: 7px; --_inset: 13px; }
-  .ob-perms .ok-row { min-height: 48px; }
+  .ob-perms .ob-col { padding-block: 6px; }
+  .ob-perms .ok-group { --_row: 6px; --_inset: 13px; padding-block: 3px; }
+  .ob-perms .ok-row { min-height: 48px; gap: 12px; }
+  .ob-perms .ok-row__desc { font-size: 12px; line-height: 1.35; }
   .ob-or { margin: 12px 0 10px; }
 }
 @container ob (max-width: 700px) {

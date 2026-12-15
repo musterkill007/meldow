@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { Button, ColorSwatches, Divider, Dots, DropdownMenu, Group, Icon, MenuRadioGroup, MenuRadioItem, MenuSeparator, Row, Switch, speed, useOink } from 'oink-ui';
 import { ACCENT_SWATCHES } from '../settings/appearance';
 import { FoldItem, NearbyRow, RefreshButton } from '../pairing/AddPanel';
-import { ManualSearch, PairBody } from '../pairing/PairDialog';
+import { ManualSearch, PairBody, pairingInstruction } from '../pairing/PairDialog';
 import { Morph } from '../pairing/Morph';
 import { agent, useAgent } from '../api/store';
 import { canEnableReports, PrivacyNotice } from '../settings/PrivacyNotice';
@@ -232,11 +232,9 @@ function Connect({ pairing, ready, leaving, onSkip, onFinish }: Pick<OnboardingP
                 </Button>
                 <h1 className="ob-pair__title">{tr('与 {0} 配对', s!.peer.name)}</h1>
               </div>
-              <p className="ob-sub ob-pair__lead ob-in" style={{ '--d': '.04s' } as CSSProperties}>
-                {s!.dir === 'in'
-                  ? s!.source === 'request' ? tr('「{0}」请求配对。请在本机输入该设备显示的 6 位配对码。', s!.peer.name) : tr('输入「{0}」显示的 6 位配对码。', s!.peer.name)
-                  : tr('在「{0}」上打开 Meldow，输入下方的配对码。', s!.peer.name)}
-              </p>
+              {s!.status !== 'failed' && s!.status !== 'success' && <p className="ob-sub ob-pair__lead ob-in" style={{ '--d': '.04s' } as CSSProperties}>
+                {pairingInstruction(s!)}
+              </p>}
               <div className="ob-in" style={{ '--d': '.08s' } as CSSProperties}>
                 <PairBody session={s!} pairing={pairing} />
               </div>

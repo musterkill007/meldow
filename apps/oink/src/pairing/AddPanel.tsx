@@ -17,15 +17,14 @@ export function AddPanel({ pairing }: {
     const { nearby, actions } = pairing;
     const near = useListPresence(nearby);
     return (<div className="addp">
+      <Button variant="ghost" className="addp__manual" onClick={actions.openManual}>
+        <Icon name="plus"/>{tr('输入 IP 配对')}
+      </Button>
       <section className="addp__group" aria-labelledby="addp-near">
         <h3 className="devs__label addp__label" id="addp-near">
           <span>{tr('附近设备')}</span><span className="devs__count">{nearby.length || ''}</span>
           <span className="addp__tools">
-            <Tooltip interactive={false} content={tr('输入 IP 配对')} placement="top">
-              <Button variant="ghost" size="sm" iconOnly className="addp__tool" aria-label={tr('输入 IP 配对')} onClick={actions.openManual}>
-                <Icon name="plus"/>
-              </Button>
-            </Tooltip>
+            {nearby.length > 0 && <Dots label={tr('正在搜索')}/>}
             <RefreshButton onRefresh={actions.refresh}/>
           </span>
         </h3>
@@ -34,7 +33,7 @@ export function AddPanel({ pairing }: {
               <NearbyRow peer={item} onConnect={() => actions.connect(item)} ctx/>
             </FoldItem>))}
         </ul>
-        <p className="addp__empty"><Dots label={tr('正在搜索')}/>{tr('正在搜索附近的设备')}</p>
+        {nearby.length === 0 && <p className="addp__empty" role="status"><Dots label={tr('正在搜索')}/>{tr('正在搜索附近的设备')}</p>}
       </section>
     </div>);
 }
@@ -61,7 +60,7 @@ export function RefreshButton({ onRefresh }: {
         });
     };
     return (<Tooltip interactive={false} content={tr('刷新')} placement="top">
-      <Button variant="ghost" size="sm" iconOnly className="addp__tool" aria-label={tr('刷新附近设备')} data-loading={loading ? '' : undefined} onClick={run}>
+      <Button variant="ghost" size="sm" iconOnly className="addp__tool" aria-label={tr('刷新附近设备')} aria-busy={loading} data-loading={loading ? '' : undefined} onClick={run}>
         <span className="addp__spin" ref={icon}><Icon name="refresh"/></span>
         <VisuallyHidden role="status" aria-live="polite">{loading ? tr('正在刷新') : ''}</VisuallyHidden>
       </Button>
@@ -99,7 +98,7 @@ export function RequestsGroup({ pairing, collapsed, onExpand, hidden = false }: 
     const reqs = useListPresence(requests);
     const open = !hidden && requests.length > 0;
     const headingId = useId();
-    return (<section className="addp__group addp__fold" data-open={open ? '' : undefined} data-collapsed={collapsed ? '' : undefined} aria-labelledby={headingId} aria-hidden={!open || undefined}>
+    return (<section className="addp__group addp__fold" data-open={open ? '' : undefined} data-collapsed={collapsed ? '' : undefined} aria-labelledby={headingId} aria-hidden={!open || undefined} inert={!open}>
       <div className="addp__fold-in">
         <h3 className="devs__label addp__label" id={headingId}>
           <span>{tr('配对请求')}</span><span className="devs__count">{requests.length || ''}</span>
@@ -125,6 +124,7 @@ export function SelfInfo({ container }: {
     return (<div className="self-info" role="group" aria-label={tr('本机信息')}>
       <span className="self-info__label">{tr('本机 IP')}</span>
       <span className="self-info__values">
+        {!shown.length && <span className="self-info__value">—</span>}
         {shown.map((ip) => <span key={ip} className="self-info__value" title={ip}>{ip}</span>)}
         {more && (<button type="button" className="self-info__more ok-focusable" aria-haspopup="dialog" onClick={() => setAll(true)}>{tr('查看全部{0}个', SELF.ips.length)}<Icon name="chevron-right"/>
           </button>)}
@@ -159,8 +159,8 @@ export function PeerInfo({ peer, sub, mark }: {
     return (<>
       <span className="dev__os"><OsLogo os={peer.os}/>{mark}</span>
       <span className="dev__text">
-        <span className="dev__name">{peer.name}</span>
-        <span className="peer__sub">{sub}</span>
+        <bdi className="dev__name" title={peer.name}>{peer.name}</bdi>
+        <span className="peer__sub" title={typeof sub === 'string' ? sub : undefined}>{sub}</span>
       </span>
     </>);
 }
@@ -172,6 +172,11 @@ function RequestMark({ shown }: {
       <svg className="req-mark__dot" data-kind="reject" viewBox="-1.5 -1.5 15 15"><circle cx="6" cy="6" r="6"/><path d="M4.2 4.2l3.6 3.6M7.8 4.2 4.2 7.8"/></svg>
       <svg className="req-mark__dot" data-kind="accept" viewBox="-1.5 -1.5 15 15"><circle cx="6" cy="6" r="6"/><path d="M3.7 6.2 5.3 7.8 8.4 4.5"/></svg>
     </span>);
+}
+export function groupNotice(name: string, count: number | null) {
+    return count === null
+        ? tr('接受后，「{0}」所在组的全部设备将加入本组。', name)
+        : tr('接受后，「{1}」所在组的约 {0} 台设备将加入本组。', count, name);
 }
 export function RequestRow({ req, collapsed, onExpand, onAccept, onReject }: {
     req: IncomingRequest;
@@ -188,9 +193,7 @@ export function RequestRow({ req, collapsed, onExpand, onAccept, onReject }: {
         <Button size="sm" iconOnly className="peer__btn peer__btn--reject" aria-label={tr('拒绝 {0} 的配对请求', req.name)} onClick={onReject}>
           <Icon name="x"/>
         </Button>
-        <Tooltip content={req.sourceCount === null
-          ? tr('接受后，「{0}」所在组的全部设备将加入本组。', req.name)
-          : tr('接受后，「{1}」所在组的约 {0} 台设备将加入本组。', req.sourceCount, req.name)}>
+        <Tooltip content={groupNotice(req.name, req.sourceCount)}>
           <Button size="sm" iconOnly className="peer__btn peer__btn--accept" aria-label={tr('接受 {0} 的配对请求', req.name)} onClick={onAccept}>
           <Icon name="check"/>
         </Button></Tooltip>
@@ -211,11 +214,11 @@ export function NearbyRow({ peer, onConnect, sub, ctx = false }: {
         if (r)
             busy.run(r).catch(() => { });
     };
-    return (<div className="peer" data-ctx={ctx ? `nearby:${peer.id}` : undefined}>
+    return (<div className="peer" data-ctx={ctx ? `nearby:${peer.id}` : undefined} data-incompatible={!peer.compatible || undefined}>
       <PeerInfo peer={peer} sub={!peer.compatible ? peer.problem ?? tr('协议版本不兼容') : sub ?? formatAddress(peer)}/>
       <span className="peer__actions">
-        <Button size="sm" iconOnly className="peer__btn" disabled={!peer.compatible} aria-label={tr('连接 {0}', peer.name)} {...busy.buttonProps} statusLabels={{ loading: tr('正在连接 {0}', peer.name), success: tr('已连接'), error: tr('连接失败') }} onClick={connect}>
-          <Icon name="plus"/>
+        <Button size="sm" className="peer__btn peer__btn--pair" disabled={!peer.compatible} aria-label={tr('连接 {0}', peer.name)} {...busy.buttonProps} statusLabels={{ loading: tr('正在连接 {0}', peer.name), success: tr('已连接'), error: tr('连接失败') }} onClick={connect}>
+          {tr('配对')}
         </Button>
       </span>
     </div>);
