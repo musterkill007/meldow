@@ -12,6 +12,8 @@
 
 mod arrangement;
 mod info;
+mod origin_helper;
+pub use origin_helper::dispatch as run_arrangement_helper;
 mod wallpaper;
 mod watch;
 
@@ -26,6 +28,15 @@ use oink_foundation::display::DisplayInfo;
 use oink_foundation::geom::{Rect, Size};
 
 use crate::{ChangeHandler, DisplayBackend, DisplayError};
+
+/// Resolve the same UUID used by the native arrangement writer. Runtime
+/// Quartz IDs are valid only while their owning display remains connected.
+pub fn display_key_for_id(id: CGDirectDisplayID) -> Option<String> {
+    if id == 0 || !objc2_core_graphics::CGDisplayIsOnline(id) {
+        return None;
+    }
+    info::display_uuid(id)
+}
 
 pub(crate) fn backend() -> Result<Box<dyn DisplayBackend>, DisplayError> {
     Ok(Box::new(MacDisplays {
@@ -46,7 +57,7 @@ impl DisplayBackend for MacDisplays {
         expected: &crate::arrangement::NativeConfiguration,
         origins: &[crate::arrangement::NativeOrigin],
     ) -> Result<crate::arrangement::NativeConfiguration, DisplayError> {
-        arrangement::apply(expected, origins)
+        origin_helper::apply(expected, origins)
     }
     fn displays(&self) -> Result<Vec<DisplayInfo>, DisplayError> {
         enumerate()

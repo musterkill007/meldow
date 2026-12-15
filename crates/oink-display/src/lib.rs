@@ -15,6 +15,8 @@ pub mod arrangement;
 pub mod layout;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::{display_key_for_id as macos_display_key, run_arrangement_helper as run_macos_arrangement_helper};
 pub mod projection;
 pub mod wallpaper;
 #[cfg(windows)]

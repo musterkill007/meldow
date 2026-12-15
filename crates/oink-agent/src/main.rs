@@ -308,6 +308,10 @@ enum ConfigCmd {
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    if let Some(exit) = oink_display::run_macos_arrangement_helper() {
+        return exit;
+    }
     oink_agent::telemetry::fatal_boundary(main_inner)
 }
 
