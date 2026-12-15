@@ -31,14 +31,15 @@ class LocalVersions(unittest.TestCase):
         import xml.etree.ElementTree as ET
         pattern = ET.fromstring(signpath_configuration()).find('.//{*}msi-file').get('path')
         self.assertEqual(signpath_configuration(), (ROOT / '.signpath/artifact-configurations/windows-msi-v1.xml').read_bytes())
-        for version in ('0.3.3', '0.3.3-beta.1', '0.3.3-inhouse.97'):
+        for version in (IDENTITY['version'], '0.4.0-beta.1', '0.4.0-inhouse.97'):
             for platform, arch, extensions in [('windows', 'x64', ['msi']), ('macos', 'arm64', ['dmg', 'zip'])]:
                 for ext in extensions:
                     name = f'{artifact_stem(version, platform, arch)}.{ext}'
-                    self.assertEqual(name, f'Oink-{version}-{platform}-{arch}.{ext}')
+                    self.assertEqual(name, f'Meldow-{version}-{platform}-{arch}.{ext}')
                     if platform == 'windows':
                         self.assertTrue(fnmatch.fnmatchcase(name, pattern))
-        self.assertTrue(fnmatch.fnmatchcase('Oink-0.3.2-93-windows-x64.msi', pattern))
+        self.assertTrue(fnmatch.fnmatchcase('Meldow-0.4.0-93-windows-x64.msi', pattern))
+        self.assertFalse(fnmatch.fnmatchcase('Oink-0.3.2-93-windows-x64.msi', pattern))
         self.assertNotEqual(artifact_stem(release_version('0.3.3', COMMIT, 97), 'windows', 'x64'),
                             artifact_stem(release_version('0.3.3', COMMIT, 98), 'windows', 'x64'))
 

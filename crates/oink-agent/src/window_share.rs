@@ -173,7 +173,8 @@ enum Command {
     },
     Prepared {
         id: String,
-        result: Result<Prepared, String>,
+        // Keep the layout guard out of every input and resize queue slot.
+        result: Box<Result<Prepared, String>>,
     },
     /// Viewer side: the local picture area changed.
     ViewerSize {
@@ -709,10 +710,14 @@ impl Owner {
             })
             .await
             .unwrap_or_else(|_| Err("Extended display preparation timed out".into()));
-            if let Err(mpsc::error::SendError(Command::Prepared { result, .. })) =
-                tx.send(Command::Prepared { id, result }).await
+            if let Err(mpsc::error::SendError(Command::Prepared { result, .. })) = tx
+                .send(Command::Prepared {
+                    id,
+                    result: Box::new(result),
+                })
+                .await
             {
-                Prepared::discard(result).await;
+                Prepared::discard(*result).await;
             }
         });
         let mut session = Session::new(view.clone(), viewer_initiated);
@@ -809,7 +814,7 @@ impl Owner {
                     self.close(None, true).await;
                 }
             }
-            Command::Prepared { id, result } => self.prepared(id, result).await,
+            Command::Prepared { id, result } => self.prepared(id, *result).await,
             Command::ViewerSize { id, size } => {
                 // A Mac of the first release rejects viewer sizes; its window keeps its own size.
                 let Some(session) = self.session.as_mut().filter(|s| {

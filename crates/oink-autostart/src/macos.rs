@@ -138,7 +138,10 @@ mod tests {
             ("/Applications/Meldow.app", Some("app.meldow.desktop")),
             ("/Applications/Oink.app", Some("com.hachiwii.oink")),
             ("/Applications/Meldow.app", Some("app.meldow.workspace.ui")),
-            ("/private/AppTranslocation/random/Meldow.app", Some("app.meldow.workspace")),
+            (
+                "/private/AppTranslocation/random/Meldow.app",
+                Some("app.meldow.workspace"),
+            ),
         ] {
             assert!(bundle_problem_for(path, id).is_some());
         }
