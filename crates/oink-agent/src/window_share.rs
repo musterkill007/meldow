@@ -5,6 +5,7 @@
 //! The first release permits one share per device; identities remain session scoped.
 mod layout_restore;
 mod screen;
+mod snapshot;
 pub(crate) mod wire;
 use crate::{
     api::{ApiError, ApiEvent, ApiResult},
@@ -16,6 +17,7 @@ use layout_restore::LayoutGuard;
 use oink_foundation::{DeviceId, input::MouseButton, session::Boot, window_share::*};
 use oink_network::link::{ModuleEvent, ModulePort};
 use screen::ExtendedScreen;
+use snapshot::Snapshot;
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -34,12 +36,36 @@ struct Prepared {
     screen: Arc<Mutex<ExtendedScreen>>,
     layout: LayoutGuard,
     geometry: WindowGeometry,
+    source_display_key: Option<String>,
 }
 struct Resized {
     actual_hz: u32,
     rect: WindowRect,
     mode: DisplayMode,
     viewer: ViewerSize,
+}
+
+async fn verify_screen(screen: &Arc<Mutex<ExtendedScreen>>) -> Result<(), String> {
+    let screen = Arc::clone(screen);
+    tokio::task::spawn_blocking(move || lock(&screen).verify_binding())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// An answer acknowledgement often carries precisely the geometry in the
+/// offer. It can establish a binding without changing the input revision.
+fn accept_viewer_key(view: &mut WindowSession, key: Option<String>) -> Result<bool, &'static str> {
+    if view.direction != WindowDirection::Viewer || view.state != WindowState::Ready || !view.display {
+        return Ok(false);
+    }
+    if view.source_display_key == key {
+        return Ok(false);
+    }
+    if view.source_display_key.is_some() || !key.as_deref().is_some_and(valid_source_display_key) {
+        return Err(screen::IDENTITY_LOST);
+    }
+    view.source_display_key = key;
+    Ok(true)
 }
 
 fn invalid(message: impl Into<String>) -> ApiError {
@@ -117,17 +143,19 @@ enum Command {
 #[derive(Clone, Debug)]
 pub(crate) struct Handle {
     tx: mpsc::Sender<Command>,
-    sessions: Arc<Mutex<Vec<WindowSession>>>,
+    snapshot: Arc<Mutex<Snapshot>>,
     peers: Arc<Mutex<Vec<DeviceId>>>,
     input: std::sync::Weak<crate::threads::input::InputThread>,
     surface_generation: Arc<std::sync::atomic::AtomicU64>,
     surface_gate: Arc<Mutex<()>>,
-    stop_request: Arc<Mutex<Option<String>>>,
     wake: Arc<tokio::sync::Notify>,
 }
 impl Handle {
     pub fn sessions(&self) -> Vec<WindowSession> {
-        lock(&self.sessions).clone()
+        if self.tx.is_closed() {
+            return Vec::new();
+        }
+        lock(&self.snapshot).sessions()
     }
     fn request<T>(&self, make: impl FnOnce(Reply<T>) -> Command) -> ApiResult<T> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -216,12 +244,7 @@ impl Handle {
         if !valid_session_id(&id) {
             return Err(invalid("Invalid session"));
         }
-        let session = self
-            .sessions()
-            .into_iter()
-            .find(|s| s.id == id)
-            .ok_or_else(|| state_error("Unknown window session"))?;
-        if matches!(session.state, WindowState::Closed | WindowState::Failed) {
+        if !lock(&self.snapshot).stop(&id)? {
             return Ok(());
         }
         let _surface_gate = lock(&self.surface_gate);
@@ -230,7 +253,6 @@ impl Handle {
         if let Some(input) = self.input.upgrade() {
             input.send(InputCommand::WindowShareRelease { session_id: id.clone() });
         }
-        *lock(&self.stop_request) = Some(id);
         self.wake.notify_one();
         Ok(())
     }
@@ -414,20 +436,33 @@ impl Owner {
         let Some(session) = &self.session else {
             return;
         };
-        *lock(&self.handle.sessions) = vec![session.view.clone()];
-        self.node.emit(ApiEvent::WindowShare {
-            session: session.view.clone(),
-        });
+        let session = lock(&self.handle.snapshot).publish(&session.view);
+        self.node.emit(ApiEvent::WindowShare { session });
     }
     fn input(&self, command: InputCommand) {
         if let Ok(input) = self.node.input_thread() {
             input.send(command);
         }
     }
+    fn send_geometry(&mut self, peer: DeviceId, id: String, geometry: WindowGeometry) -> bool {
+        let Some(session) = self.session.as_ref().filter(|s| s.view.id == id && s.view.peer == peer) else {
+            return false;
+        };
+        let negotiated = self.streams.display_key(peer);
+        let key = lock(&self.handle.snapshot).outgoing_key(&session.view, negotiated);
+        let action = Action::Geometry {
+            id,
+            geometry,
+            source_display_key: key,
+        };
+        self.streams.send(peer, &action).is_ok()
+    }
     async fn close(&mut self, error: Option<String>, notify: bool) {
         let Some(mut session) = self.session.take() else {
             return;
         };
+        lock(&self.handle.snapshot).revoke(&session.view.id);
+        session.view.source_display_key = None;
         session.drag.finish(Instant::now());
         if let Some(task) = session.preparing.take() {
             task.abort();
@@ -461,10 +496,8 @@ impl Owner {
         };
         session.view.error = error;
         session.view.offer_sdp = None;
-        *lock(&self.handle.sessions) = vec![session.view.clone()];
-        self.node.emit(ApiEvent::WindowShare {
-            session: session.view.clone(),
-        });
+        let closed = lock(&self.handle.snapshot).publish(&session.view);
+        self.node.emit(ApiEvent::WindowShare { session: closed });
         self.retired.push_back(session.view.id.clone());
         if self.retired.len() > 64 {
             self.retired.pop_front();
@@ -524,7 +557,11 @@ impl Owner {
             offer_sdp: None,
             error: None,
             display: true,
+            source_display_key: None,
         };
+        // A late callback from a retired capture cannot consume or overwrite
+        // the next session's geometry or fault.
+        self.updates = Default::default();
         let updates = self.updates.clone();
         let wake = self.update_wake.clone();
         let gid = id.clone();
@@ -535,13 +572,15 @@ impl Owner {
         let updates = self.updates.clone();
         let wake = self.update_wake.clone();
         let eid = id.clone();
+        let snapshot = self.handle.snapshot.clone();
         let on_error = Arc::new(move |error| {
+            lock(&snapshot).revoke(&eid);
             lock(&updates).error = Some((eid.clone(), error));
             wake.notify_one();
         });
         let tx = self.handle.tx.clone();
         let viewer_pointer = self.node.input_thread()?.begin_display_pointer();
-        let mut layout = LayoutGuard::capture(&self.node, peer);
+        let mut layout = LayoutGuard::capture(&self.node, peer, &id);
         let task = tokio::spawn(async move {
             let result = tokio::time::timeout(Duration::from_secs(20), async {
                 // A detached blocking open still drops (and so cleans up) its screen
@@ -564,8 +603,13 @@ impl Owner {
                     height,
                 };
                 let display = screen.display_id();
+                let key = screen.source_display_key();
                 let screen = Arc::new(Mutex::new(screen));
-                layout.opened().await;
+                let source_display_key = layout.opened(key).await;
+                if let Err(error) = verify_screen(&screen).await {
+                    let _ = tokio::task::spawn_blocking(move || drop(screen)).await;
+                    return Err(error);
+                }
                 let started =
                     oink_video::Sender::start(display, geometry, media_peer_address, oink_input::owns_cursor_hide, viewer_pointer, on_geometry, on_error).await;
                 let sender = match started {
@@ -592,6 +636,7 @@ impl Owner {
                     screen,
                     layout,
                     geometry,
+                    source_display_key,
                 })
             })
             .await
@@ -615,16 +660,16 @@ impl Owner {
         Ok(view)
     }
     async fn prepared(&mut self, id: String, result: Result<Prepared, String>) {
-        let cancelled = lock(&self.handle.stop_request).as_ref() == Some(&id);
-        if cancelled {
-            self.close(None, true).await;
-            return;
-        }
         if !self
             .session
             .as_ref()
             .is_some_and(|s| s.view.id == id && s.view.direction == WindowDirection::Source && s.preparing.is_some())
         {
+            return;
+        }
+        let cancelled = lock(&self.handle.snapshot).stopping(&id);
+        if cancelled {
+            self.close(None, true).await;
             return;
         }
         let Prepared {
@@ -633,6 +678,7 @@ impl Owner {
             screen,
             layout,
             geometry,
+            source_display_key,
         } = match result {
             Ok(value) => value,
             Err(error) => {
@@ -649,6 +695,7 @@ impl Owner {
         // The extended display replaces the placeholder; an RTP-anchored copy of
         // the same revision may already have arrived from the sender.
         session.view.geometry = geometry;
+        session.view.source_display_key = source_display_key;
         session.view.source_window.rect = geometry.rect;
         if let Some(geometry) = latest
             && geometry_newer(session.view.geometry, geometry)
@@ -710,11 +757,6 @@ impl Owner {
             }
             Command::Resized { id, result } => self.resized(id, result).await,
             Command::Answered { id, result } => {
-                let cancelled = lock(&self.handle.stop_request).as_ref() == Some(&id);
-                if cancelled {
-                    self.close(None, true).await;
-                    return;
-                }
                 if !self.session.as_ref().is_some_and(|s| {
                     s.view.id == id
                         && s.view.direction == WindowDirection::Source
@@ -723,7 +765,18 @@ impl Owner {
                 }) {
                     return;
                 }
+                let cancelled = lock(&self.handle.snapshot).stopping(&id);
+                if cancelled {
+                    self.close(None, true).await;
+                    return;
+                }
                 if let Err(error) = result {
+                    self.close(Some(error), true).await;
+                    return;
+                }
+                if let Some(screen) = self.session.as_ref().and_then(|s| s.screen.as_ref())
+                    && let Err(error) = verify_screen(screen).await
+                {
                     self.close(Some(error), true).await;
                     return;
                 }
@@ -733,7 +786,7 @@ impl Owner {
                 let peer = session.view.peer;
                 let geometry = session.view.geometry;
                 if self.node.link_config().map(|g| g.applied().paused).unwrap_or(true)
-                    || self.streams.send(peer, &Action::Geometry { id, geometry }).is_err()
+                    || !self.send_geometry(peer, id, geometry)
                 {
                     self.close(Some("The paired connection is unavailable".into()), false)
                         .await;
@@ -839,6 +892,7 @@ impl Owner {
                     offer_sdp: Some(sdp),
                     error: None,
                     display: self.streams.extends(peer),
+                    source_display_key: None,
                 },
                 sender: None,
                 screen: None,
@@ -895,15 +949,37 @@ impl Owner {
                 }));
             }
             Action::Close { reason, .. } => self.close(reason, false).await,
-            Action::Geometry { geometry, .. } => {
-                if let Some(session) = self.session.as_mut().filter(|s| {
-                    s.view.direction == WindowDirection::Viewer && geometry_newer(s.view.geometry, geometry)
-                }) {
+            Action::Geometry {
+                geometry,
+                source_display_key,
+                ..
+            } => {
+                let Some(session) = self
+                    .session
+                    .as_mut()
+                    .filter(|s| s.view.direction == WindowDirection::Viewer)
+                else {
+                    return;
+                };
+                let changed = geometry_newer(session.view.geometry, geometry);
+                if !changed && session.view.geometry != geometry {
+                    return;
+                }
+                let binding_changed = match accept_viewer_key(&mut session.view, source_display_key) {
+                    Ok(changed) => changed,
+                    Err(error) => {
+                        self.close(Some(error.into()), true).await;
+                        return;
+                    }
+                };
+                if changed {
                     session.drag.finish(Instant::now());
                     session.view.geometry = geometry;
                     session.view.source_window.rect = geometry.rect;
                     let id = session.view.id.clone();
                     self.input(InputCommand::WindowShareRelease { session_id: id });
+                }
+                if changed || binding_changed {
                     self.publish();
                 }
             }
@@ -960,6 +1036,10 @@ impl Owner {
         session.resizing = false;
         let resized = match result {
             Ok(resized) => resized,
+            Err(error) if error == screen::IDENTITY_LOST => {
+                self.close(Some(error), true).await;
+                return;
+            }
             Err(error) => {
                 // The display keeps its previous size and the stream continues.
                 tracing::warn!(%error, "extended display resize failed");
@@ -1026,6 +1106,13 @@ impl Owner {
         if bounds == Some(current.rect) {
             return true;
         }
+        if !session.resizing
+            && let Some(screen) = session.screen.as_ref()
+            && let Err(error) = verify_screen(screen).await
+        {
+            self.close(Some(error), true).await;
+            return false;
+        }
 
         let id = session.view.id.clone();
         let peer = session.view.peer;
@@ -1046,7 +1133,7 @@ impl Owner {
         if let Some(geometry) = next {
             tracing::info!(previous = ?current.rect, actual = ?geometry.rect,
                 revision = geometry.revision, "extended display bounds synchronized");
-            if self.streams.send(peer, &Action::Geometry { id, geometry }).is_err() {
+            if !self.send_geometry(peer, id, geometry) {
                 self.close(Some("The video connection was interrupted".into()), false)
                     .await;
             } else {
@@ -1082,7 +1169,7 @@ impl Owner {
         if session.input_active
             && session.last_input == input.sequence
             && session.view.geometry.revision == input.geometry_revision
-            && lock(&self.handle.stop_request).as_ref() != Some(&input.session_id)
+            && !lock(&self.handle.snapshot).stopping(&input.session_id)
             && self.origin_current(peer, input.origin)
         {
             self.input(InputCommand::WindowShareInput(input));
@@ -1090,7 +1177,7 @@ impl Owner {
     }
 
     async fn receive_input(&mut self, peer: DeviceId, input: WindowInput) {
-        let cancelled = lock(&self.handle.stop_request).as_ref() == Some(&input.session_id);
+        let cancelled = lock(&self.handle.snapshot).stopping(&input.session_id);
         if cancelled {
             self.close(None, true).await;
             return;
@@ -1149,10 +1236,10 @@ impl Owner {
         }
     }
     async fn captured(&mut self) {
-        let requested = lock(&self.handle.stop_request).take();
-        if requested
+        if self
+            .session
             .as_ref()
-            .is_some_and(|id| self.session.as_ref().is_some_and(|s| s.view.id == *id))
+            .is_some_and(|s| lock(&self.handle.snapshot).stopping(&s.view.id))
         {
             self.close(None, true).await;
             return;
@@ -1184,7 +1271,7 @@ impl Owner {
             }
             let peer = session.view.peer;
             self.input(InputCommand::WindowShareRelease { session_id: id.clone() });
-            if self.streams.send(peer, &Action::Geometry { id, geometry }).is_err() {
+            if !self.send_geometry(peer, id, geometry) {
                 self.close(Some("The video connection was interrupted".into()), false)
                     .await;
             } else {
@@ -1205,12 +1292,11 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
     let update_wake = Arc::new(tokio::sync::Notify::new());
     let handle = Handle {
         tx,
-        sessions: Default::default(),
+        snapshot: Default::default(),
         peers: Default::default(),
         input: Arc::downgrade(&input),
         surface_generation: Default::default(),
         surface_gate: Default::default(),
-        stop_request: Default::default(),
         wake: update_wake.clone(),
     };
     let mut changes = group.subscribe();
@@ -1436,6 +1522,7 @@ mod tests {
             offer_sdp: None,
             error: None,
             display: true,
+            source_display_key: None,
         };
         let input = WindowInput {
             session_id: id,
@@ -1489,6 +1576,61 @@ mod tests {
             drag: DragPacer::default(),
             opened: Instant::now(),
         }
+    }
+
+    const DISPLAY_KEY: &str = "12345678-90AB-CDEF-0123-456789ABCDEF";
+
+    #[test]
+    fn binding_visible_only_when_ready_and_revoked_synchronously_on_stop_or_fault() {
+        let mut snapshot = Snapshot::default();
+        let mut source = fixture().0;
+        let legacy = serde_json::to_value(&source).unwrap();
+        assert!(legacy.get("source_display_key").is_none());
+        assert_eq!(serde_json::from_value::<WindowSession>(legacy).unwrap(), source);
+        source.source_display_key = Some(DISPLAY_KEY.into());
+        source.state = WindowState::Connecting;
+        assert_eq!(snapshot.publish(&source).source_display_key, None);
+        assert_eq!(snapshot.outgoing_key(&source, true), None);
+        source.state = WindowState::Ready;
+        assert_eq!(snapshot.publish(&source), source);
+        assert_eq!(snapshot.outgoing_key(&source, false), None);
+        assert_eq!(snapshot.outgoing_key(&source, true).as_deref(), Some(DISPLAY_KEY));
+        let old = source.id.clone();
+        assert!(snapshot.stop(&old).unwrap());
+        assert_eq!(snapshot.sessions()[0].source_display_key, None);
+        assert_eq!(snapshot.publish(&source).source_display_key, None);
+        assert_eq!(snapshot.outgoing_key(&source, true), None);
+        assert!(!snapshot.stop(&old).unwrap());
+        source.id = "a".repeat(32);
+        assert_eq!(snapshot.publish(&source), source);
+        snapshot.revoke(&old);
+        assert!(snapshot.stop(&old).is_err());
+        assert_eq!(snapshot.sessions(), vec![source.clone()]);
+        snapshot.revoke(&source.id);
+        assert_eq!(snapshot.publish(&source).source_display_key, None);
+        for state in [WindowState::Closed, WindowState::Failed] {
+            source.state = state;
+            assert_eq!(Snapshot::default().publish(&source).source_display_key, None);
+        }
+    }
+
+    #[test]
+    fn viewer_binds_only_its_source_after_answer_and_never_retargets_or_echoes_the_key() {
+        let mut viewer = viewer_session().view.clone();
+        let geometry = viewer.geometry;
+        viewer.state = WindowState::Connecting;
+        assert!(!accept_viewer_key(&mut viewer, Some(DISPLAY_KEY.into())).unwrap());
+        viewer.state = WindowState::Ready;
+        assert!(accept_viewer_key(&mut viewer, Some(DISPLAY_KEY.into())).unwrap());
+        assert_eq!(viewer.geometry, geometry);
+        assert!(!accept_viewer_key(&mut viewer, Some(DISPLAY_KEY.into())).unwrap());
+        assert!(accept_viewer_key(&mut viewer, Some("11111111-1111-1111-1111-111111111111".into())).is_err());
+        let mut snapshot = Snapshot::default();
+        assert_eq!(snapshot.publish(&viewer), viewer);
+        assert_eq!(snapshot.outgoing_key(&viewer, true), None);
+        let mut source = fixture().0;
+        assert!(!accept_viewer_key(&mut source, Some(DISPLAY_KEY.into())).unwrap());
+        assert_eq!(source.source_display_key, None);
     }
 
     #[test]

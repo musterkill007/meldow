@@ -73,6 +73,18 @@ impl WindowStreams {
     pub fn display_refresh(&self, peer: DeviceId) -> bool {
         self.agreed(peer, oink_foundation::window_share::REFRESH_CAPABILITY)
     }
+    pub fn display_key(&self, peer: DeviceId) -> bool {
+        self.extends(peer) && self.agreed(peer, oink_foundation::window_share::DISPLAY_KEY_CAPABILITY)
+    }
+    fn permits(&self, peer: DeviceId, action: &Action) -> bool {
+        match action {
+            Action::Geometry {
+                source_display_key: Some(_),
+                ..
+            } => self.display_key(peer),
+            _ => true,
+        }
+    }
     pub fn flexible_video(&self, peer: DeviceId) -> bool {
         self.agreed(peer, oink_foundation::window_share::FLEXIBLE_VIDEO_CAPABILITY)
     }
@@ -84,7 +96,7 @@ impl WindowStreams {
         self.peers.keys().copied().filter(|p| self.extends(*p)).collect()
     }
     pub fn send(&mut self, peer: DeviceId, action: &Action) -> Result<(), PostError> {
-        if self.paused || !self.supported(peer) {
+        if self.paused || !self.supported(peer) || !self.permits(peer, action) {
             return Err(PostError::Closed);
         }
         let bytes = v1::frame::encode(
@@ -155,6 +167,9 @@ impl WindowStreams {
                 delivered.retain(|(p, _)| *p != peer);
             }
         }
+        // Optional fields live inside the opaque W0 record, outside the v1
+        // decoder. Check its negotiated extensions on this exact live link.
+        delivered.retain(|(peer, action)| self.permits(*peer, action));
         delivered
     }
     pub fn take_closed(&mut self) -> Vec<DeviceId> {

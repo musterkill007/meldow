@@ -17,6 +17,8 @@ pub const MAX_SDP_BYTES: usize = 8 * 1024;
 pub const FLEXIBLE_VIDEO_CAPABILITY: &str = "oink.display-geometry/1";
 /// Peers with this capability accept a refresh rate in ViewerSize.
 pub const REFRESH_CAPABILITY: &str = "oink.display-refresh/1";
+/// The source may identify its virtual display in the acknowledged geometry.
+pub const DISPLAY_KEY_CAPABILITY: &str = "meldow.display-key/1";
 pub const DEFAULT_VIDEO_FPS: u32 = 60;
 pub const MAX_VIDEO_FPS: u32 = 240;
 pub const MAX_VIDEO_EDGE: u32 = 4096;
@@ -29,6 +31,16 @@ pub const DEFAULT_SCREEN_POINTS: (u32, u32) = (1600, 900);
 
 pub fn valid_session_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Exact CFUUID spelling is retained for matching the owner's DisplayInfo.key.
+pub fn valid_source_display_key(key: &str) -> bool {
+    key.len() == 36
+        && key != "00000000-0000-0000-0000-000000000000"
+        && key.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -247,6 +259,10 @@ pub struct WindowSession {
     /// The session shows the source Mac's extended display rather than one window.
     #[serde(default)]
     pub display: bool,
+    /// Owned by this device for Source sessions, by `peer` for Viewer sessions.
+    /// Only exposed while a dedicated display is ready and its binding is live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_display_key: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

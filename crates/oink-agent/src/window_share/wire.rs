@@ -19,6 +19,8 @@ pub(crate) enum Action {
     Geometry {
         id: String,
         geometry: WindowGeometry,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_display_key: Option<String>,
     },
     /// Viewer → source: the picture area the extended display should match.
     ViewerSize {
@@ -51,7 +53,11 @@ impl Action {
                     window, geometry, sdp, ..
                 } => window.valid() && geometry.valid() && valid_sdp(sdp),
                 Self::Answer { sdp, .. } => valid_sdp(sdp),
-                Self::Geometry { geometry, .. } => geometry.valid(),
+                Self::Geometry {
+                    geometry,
+                    source_display_key,
+                    ..
+                } => geometry.valid() && source_display_key.as_deref().is_none_or(valid_source_display_key),
                 Self::ViewerSize { size, .. } => size.valid(),
                 Self::Input { input } => input.valid(),
                 Self::Close { reason, .. } => reason.as_ref().is_none_or(|r| r.len() <= 1024),
@@ -85,6 +91,43 @@ pub(crate) fn decode(message: Message) -> v1::Result<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn geometry_keeps_legacy_shape_and_rejects_surrogate_display_keys() {
+        let geometry = WindowGeometry {
+            revision: 1,
+            rtp_timestamp: None,
+            rect: WindowRect {
+                x: 10.,
+                y: -10.,
+                width: 640.,
+                height: 480.,
+            },
+            width: 640,
+            height: 480,
+        };
+        let action = |key: Option<&str>| Action::Geometry {
+            id: "0123456789abcdef0123456789abcdef".into(),
+            geometry,
+            source_display_key: key.map(str::to_owned),
+        };
+        let legacy = serde_json::to_value(action(None)).unwrap();
+        assert!(legacy.get("source_display_key").is_none());
+        assert_eq!(serde_json::from_value::<Action>(legacy).unwrap(), action(None));
+        let modern = action(Some("12345678-90aB-Cdef-0123-456789ABCDEF"));
+        assert_eq!(decode(encode(&modern).unwrap()).unwrap(), modern);
+        for invalid in [
+            "",
+            "42",
+            "10,-10",
+            "Extended display",
+            "00000000-0000-0000-0000-000000000000",
+            "12345678-90ab-cdef-0123-456789ABCDEG",
+            "0123456789abcdef0123456789abcdef",
+        ] {
+            assert!(encode(&action(Some(invalid))).is_err());
+        }
+    }
+
     #[test]
     fn window_share_requires_its_optional_capability_without_expanding_baseline() {
         use v1::{
