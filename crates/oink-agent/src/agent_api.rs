@@ -3,6 +3,8 @@
 //! 命令可能阻塞（等网络）：异步的组网调用放到服务进程的运行时上执行，调用线程用通道等待结果，
 //! 所以可以从任意线程调用（界面在后台线程、命令行在主线程、本机 IPC 在阻塞线程池里）。
 
+mod display_access;
+
 use std::future::Future;
 
 use crate::config::SpeedMode;
@@ -800,6 +802,17 @@ fn check_size(s: Size) -> ApiResult<()> {
 }
 
 impl AgentApi for Node {
+    fn window_display_access(&self) -> ApiResult<Vec<DisplayAccess>> {
+        self.display_access()
+    }
+    fn set_window_display_access(
+        &self,
+        peer: DeviceKey,
+        scope: String,
+        allowed: bool,
+    ) -> ApiResult<Vec<DisplayAccess>> {
+        self.change_display_access(peer, &scope, allowed)
+    }
     fn window_share_peers(&self) -> ApiResult<Vec<DeviceKey>> {
         Ok(self
             .inner

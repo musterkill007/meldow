@@ -52,6 +52,9 @@ pub struct Settings {
     pub hotkeys: Option<Vec<crate::api::Hotkey>>,
     pub clipboard: Option<oink_clipboard::policy::Settings>,
     pub file_provider_placeholder_pool: bool,
+    /// Local-only consent for a paired display to request this desktop.
+    /// Scope is the digest of this group and the two signed membership records.
+    pub(crate) display_request_scopes: Vec<String>,
     pub received_files_cleanup: crate::api::ReceivedFilesCleanup,
     pub log_level: LogLevel,
     pub log_max_mb: LogMaxMb,
@@ -97,6 +100,7 @@ impl Default for Settings {
             hotkeys: Some(crate::agent_api::default_hotkeys()),
             clipboard: Some(crate::clip::default_settings()),
             file_provider_placeholder_pool: true,
+            display_request_scopes: Vec::new(),
             received_files_cleanup: Default::default(),
             log_level: LogLevel::Info,
             log_max_mb: LogMaxMb::default(),

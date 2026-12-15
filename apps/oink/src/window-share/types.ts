@@ -24,6 +24,8 @@ export interface WindowSession {
   error: string | null;
   /** The source Mac's whole extended display; false for one window from an older Mac. */
   display: boolean;
+  /** System display UUID on the desktop source, valid for this live session only. */
+  source_display_key?: string | null;
 }
 export interface ViewerBounds {
   rect: WindowRect;

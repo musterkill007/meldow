@@ -454,6 +454,7 @@ impl Owner {
                     facts,
                     added_by: Some(member.issuer),
                     added_at_ms: member.issued_ms,
+                    membership: member.add,
                     last_connected_ms: self
                         .presence
                         .last_connected(self.state.roster().anchor().group, member.device),

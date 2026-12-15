@@ -423,6 +423,17 @@ impl RemoteApi {
 }
 
 impl AgentApi for RemoteApi {
+    fn window_display_access(&self) -> ApiResult<Vec<DisplayAccess>> {
+        self.call(Request::WindowDisplayAccess)
+    }
+    fn set_window_display_access(
+        &self,
+        peer: DeviceKey,
+        scope: String,
+        allowed: bool,
+    ) -> ApiResult<Vec<DisplayAccess>> {
+        self.call(Request::SetWindowDisplayAccess { peer, scope, allowed })
+    }
     fn window_share_peers(&self) -> ApiResult<Vec<DeviceKey>> {
         self.call(Request::WindowSharePeers)
     }

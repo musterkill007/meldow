@@ -191,6 +191,11 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
     if value.direction != WindowDirection::Viewer || !oink_foundation::window_share::valid_session_id(&value.id) {
         return;
     }
+    // The requesting display waits for the source's offer. A connecting
+    // placeholder has no media and must not open a blank native viewer.
+    if value.state == WindowState::Connecting && value.offer_sdp.is_none() {
+        return;
+    }
     let (label, create, native_geometry) = {
         let registry = app.state::<Viewers>();
         if registry

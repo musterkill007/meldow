@@ -1798,9 +1798,31 @@ pub struct SubscriptionId(pub u64);
 
 // ───────────────────────────── trait ─────────────────────────────
 
+/// The local user can authorize a particular paired display. Stale UI actions
+/// cannot grant access after either side leaves and rejoins a group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayAccess {
+    pub peer: DeviceKey,
+    pub scope: String,
+    pub allowed: bool,
+}
+
 /// 界面调用服务进程的接口。实现必须线程安全；命令可能阻塞（例如 `connect_by_ip` 等待网络），
 /// 界面在后台线程调用。
 pub trait AgentApi: Send + Sync {
+    fn window_display_access(&self) -> ApiResult<Vec<DisplayAccess>> {
+        Ok(Vec::new())
+    }
+    fn set_window_display_access(
+        &self,
+        _peer: DeviceKey,
+        _scope: String,
+        _allowed: bool,
+    ) -> ApiResult<Vec<DisplayAccess>> {
+        Err(ApiError::Unsupported {
+            message: "Display requests unavailable".into(),
+        })
+    }
     /// Paired devices that can show this Mac's extended display.
     fn window_share_peers(&self) -> ApiResult<Vec<DeviceKey>> {
         Ok(Vec::new())
@@ -2150,6 +2172,12 @@ pub trait AgentApi: Send + Sync {
 #[serde(tag = "method", content = "params", rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)]
 pub enum Request {
+    WindowDisplayAccess,
+    SetWindowDisplayAccess {
+        peer: DeviceKey,
+        scope: String,
+        allowed: bool,
+    },
     WindowSharePeers,
     WindowShareStart {
         peer: DeviceKey,
@@ -2472,6 +2500,7 @@ pub enum Request {
 #[serde(untagged)]
 #[allow(clippy::large_enum_variant)]
 pub enum Reply {
+    WindowDisplayAccess(Vec<DisplayAccess>),
     WindowSharePeers(Vec<DeviceKey>),
     WindowShareSession(oink_foundation::window_share::WindowSession),
     WindowShareSessions(Vec<oink_foundation::window_share::WindowSession>),
@@ -2535,6 +2564,10 @@ pub fn dispatch<A: AgentApi + ?Sized>(api: &A, req: Request) -> ApiResult<Reply>
     use Request as R;
     let unit = |r: ApiResult<()>| r.map(|()| Reply::Unit);
     match req {
+        R::WindowDisplayAccess => api.window_display_access().map(Reply::WindowDisplayAccess),
+        R::SetWindowDisplayAccess { peer, scope, allowed } => api
+            .set_window_display_access(peer, scope, allowed)
+            .map(Reply::WindowDisplayAccess),
         R::WindowSharePeers => api.window_share_peers().map(Reply::WindowSharePeers),
         R::WindowShareStart { peer } => api.window_share_start(peer).map(Reply::WindowShareSession),
         R::WindowShareSessions => api.window_share_sessions().map(Reply::WindowShareSessions),

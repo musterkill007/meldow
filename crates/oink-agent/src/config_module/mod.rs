@@ -63,6 +63,8 @@ pub struct MemberInfo {
     pub facts: Option<Arc<dto::DeviceFacts>>,
     pub added_by: Option<DeviceId>,
     pub added_at_ms: u64,
+    /// Signed add-record digest. A removed device that rejoins gets a new record.
+    pub(crate) membership: [u8; 32],
     /// Most recent local live-link observation, refreshed on the offline transition.
     pub last_connected_ms: Option<u64>,
     pub address_stale: bool,

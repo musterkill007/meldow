@@ -3,7 +3,12 @@ import { transport } from '../api/transport';
 import type { PresentedRate } from './presented';
 import type { NativeStatus, ViewerBounds, WindowSession } from './types';
 
+export interface DisplayAccess { peer: string; scope: string; allowed: boolean }
+
 export const windowShare = {
+  access: () => call<DisplayAccess[]>('window_display_access'),
+  setAccess: (peer: string, scope: string, allowed: boolean) =>
+    call<DisplayAccess[]>('set_window_display_access', { peer, scope, allowed }),
   /** Paired devices that can show this Mac's extended display. */
   peers: () => call<string[]>('window_share_peers'),
   /** Opens an empty extended display shown on `peer`. */
