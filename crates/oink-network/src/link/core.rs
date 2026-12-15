@@ -1467,6 +1467,12 @@ impl Core {
             },
         );
         self.effects.push_back(Effect::PathChanged { link: id, old });
+        // A path that became direct after admission opens exactly the same
+        // one-hop routes as a newly admitted direct neighbor. Reuse pending
+        // requests and their original deadlines, including at the relay.
+        if let Some(connection) = self.ready_direct(peer) {
+            self.relay_neighbor_ready(connection, now);
+        }
     }
     fn candidate_waiting_for_path(&self, connection: ConnectionId, candidate: &Candidate) -> bool {
         // Selection can finish while a prior relay install is still pending.

@@ -1,5 +1,7 @@
 use super::*;
 
+mod mesh_recovery;
+
 struct Rig {
     nodes: Vec<Core>,
     connections: HashMap<ConnectionId, (usize, usize)>,

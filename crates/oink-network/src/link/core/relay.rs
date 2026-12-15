@@ -12,6 +12,17 @@ pub(super) struct Nomination {
     pub request: Request,
     pub reservation: RelayReservation,
 }
+impl Nomination {
+    /// One request is fanned out through multiple neighbors. Only its
+    /// selected local hop can withdraw this particular reservation.
+    fn local_hop(self, local: Boot) -> ConnectionId {
+        if self.request.id.source_boot == local {
+            self.reservation.source_connection
+        } else {
+            self.reservation.target_connection
+        }
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub(super) struct PendingRequest {
     connection: ConnectionId,
@@ -199,6 +210,7 @@ impl Core {
     }
     pub(super) fn relay_connection_lost(&mut self, connection: ConnectionId) {
         self.pending_relay.retain(|p| p.connection != connection);
+        self.nominations.retain(|_, n| n.local_hop(self.boot) != connection);
         let mut index = 0;
         while index < self.transit.len() {
             let t = self.transit[index];
@@ -423,7 +435,8 @@ impl Core {
                     self.close_transit(t);
                     self.send(t.other(connection).expect("endpoint"), 0, message.clone());
                 }
-                self.nominations.retain(|_, n| n.request.id != request_id);
+                self.nominations
+                    .retain(|_, n| n.request.id != request_id || n.local_hop(self.boot) != connection);
                 true
             }
             _ => false,
@@ -481,6 +494,12 @@ impl Core {
                 return;
             }
             if self.nominations.get(&source.device_id).is_some_and(|n| {
+                // As follower we may already have received the arbiter's
+                // nomination for our outbound request. A crossed inbound
+                // request cannot replace it while its Install is in flight.
+                if n.request.id.source_boot == self.boot && !self.arbiter(source.device_id) {
+                    return now < n.request.deadline;
+                }
                 n.request.id.source_boot == source
                     && (round < n.request.round
                         || round == n.request.round && (n.request.id != request_id || n.reservation != reservation))
