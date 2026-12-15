@@ -9,6 +9,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = {'.git', 'target', 'node_modules', 'dist', 'build', 'evidence',
             '.release-tools', '__pycache__', '.DS_Store', '.claude', 'AGENTS.md', 'CLAUDE.md'}
+EXCLUDED_ROOTS = {'docs', 'scripts', 'tools', 'work'}
 PRODUCT_DOCUMENTS = {'README.md', 'README.zh-CN.md', 'README.ja.md', 'README.ko.md',
                      'PRIVACY.md', 'PRIVACY.zh-CN.md', 'PRIVACY.ja.md', 'PRIVACY.ko.md',
                      'LICENSE-ADDITIONAL-TERMS.md', 'THIRD_PARTY_LICENSES.md',
@@ -24,7 +25,7 @@ def product_source(relative):
         # Tauri emits IDE permission schemas during compilation. Archives have
         # no Git ignore engine, so exclude this generated directory explicitly.
         return False
-    if path.parts[0] in ('docs', 'scripts', 'tools'):
+    if path.parts[0] in EXCLUDED_ROOTS:
         return False
     if path.suffix.lower() == '.md' and path.parts[0] != 'licenses':
         return relative in PRODUCT_DOCUMENTS
@@ -51,7 +52,8 @@ def source_inventory(root=ROOT):
     if paths is None:
         paths = []
         for directory, dirs, files in os.walk(root):
-            dirs[:] = sorted(d for d in dirs if d not in EXCLUDED)
+            dirs[:] = sorted(d for d in dirs if d not in EXCLUDED and
+                             not (Path(directory) == root and d in EXCLUDED_ROOTS))
             paths.extend((Path(directory) / name).relative_to(root).as_posix()
                          for name in files + [d for d in dirs if (Path(directory) / d).is_symlink()])
     entries = []
@@ -66,6 +68,13 @@ def source_inventory(root=ROOT):
         entries.append({'path': relative, 'mode': mode, 'size': len(data),
                         'sha256': hashlib.sha256(data).hexdigest()})
     return sorted(entries, key=lambda item: item['path'].encode('utf-8'))
+
+
+def hash_source_entry(result, relative, mode, data):
+    """Use the same framing for the build directory and the offline archive."""
+    result.update(relative.encode('utf-8') + b'\0' + mode.encode('ascii') + b'\0')
+    result.update(str(len(data)).encode('ascii') + b'\0')
+    result.update(data)
 
 
 def source_tree_sha256(root=ROOT, inventory=None):
@@ -92,8 +101,7 @@ def source_tree_sha256(root=ROOT, inventory=None):
         data = os.fsencode(os.readlink(path)) if path.is_symlink() else path.read_bytes()
         if len(data) != entry['size'] or hashlib.sha256(data).hexdigest() != entry['sha256']:
             raise RuntimeError(f'Source changed: {relative}')
-        result.update(relative.encode('utf-8') + b'\0' + entry['mode'].encode('ascii') + b'\0')
-        result.update(str(len(data)).encode('ascii') + b'\0' + data)
+        hash_source_entry(result, relative, entry['mode'], data)
     return result.hexdigest()
 
 

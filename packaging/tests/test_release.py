@@ -28,6 +28,41 @@ class PublicRelease(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
 
+        notices = tempfile.TemporaryDirectory()
+        self.addCleanup(notices.cleanup)
+        self.notices = Path(notices.name)
+        source = patch.object(R, 'ROOT', self.notices)
+        source.start()
+        self.addCleanup(source.stop)
+        for name, (contact, retention, unit) in R.REPORT_DISCLOSURES.items():
+            (self.notices / name).write_text(
+                f'- {contact}privacy@fixture.internal\n- {retention}30{unit}\n', encoding='utf-8')
+
+    def test_reporting_requires_a_visible_contact_and_same_retention_in_every_notice(self):
+        env = dict(MELDOW_REPORT_DSN=DSN, MELDOW_REPORT_REGION='eu')
+        for name in R.REPORT_DISCLOSURES:
+            path = self.notices / name
+            original = path.read_text(encoding='utf-8')
+            for invalid in ('', original.replace('30', '90'), original.replace('30', '0'),
+                            original.replace('privacy@fixture.internal', 'unconfigured'),
+                            original.replace('privacy@fixture.internal', 'name@example.com')):
+                with self.subTest(name=name):
+                    path.write_text(invalid, encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'privacy contact'):
+                        R.inputs('28', env)
+                    self.assertFalse(R.inputs('28', {}))
+            path.write_text(original, encoding='utf-8')
+
+    @staticmethod
+    def mock_export(output, commit, *, version, tree):
+        if (commit, version, tree) != (COMMIT, '0.1.0', TREE):
+            raise AssertionError('wrong source binding')
+        output.mkdir()
+        path = output / (R.source_archive.stem(version, commit) + '.tar.gz')
+        path.write_bytes(b'fixture archive')
+        (output / 'SHA256SUMS').write_bytes(f'{digest(path)}  {path.name}\n'.encode())
+        return dict(name=path.name, sha256=digest(path), size=path.stat().st_size)
+
     def test_reporting_and_signpath_are_each_optional_but_must_be_valid_if_set(self):
         env = dict(MELDOW_REPORT_DSN=DSN, MELDOW_REPORT_REGION='eu')
         self.assertFalse(R.reporting_configured({'OINK_REPORT_DSN': DSN, 'OINK_REPORT_REGION': 'eu'}))
@@ -71,15 +106,18 @@ class PublicRelease(unittest.TestCase):
             previous = Path.cwd()
             try:
                 os.chdir(p)
-                assets=R.assemble(p/'download',p/'final',28,COMMIT)
+                with patch.object(R.source_archive, 'export', self.mock_export):
+                    assets=R.assemble(p/'download',p/'final',28,COMMIT)
             finally:
                 os.chdir(previous)
-            self.assertEqual({x.suffix for x in assets},{'.dmg','.zip','.msi','.json',''})
-            self.assertEqual(len(list((p/'final').iterdir())),5)
+            self.assertEqual({x.suffix for x in assets},{'.dmg','.zip','.msi','.json','.gz',''})
+            self.assertEqual(len(list((p/'final').iterdir())),6)
             self.assertFalse((p/'final/update.json').exists())
             release=json.loads((p/'final/release.json').read_text())
             self.assertEqual({a['name'] for a in release['artifacts']},
                              {a.name for a in assets if a.suffix in ('.dmg','.zip','.msi')})
+            self.assertEqual(release['source_archive']['name'], next(a.name for a in assets if a.suffix=='.gz'))
+            self.assertIn(release['source_archive']['name'], (p/'final/SHA256SUMS').read_text())
             self.assertNotIn('update.json', (p/'final/SHA256SUMS').read_text())
             for line in (p/'final/SHA256SUMS').read_text().splitlines():
                 sha,name=line.split('  ');self.assertEqual(sha,digest(p/'final'/name))
@@ -123,16 +161,43 @@ class PublicRelease(unittest.TestCase):
 
     @patch.dict(os.environ, GITHUB_REPOSITORY='example/meldow')
     @patch.object(feed, 'configuration', return_value={'repository': 'example/meldow'})
-    def test_publish_is_draft_targeted_and_refuses_different_existing_tag(self, _config):
+    @patch.object(R, 'source_tree_sha256', return_value=TREE)
+    def test_publish_is_draft_targeted_and_refuses_different_existing_tag(self, _hash, _config):
         with tempfile.TemporaryDirectory() as tmp:
-            p=Path(tmp);(p/'release.json').write_text(json.dumps(dict(product='Meldow',built_commit=COMMIT,artifacts=[dict(name='x.dmg'),dict(name='x.msi')])))
-            with patch.object(R.subprocess,'check_output',return_value=''),patch.object(R.subprocess,'run') as run:
-                R.publish(p,COMMIT,Path('notes.txt'));cmd=run.call_args.args[0]
-                self.assertIn('--draft',cmd);self.assertEqual(cmd[cmd.index('--target')+1],COMMIT)
+            p = Path(tmp)
+            for platform in ('macos','windows'):
+                self.package(p/'packages', platform)
+                R.stage(p/'packages', p/'download'/platform, platform, 28, COMMIT)
+            final = p/'final'
+            with patch.object(R.source_archive, 'export', self.mock_export):
+                assets = R.assemble(p/'download', final, 28, COMMIT)
+            source = next(a for a in assets if a.suffix == '.gz')
+            with patch.object(R.source_archive, 'verify') as verify, \
+                    patch.object(R.subprocess, 'check_output', return_value='') as remote, \
+                    patch.object(R.subprocess, 'run') as run:
+                R.publish(final, COMMIT, Path('notes.txt'))
+                verify.assert_called_once_with(source, COMMIT, '0.1.0', TREE)
+                cmd = run.call_args.args[0]
+                self.assertIn('--draft', cmd)
+                self.assertEqual(cmd[cmd.index('--target')+1], COMMIT)
                 self.assertEqual(cmd[cmd.index('--repo')+1], 'example/meldow')
-                self.assertEqual(len(cmd[-4:]),4)
-            with patch.object(R.subprocess,'check_output',return_value='c'*40+'\trefs/tags/v0.1.0\n'),patch.object(R.subprocess,'run') as run:
-                with self.assertRaisesRegex(ValueError,'different'):R.publish(p,COMMIT,Path('notes.txt'))
+                self.assertEqual(cmd[-len(assets):], list(map(str, assets)))
+                run.reset_mock()
+                remote.return_value = 'c'*40 + '\trefs/tags/v0.1.0\n'
+                with self.assertRaisesRegex(ValueError,'different'):
+                    R.publish(final, COMMIT, Path('notes.txt'))
+                run.assert_not_called()
+                remote.reset_mock()
+                for path in (source, final / 'SHA256SUMS', next(a for a in assets if a.suffix=='.msi')):
+                    previous = path.read_bytes()
+                    path.write_bytes(b'changed')
+                    with self.assertRaisesRegex(ValueError, 'mismatch'):
+                        R.publish(final, COMMIT, Path('notes.txt'))
+                    path.write_bytes(previous)
+                source.unlink()
+                with self.assertRaisesRegex(ValueError, 'mismatch'):
+                    R.publish(final, COMMIT, Path('notes.txt'))
+                remote.assert_not_called()
                 run.assert_not_called()
 
     def test_notarization_secrets_missing_fail_before_keychain_commands(self):

@@ -42,7 +42,7 @@ class Provenance(unittest.TestCase):
         for path in ('.claude/agents/developer.md', 'AGENTS.md', 'CLAUDE.md',
                      'RELEASING.md', 'docs/release/packaging.md', 'docs/nested/example.md', 'docs/example.md', 'build-support/update/README.md',
                      'crates/example/README.md', 'scripts/dev.sh', 'tools/probe/main.swift',
-                     'target/output', 'evidence/check.json'):
+                     'target/output', 'evidence/check.json', 'work/signing/private.p12'):
             self.assertFalse(P.product_source(path), path)
 
     def test_localized_readmes_link_to_exported_privacy_and_license_files(self):
@@ -76,7 +76,7 @@ class Provenance(unittest.TestCase):
             root = Path(temp)
             (root / 'z').write_bytes(b'last\0bytes')
             (root / 'a').write_bytes(b'first')
-            for directory in ('build', 'target', '.git', 'evidence', 'node_modules'):
+            for directory in ('build', 'target', '.git', 'evidence', 'node_modules', 'work'):
                 (root / directory).mkdir()
                 (root / directory / 'ignored').write_bytes(b'not source')
             # A .git file/directory only selects Git inventory for actual repos.

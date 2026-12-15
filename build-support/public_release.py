@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage verified installers, Sparkle archive and public release metadata."""
+"""Stage verified installers, Sparkle, corresponding source and public metadata."""
 import argparse
 import json
 import os
@@ -8,7 +8,8 @@ import re
 import shutil
 import subprocess
 from identity import IDENTITY
-from provenance import digest, source_tree_sha256
+from provenance import ROOT, digest, source_tree_sha256
+import source_archive
 from update.feed import workflow_repository
 
 
@@ -20,6 +21,34 @@ def reporting_configured(environment):
     if region != 'eu' or not re.fullmatch(r'https://[a-fA-F0-9]{32}@o[0-9]+\.ingest\.de\.sentry\.io/[0-9]+', dsn):
         raise ValueError('Meldow reporting requires a valid EU configuration')
     return True
+
+
+# Localized, user-visible list items in the same notices embedded by the app.
+REPORT_DISCLOSURES = {
+    'PRIVACY.md': ('Privacy contact: ', 'Report retention: ', ' days'),
+    'PRIVACY.zh-CN.md': ('隐私联系邮箱：', '报告保留期限：', ' 天'),
+    'PRIVACY.ja.md': ('個人情報の問い合わせ先：', 'レポートの保存期間：', ' 日'),
+    'PRIVACY.ko.md': ('개인정보 문의처: ', '보고서 보관 기간: ', '일'),
+}
+
+
+def require_report_notice(configured):
+    if not configured:
+        return
+    disclosures = set()
+    for name, (contact, retention, units) in REPORT_DISCLOSURES.items():
+        lines = (ROOT / name).read_text(encoding='utf-8').splitlines()
+        emails = [s.removeprefix('- ' + contact) for s in lines if s.startswith('- ' + contact)]
+        days = [s.removeprefix('- ' + retention) for s in lines if s.startswith('- ' + retention)]
+        if (len(emails) != 1 or len(days) != 1
+                or not re.fullmatch(r'[a-zA-Z0-9_.+-]+@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}', emails[0])
+                or re.search(r'(?:@|\.)(?:example\.(?:com|org|net)|invalid|example|test)$', emails[0], re.I)
+                or not re.fullmatch('[1-9][0-9]*' + re.escape(units), days[0])):
+            raise ValueError(f'reporting requires privacy contact and retention in {name}: '
+                             f'"- {contact}<email>" and "- {retention}<number>{units}"')
+        disclosures.add((emails[0], days[0].removesuffix(units)))
+    if len(disclosures) != 1:
+        raise ValueError('reporting privacy contact and retention differ across languages')
 
 
 def verify_reporting(proof, record):
@@ -35,7 +64,7 @@ def inputs(build, environment):
         raise ValueError('reserve a monotonically increasing build in 28..2147483647')
     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', IDENTITY['version']):
         raise ValueError('public release requires a stable product version')
-    reporting_configured(environment)
+    require_report_notice(reporting_configured(environment))
     names = ['SIGNPATH_API_TOKEN', 'SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG']
     supplied = [bool(environment.get(n)) for n in names]
     if any(supplied) and not all(supplied):
@@ -65,17 +94,19 @@ def stage(packages, output, platform, build, commit):
     if not re.fullmatch('[0-9a-f]{40}', commit):
         raise ValueError('full built commit required')
     proof = json.loads((path.parent / 'report-configuration-check.json').read_text())
-    if verify_reporting(proof, record) != reporting_configured(os.environ):
+    configured = verify_reporting(proof, record)
+    if configured != reporting_configured(os.environ):
         raise ValueError('production reporting configuration mismatch')
+    require_report_notice(configured)
     if platform == 'macos':
         if not record.get('notarized') or not all(record['notarization'][k].get('stapled') and record['notarization'][k]['status'] == 'Accepted' for k in ['app', 'dmg']):
             raise ValueError('app and DMG must be Accepted and stapled')
         if record.get('launch_smoke', {}).get('status') != 'passed' or not record['launch_smoke'].get('signed') or record['launch_smoke'].get('seconds') != 10:
             raise ValueError('signed launch smoke required')
-    output.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=False)
     for artifact in record['artifacts']:
         source = path.parent / artifact['name']
-        if Path(artifact['name']).name != artifact['name'] or digest(source) != artifact['sha256'] or source.stat().st_size != artifact['size']:
+        if source.is_symlink() or Path(artifact['name']).name != artifact['name'] or digest(source) != artifact['sha256'] or source.stat().st_size != artifact['size']:
             raise ValueError('package artifact hash/size mismatch')
         if source.suffix in ('.dmg', '.msi', '.zip'):
             shutil.copy2(source, output / source.name)
@@ -89,7 +120,8 @@ def stage(packages, output, platform, build, commit):
 def assemble(downloads, output, build, commit):
     records = {}
     artifacts = []
-    output.mkdir(parents=True, exist_ok=True)
+    sources = []
+    tree = source_tree_sha256()
     for platform, suffix in [('macos', '.dmg'), ('windows', '.msi')]:
         paths = list(downloads.rglob(f'release-{platform}.json'))
         if len(paths) != 1:
@@ -97,7 +129,7 @@ def assemble(downloads, output, build, commit):
         path = paths[0]; record = json.loads(path.read_text(encoding='utf-8-sig'))
         if record.get('product') != IDENTITY['name']:
             raise ValueError('different package product')
-        if (record['version'], record['build'], record['built_commit'], record['source_tree_sha256']) != (IDENTITY['version'], build, commit, source_tree_sha256()):
+        if (record['version'], record['build'], record['built_commit'], record['source_tree_sha256']) != (IDENTITY['version'], build, commit, tree):
             raise ValueError('platform packages do not share the built source/version/build')
         if platform == 'macos' and not record.get('notarized'):
             raise ValueError('Mac notarization missing')
@@ -109,21 +141,69 @@ def assemble(downloads, output, build, commit):
             raise ValueError('Mac DMG + ZIP and Windows MSI required')
         for a in record['artifacts']:
             source = path.parent / a['name']
-            if Path(a['name']).name != a['name'] or digest(source) != a['sha256'] or source.stat().st_size != a['size']:
+            if source.is_symlink() or Path(a['name']).name != a['name'] or digest(source) != a['sha256'] or source.stat().st_size != a['size']:
                 raise ValueError('final package hash/size mismatch')
-            shutil.copy2(source, output / source.name)
+            sources.append(source)
             artifacts.append(a)
         records[platform] = record
+    require_report_notice(records['macos']['reporting']['configured'])
+    # Keep the installer lists stable for both updater parsers.
+    archive = source_archive.export(output, commit, version=IDENTITY['version'], tree=tree)
+    for source in sources:
+        shutil.copy2(source, output / source.name)
     release = dict(schema=1, product=IDENTITY['name'], version=IDENTITY['version'], build=build,
-                   built_commit=commit, source_tree_sha256=source_tree_sha256(), platforms=records, artifacts=artifacts)
+                   built_commit=commit, source_tree_sha256=tree, platforms=records,
+                   artifacts=artifacts, source_archive=archive)
     record_path = output / 'release.json'
     record_path.write_text(json.dumps(release, indent=2) + '\n')
-    (output / 'SHA256SUMS').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in [*(output / a['name'] for a in artifacts), record_path]))
-    return [output / a['name'] for a in artifacts] + [record_path, output / 'SHA256SUMS']
+    with (output / 'SHA256SUMS').open('a', encoding='ascii', newline='\n') as checksums:
+        for path in [*(output / a['name'] for a in artifacts), record_path]:
+            checksums.write(f'{digest(path)}  {path.name}\n')
+    return [output / a['name'] for a in artifacts] + [output / archive['name'], record_path, output / 'SHA256SUMS']
+
+
+def release_files(directory, commit):
+    metadata = directory / 'release.json'
+    checksums = directory / 'SHA256SUMS'
+    if metadata.is_symlink() or checksums.is_symlink():
+        raise ValueError('release metadata must be regular files')
+    record = json.loads(metadata.read_bytes())
+    if (record.get('product') != IDENTITY['name'] or record.get('built_commit') != commit
+            or record.get('version') != IDENTITY['version'] or record.get('source_tree_sha256') != source_tree_sha256()):
+        raise ValueError('release source differs from built commit')
+    platform_assets = []
+    reporting = set()
+    for platform, suffixes in [('macos', ['.dmg', '.zip']), ('windows', ['.msi'])]:
+        package = record['platforms'][platform]
+        if (any(package[k] != record[k] for k in ('product', 'version', 'build', 'built_commit', 'source_tree_sha256'))
+                or sorted(Path(item['name']).suffix for item in package['artifacts']) != suffixes):
+            raise ValueError('inconsistent release platform')
+        platform_assets.extend(package['artifacts'])
+        reporting.add(verify_reporting(package['reporting'], package))
+    if len(reporting) != 1 or record['artifacts'] != platform_assets:
+        raise ValueError('inconsistent release assets or reporting')
+    require_report_notice(True in reporting)
+    archive = record.get('source_archive')
+    if not archive or archive['name'] != source_archive.stem(record['version'], commit) + '.tar.gz':
+        raise ValueError('missing corresponding source archive')
+    lines = []
+    for asset in [archive, *platform_assets]:
+        name = asset['name']
+        path = directory / name
+        if (not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', name) or path.is_symlink() or not path.is_file()
+                or path.stat().st_size != asset['size'] or digest(path) != asset['sha256']):
+            raise ValueError('release asset hash/size mismatch')
+        lines.append(f"{asset['sha256']}  {name}\n")
+    lines.append(f'{digest(metadata)}  release.json\n')
+    if checksums.read_bytes() != ''.join(lines).encode('ascii'):
+        raise ValueError('release checksum list mismatch')
+    source_archive.verify(directory / archive['name'], commit, record['version'], record['source_tree_sha256'])
+    return [directory / item['name'] for item in [*platform_assets, archive]] + [metadata, checksums]
 
 
 def publish(directory, commit, notes):
     repo = workflow_repository()
+    files = release_files(directory, commit)
     tag = 'v' + IDENTITY['version']
     # --target only controls creation of a missing tag. Never attach these
     # installers to an already-existing tag that points at different sources.
@@ -133,10 +213,6 @@ def publish(directory, commit, notes):
         target = next((sha for sha, ref in targets.items() if ref.endswith('^{}')), rows[0].split()[0])
         if target != commit:
             raise ValueError('release tag already targets a different commit')
-    record = json.loads((directory / 'release.json').read_text())
-    if record.get('product') != IDENTITY['name'] or record['built_commit'] != commit:
-        raise ValueError('release commit differs from built commit')
-    files = [directory / a['name'] for a in record['artifacts']] + [directory / 'release.json', directory / 'SHA256SUMS']
     subprocess.run(['gh', 'release', 'create', tag, '--repo', repo, '--draft', '--target', commit, '--title', IDENTITY['name'] + ' ' + IDENTITY['version'], '--notes-file', str(notes), *map(str, files)], check=True)
 
 
