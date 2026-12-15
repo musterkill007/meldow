@@ -7,7 +7,7 @@ import type { PairView } from '../api/pairing';
 import { setLanguage } from '../i18n';
 import { usePairing, type Pairing, type PairSession } from './usePairing';
 import type { Peer } from './data';
-import { AddPanel } from './AddPanel';
+import { AddPanel, RequestsGroup } from './AddPanel';
 import { ManualSearch, PairDialog } from './PairDialog';
 beforeAll(() => {
   Object.defineProperty(window, 'matchMedia', { value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
@@ -57,6 +57,34 @@ it.each(['in', 'out'] as const)('identifies the computer that needs the six digi
   }
 });
 
+it.each(['nearby', 'manual'] as const)('omits request-only group acceptance when reopening via %s', async source => {
+  setLanguage('en');
+  const session: PairSession = {
+    key: 1, pairId: 'pair', status: 'input', dir: 'in', peer: nearby, source, code: '', input: '',
+    wrongs: 0, sourceCount: null, targetCount: null,
+  };
+  const pairing = { dialog: { open: true, mode: 'pair', key: 1, session },
+    actions: { cancel: vi.fn(), exited: vi.fn(), setInput: vi.fn(), submit: vi.fn() } } as unknown as Pairing;
+  render(<OinkProvider defaultMotion="reduced"><PairDialog pairing={pairing} container={null} /></OinkProvider>);
+  const dialog = await screen.findByRole('dialog', { name: 'Pair with Studio' });
+  expect(dialog.textContent).toContain('Enter the six-digit code shown on Studio.');
+  expect(dialog.textContent).not.toContain('Accepting adds');
+  expect(dialog.textContent).toContain('Only continue if you trust Studio and its group.');
+});
+
+it('keeps hidden pairing actions out of the tab order', () => {
+  const pairing = { requests: [{ ...nearby, revision: '1', sourceCount: 3, targetCount: 1 }],
+    actions: { accept: vi.fn(), reject: vi.fn() } } as unknown as Pairing;
+  const view = (hidden: boolean) => <OinkProvider defaultMotion="reduced">
+    <RequestsGroup pairing={pairing} hidden={hidden} collapsed={false} onExpand={vi.fn()}/>
+  </OinkProvider>;
+  const { container, rerender } = render(view(true));
+  const group = container.querySelector('section')!;
+  expect(group.hasAttribute('inert')).toBe(true);
+  rerender(view(false));
+  expect(group.hasAttribute('inert')).toBe(false);
+});
+
 it('never shows a stale pairing action after the address changes', async () => {
   setLanguage('en');
   let resolve!: (peer: Peer) => void;
@@ -66,11 +94,37 @@ it('never shows a stale pairing action after the address changes', async () => {
   render(<OinkProvider defaultMotion="reduced"><ManualSearch pairing={pairing}/></OinkProvider>);
   const ip = screen.getByRole('textbox', { name: 'IP address' });
   fireEvent.change(ip, { target: { value: nearby.ip } });
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+  const search = screen.getByRole('button', { name: 'Search' });
+  fireEvent.click(search);
   expect(actions.search).toHaveBeenCalledExactlyOnceWith(nearby.ip, nearby.port);
+  expect(search.getAttribute('aria-busy')).toBe('true');
   fireEvent.change(ip, { target: { value: '192.0.2.55' } });
+  expect(search.hasAttribute('aria-busy')).toBe(false);
   await act(async () => { resolve(nearby); await pending; });
   expect(screen.queryByRole('button', { name: 'Connect to Studio' })).toBeNull();
+  expect(search.getAttribute('data-state')).toBeNull();
+  expect(screen.queryByText('Device found')).toBeNull();
+});
+
+it('can submit a new port immediately and ignores late errors from the previous port', async () => {
+  setLanguage('en');
+  let rejectOld!: (reason: Error) => void;
+  const old = new Promise<Peer>((_, reject) => { rejectOld = reject; });
+  const next = { ...nearby, name: 'Notebook', port: 54321 };
+  const actions = { search: vi.fn().mockReturnValueOnce(old).mockResolvedValueOnce(next) };
+  const pairing = { defaultPort: nearby.port, actions } as unknown as Pairing;
+  render(<OinkProvider defaultMotion="reduced"><ManualSearch pairing={pairing}/></OinkProvider>);
+  const search = screen.getByRole('button', { name: 'Search' });
+  fireEvent.change(screen.getByRole('textbox', { name: 'IP address' }), { target: { value: nearby.ip } });
+  fireEvent.click(search);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Port' }), { target: { value: String(next.port) } });
+  fireEvent.click(search);
+  expect(actions.search).toHaveBeenNthCalledWith(2, nearby.ip, next.port);
+  expect(await screen.findByRole('button', { name: 'Connect to Notebook' })).toBeTruthy();
+  await act(async () => { rejectOld(new Error('offline')); await old.catch(() => {}); });
+  expect(search.getAttribute('data-state')).not.toBe('error');
+  expect(screen.queryByText('Search failed')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Connect to Notebook' })).toBeTruthy();
 });
 
 describe('pairing trust note', () => {

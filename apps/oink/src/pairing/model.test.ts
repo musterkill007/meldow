@@ -25,6 +25,27 @@ describe('manual prepared-channel ownership',()=>{
     owner.receive(result(operation,generation));expect(api.release).toHaveBeenCalledWith('query',generation);
     expect(()=>owner.get('2'.repeat(64))).toThrow();
   });
+  it('does not start a superseded lookup after waiting to release a prepared channel', async () => {
+    const { api, owner } = setup();
+    const first = owner.search('192.0.2.4', 47470);
+    await Promise.resolve();
+    const [operation, generation] = api.query.mock.calls[0];
+    owner.receive(result(operation, generation));
+    await first;
+    let released!: () => void;
+    api.release.mockImplementationOnce(() => new Promise<null>(resolve => { released = () => resolve(null); }));
+    const superseded = owner.search('192.0.2.5', 47470).catch((error: Error) => error.message);
+    const newest = owner.search('192.0.2.6', 47470);
+    await Promise.resolve();
+    released();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(api.query.mock.calls.map(call => call[2])).toEqual(['192.0.2.4', '192.0.2.6']);
+    expect(await superseded).toBe('cancelled');
+    const [lastOperation, lastGeneration] = api.query.mock.calls[1];
+    owner.receive(result(lastOperation, lastGeneration));
+    expect((await newest).generation).toBe(lastGeneration);
+  });
   it('translates numeric failures and unknown codes without backend prose',()=>{
     setLanguage('en');expect(pairProblemText({code:36})).toContain('search again');expect(pairProblemText({code:999})).toBe('Pairing state unavailable');
     setLanguage('zh-Hans');expect(pairProblemText({code:36})).toContain('重新搜索');

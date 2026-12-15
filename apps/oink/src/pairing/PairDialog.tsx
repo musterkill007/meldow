@@ -55,14 +55,15 @@ export function ManualSearch({ pairing, autoFocus = true }: {
     } | null>(null);
     const [found, setFound] = useState<Peer | null>(null);
     const messageId = useId();
+    const busy = useBusy({ successHold: 500 });
     // An old lookup must never supply an actionable peer for a newly edited address.
     const revision = useRef(0);
     const edited = (field: 'ip' | 'port') => {
         revision.current++;
+        busy.reset();
         setFound(null);
         if (!error?.field || error.field === field) setError(null);
     };
-    const busy = useBusy({ successHold: 500 });
     const shake = useShake(error?.field ? error.n : null);
     const fail = (text: string, field?: 'ip' | 'port') => setError((e) => ({ text, field, n: (e?.n ?? 0) + 1 }));
     const submit = (e: FormEvent) => {
@@ -138,7 +139,7 @@ export function PairBody({ session: s, pairing, showInstruction = false }: {
             : s.dir === 'in' ? <CodeEntry s={s} pairing={pairing}/> : <CodeShow s={s}/>}
       
       {s.status !== 'failed' && <div className="pair__trust">
-        {entering && s.dir === 'in' && (s.sourceCount == null || s.sourceCount > 1) &&
+        {entering && s.source === 'request' && s.dir === 'in' && (s.sourceCount == null || s.sourceCount > 1) &&
           <p className="pair__membership">{groupNotice(s.peer.name, s.sourceCount ?? null)}</p>}
         <PairNote peer={s.peer}/>
       </div>}

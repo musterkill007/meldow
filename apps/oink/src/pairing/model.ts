@@ -55,8 +55,12 @@ export class AddressQueryOwner {
   get(peer:string):FoundPeer { if(this.prepared?.peer.device!==peer)throw new PairFailure(pairProblem(36));return this.prepared; }
   consume(query:string) {if(this.prepared?.query_id===query)this.prepared=null;}
   async search(ip:string,port:number):Promise<FoundPeer> {
-    this.generation++;for(const request of this.requests.values())request.reject(new Error('cancelled'));await this.release();
-    const generation=this.generation.toString(),operation=crypto.randomUUID();
+    const generation=(++this.generation).toString();
+    for(const request of this.requests.values())request.reject(new Error('cancelled'));
+    await this.release();
+    // Editing the address can start another lookup before the old lease is gone.
+    if(generation!==this.generation.toString())throw new Error('cancelled');
+    const operation=crypto.randomUUID();
     return new Promise((resolve,reject)=>{
       this.requests.set(operation,{generation,resolve,reject});
       void this.api.query(operation,generation,ip,port).catch(error=>{this.requests.delete(operation);reject(error);});
