@@ -624,18 +624,26 @@ static BOOL extension_display(CGDirectDisplayID id) {
 
 // An extension display left online by a process that died mid-configuration cannot be
 // removed until logout, and display transactions touching it never complete.
-// Refuse to configure anything while one exists. Returns -1 if unknown.
-static int stale_virtual_displays(void) {
-    __block int count = -1;
-    on_main(2.0, ^{
+// Do not treat a different product’s active session as a stale display.
+typedef enum { ScreenCheckFailed, ScreenFree, ScreenOccupied, ScreenStale } ScreenStatus;
+static ScreenStatus virtual_display_status(void) {
+    __block ScreenStatus status = ScreenCheckFailed;
+    BOOL done = on_main(2.0, ^{
         CGDirectDisplayID ids[32];
         uint32_t n = 0;
         if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return;
-        int found = 0;
-        for (uint32_t i = 0; i < n; i++) if (extension_display(ids[i])) found++;
-        count = found;
+        ScreenStatus found = ScreenFree;
+        for (uint32_t i = 0; i < n; i++) {
+            if (!extension_display(ids[i])) continue;
+            if (CGDisplayVendorNumber(ids[i]) == OinkDisplayVendor) {
+                found = ScreenStale;
+                break;
+            }
+            found = ScreenOccupied;
+        }
+        status = found;
     });
-    return count;
+    return done ? status : ScreenCheckFailed;
 }
 
 static BOOL valid_points(uint32_t width, uint32_t height) {
@@ -656,11 +664,15 @@ void *oink_vdisplay_create(uint32_t serial, uint32_t width, uint32_t height, uin
         if (!valid_points(width, height) || !displayID) {
             set_error(error, @"invalid virtual display request"); return NULL;
         }
-        int stale = stale_virtual_displays();
-        if (stale != 0) {
-            set_error(error, stale < 0
-                ? @"extended_display_busy: the Mac did not respond while preparing the extended display"
-                : @"stale_extended_display: an earlier extended display is still registered; restart the Mac to clear it");
+        ScreenStatus status = virtual_display_status();
+        if (status != ScreenFree) {
+            if (status == ScreenOccupied) {
+                set_error(error, @"extended_display_in_use_by_other_app: stop the extended display in the other app first");
+            } else if (status == ScreenStale) {
+                set_error(error, @"stale_extended_display: an earlier extended display is still registered; restart the Mac to clear it");
+            } else {
+                set_error(error, @"extended_display_busy: the Mac did not respond while preparing the extended display");
+            }
             return NULL;
         }
         CGVirtualDisplayDescriptor *descriptor = [descriptorClass new];

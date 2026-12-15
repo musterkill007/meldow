@@ -30,6 +30,7 @@ export const en = {
   "传输分辨率": "Stream resolution",
   "跟随窗口": "Follow window",
   "固定 1080p": "Fixed 1080p",
+  "其他应用正在使用扩展屏，请先在该应用中停止扩展": "Stop the extended display in the other app, then try again.",
   "上一次的扩展屏没有正常关闭，请重启 Mac 后再共享": "The previous extended display was not closed properly. Restart the Mac, then share again.",
   "Mac 暂时没有响应，请稍后再共享": "The Mac is not responding right now. Try sharing again in a moment.",
   "此 macOS 版本不支持扩展屏共享": "This version of macOS does not support extended-display sharing.",

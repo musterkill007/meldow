@@ -2,6 +2,7 @@ import { tr, type MessageKey } from '../i18n';
 
 /** Native failures that a person can act on; anything else is shown as reported. */
 const KNOWN: ReadonlyArray<readonly [string, MessageKey]> = [
+  ['extended_display_in_use_by_other_app', '其他应用正在使用扩展屏，请先在该应用中停止扩展'],
   ['stale_extended_display', '上一次的扩展屏没有正常关闭，请重启 Mac 后再共享'],
   ['extended_display_busy', 'Mac 暂时没有响应，请稍后再共享'],
   ['virtual_display_unavailable', '此 macOS 版本不支持扩展屏共享'],
