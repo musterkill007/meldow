@@ -512,7 +512,7 @@ mod tests {
                     file: None,
                     representations: vec![Representation {
                         id: RepresentationId(n),
-                        format: NativeFormat::Mac(format!("oink.fixture.{}", "x".repeat(450))),
+                        format: NativeFormat::Mac(format!("demo.fixture.{}", "x".repeat(450))),
                         medium: Medium::Bytes,
                         aspect: 1,
                         index: -1,

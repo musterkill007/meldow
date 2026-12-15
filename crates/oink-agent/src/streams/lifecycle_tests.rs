@@ -1190,7 +1190,7 @@ fn large_clipboard_offer(origin: DeviceId, sequence: u64) -> dto::ClipboardOffer
                     format: if cfg!(target_os = "macos") {
                         NativeFormat::Mac(format!("org.oink.test.item-{n}"))
                     } else {
-                        NativeFormat::WindowsRegistered(format!("Oink Test Item {n}"))
+                        NativeFormat::WindowsRegistered(format!("Demo Test Item {n}"))
                     },
                     medium: Medium::Bytes,
                     aspect: 1,
