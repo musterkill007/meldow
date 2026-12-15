@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { Platform } from '../window/DesktopWindow';
 import { SHORTCUTS, deviceShortcuts } from './Shortcuts';
 import type { AgentState } from '../api/store';
-import { groupsFor } from './organization';
+import { groupsFor, settingsText } from './organization';
 export type SectionId = 'general' | 'appearance' | 'layout' | 'input' | 'clipboard' | 'audio' | 'shortcuts' | 'permissions' | 'diagnostics';
 type Text = string | ((p: Platform) => string);
 export interface ItemMeta {
@@ -205,17 +205,18 @@ export const SECTIONS: SectionMeta[] = [
         items: [
             { id: 'audioEncodingQuality', get label() { return tr('音频质量'); }, get desc() { return tr('设置本机转发声音的音质。音质越高，延迟或带宽占用可能越大。'); } },
             { id: 'audioDevice', get label() {
-                    return tr('音频输出设备');
+                    return settingsText('localOutput');
                 }, get desc() {
                     return tr('本机作为音频出口时，用所选扬声器或耳机播放组内设备发来的声音');
-                }, get keywords() { return tr('扬声器 耳机 声音 出口'); } },
+                }, get keywords() { return [tr('音频输出设备'), tr('扬声器 耳机 声音 出口'), settingsText('outputRole')].join(' '); } },
             { id: 'keepLocalPlayback', get label() {
                     return tr('转发同时保持本机播放');
                 }, get desc() {
                     return tr('本机作为声音来源时，转发到音频出口的同时也在本机播放');
                 }, get keywords() { return tr('转发 声音 本机'); } },
             { id: 'virtualMicrophone', get label() { return tr('虚拟麦克风'); }, get keywords() { return tr('麦克风'); } },
-            { id: 'microphoneInput', get label() { return tr('共享的麦克风'); }, get desc() { return tr('选择本机共享到其他设备的麦克风'); }, get keywords() { return tr('麦克风 输入 录音 来源 系统默认'); } },
+            { id: 'microphoneInput', get label() { return settingsText('localMic'); }, get desc() { return settingsText('localMicHint'); },
+              get keywords() { return [tr('共享的麦克风'), tr('麦克风 输入 录音 来源 系统默认'), settingsText('sourceRole')].join(' '); } },
         ],
     },
     {

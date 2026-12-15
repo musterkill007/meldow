@@ -2,3 +2,23 @@
 .ok-row.permission-row { flex-wrap: nowrap; align-items: center; }
 .ok-row.permission-row > .ok-row__control { flex: none; justify-content: flex-end; margin-left: auto; }
 .ok-btn.permission-button { --_h: 26px; font-size: 12.5px; font-weight: 400; margin-right: -4px; width: 136px; flex: none; justify-content: center; }
+
+/* Settings shares the consent actions with onboarding but uses the desktop
+   row spacing, including long restart instructions after a system grant. */
+.setp__card > .permission-row.ok-row { gap: 11px; }
+.setp__card .permission-row > .ok-row__leading { color: var(--mw-muted, var(--ok-text-2)); }
+.setp__card .permission-row > .ok-row__leading .ok-icon { width: 19px; height: 19px; }
+.setp__card .permission-row .permission-button {
+  width: auto; margin: 0; padding-inline: 13px; min-height: 29px;
+  font-size: 13px; font-weight: 500;
+}
+.setp__card .permission-row .setp__granted { font-weight: 500; }
+.setp__card .permission-row .setp__note {
+  max-width: 43%; text-align: end; justify-content: flex-end; text-wrap: pretty;
+}
+.permission-row .permission-restart { color: var(--ok-warning-text, var(--ok-text-2)); }
+.permission-row .permission-restart .ok-icon { flex: none; }
+@container settings (max-width: 510px) {
+  .setp__card > .permission-row .setp__note { max-width: 100%; text-align: start; justify-content: flex-start; }
+  .setp__card > .permission-row > :is(.permission-button, .setp__granted) { margin-inline-start: auto; }
+}

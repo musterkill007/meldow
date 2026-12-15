@@ -32,6 +32,17 @@ const captions = {
   quality: ['连接与音质', 'Connection & audio', '接続と音質', '연결 및 음질'],
   results: ['搜索结果', 'Search results', '検索結果', '검색 결과'],
   clear: ['清除搜索', 'Clear search', '検索をクリア', '검색 지우기'],
+  outputRole: ['设备组音频出口', 'Group audio output', 'グループの音声出力先', '그룹 오디오 출력 기기'],
+  sourceRole: ['共享麦克风来源', 'Shared microphone source', '共有マイクの提供元', '공유 마이크 제공 기기'],
+  localOutput: ['本机播放设备', 'Playback on this device', 'このデバイスの再生先', '이 기기의 재생 장치'],
+  localMic: ['本机麦克风输入', 'Microphone on this device', 'このデバイスのマイク入力', '이 기기의 마이크 입력'],
+  localMicHint: ['本机提供麦克风时，组内接收设备会听到这个输入的声音。', 'When this device shares its microphone, other devices in the group receive audio from this input.', 'このデバイスがマイクを共有すると、グループ内の受信デバイスにこの入力の音声が届きます。', '이 기기의 마이크를 공유하면 그룹 내 수신 기기에 이 입력의 소리가 전달됩니다.'],
+  senders: ['声音来源', 'Audio sources', '音声の送信元', '오디오 전송 기기'],
+  muted: ['已静音', 'Muted', 'ミュート中', '음소거됨'],
+  focus: ['指针所在设备', 'Pointer location', 'ポインタのあるデバイス', '포인터가 있는 기기'],
+  locked: ['指针锁定设备', 'Pointer locked to', 'ポインタのロック先', '포인터가 고정된 기기'],
+  localControls: ['本机键鼠', 'Local keyboard & mouse', 'このデバイスのキーボードとマウス', '이 기기의 키보드 및 마우스'],
+  pointerCue: ['指针提示', 'Pointer visibility', 'ポインタの表示', '포인터 표시'],
 } as const satisfies Record<string, readonly [string, string, string, string]>;
 
 type Caption = keyof typeof captions;
@@ -51,7 +62,7 @@ const firstGroup = {
 
 const startGroup: Partial<Record<string, Caption>> = {
   keepAwake: 'safety', version: 'updates', accent: 'colors', pointerGain: 'remotePointer',
-  takeForegroundOnLeave: 'pointer', pollLimit: 'pointer', touchpadInject: 'trackpad', pointerTrail: 'pointer',
+  takeForegroundOnLeave: 'pointer', pollLimit: 'pointer', touchpadInject: 'trackpad', pointerTrail: 'pointerCue',
   receivedFiles: 'storage', virtualMicrophone: 'microphone', 'sc-pauseSelf': 'sharing',
   'perm-network': 'files', 'perm-files': 'files', microphonePermission: 'audio',
   crashReports: 'reports', latency: 'quality',

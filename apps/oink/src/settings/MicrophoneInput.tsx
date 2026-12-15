@@ -3,6 +3,7 @@ import {Select, toast} from 'oink-ui';
 import {api} from '../api/client';
 import {agent,useAgent} from '../api/store';
 import {tr} from '../i18n';
+import {settingsText} from './organization';
 
 export function MicrophoneInput() {
   const {audio}=useAgent();
@@ -18,7 +19,7 @@ export function MicrophoneInput() {
     catch {toast.danger({title:tr('无法更改麦克风设置')});}
     finally {setPending(false);}
   };
-  return <Select size="sm" aria-label={tr('共享的麦克风')} disabled={pending||!audio}
+  return <Select size="sm" aria-label={settingsText('localMic')} title={inputs.find(input => input.id === selected)?.name} disabled={pending||!audio}
     value={selected??'default'} onChange={value=>{void save(value==='default'?null:value);}}
     options={[
       {value:'default',label:tr('跟随系统默认')},

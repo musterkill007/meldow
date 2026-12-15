@@ -345,3 +345,37 @@ mark.setp__hit { background: var(--ok-accent-tint); color: inherit; border-radiu
 .setp__row--chart > .ok-row__text { grid-column: 1; grid-row: 1; }
 .setp__row--chart > .lat__span { grid-column: 2; grid-row: 1; }
 .setp__row--chart > .lat { grid-column: 1 / -1; }
+
+/* The group roles are read-only. Local hardware controls follow below. */
+.setp__roles {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0;
+  padding: 14px 0; margin: 0; border-bottom: 1px solid var(--mw-line, var(--ok-line));
+}
+.setp__roles > div { min-width: 0; padding-inline: 4px 18px; }
+.setp__roles > div + div { border-inline-start: 1px solid var(--mw-line, var(--ok-line)); padding-inline: 21px 4px; }
+.setp__roles dt {
+  display: flex; align-items: center; gap: 7px; margin-bottom: 5px;
+  color: var(--mw-muted, var(--ok-text-2)); font: 450 12.5px/1.4 var(--ok-font);
+}
+.setp__roles dt .ok-icon { width: 16px; height: 16px; flex: none; }
+.setp__roles dd {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-inline-start: 23px; margin: 0;
+  font: 550 14px/1.4 var(--ok-font); color: var(--mw-ink, var(--ok-text)); overflow-wrap: anywhere;
+}
+.setp__roles dd bdi { min-width: 0; }
+.setp__roles dd span { font: 450 12px/1.4 var(--ok-font); color: var(--mw-muted, var(--ok-text-2)); font-variant-numeric: tabular-nums; }
+.setp__card > .setp__row:is([data-item="audioDevice"], [data-item="microphoneInput"]) > .ok-select {
+  width: min(42%, 232px); min-width: min(160px, 100%);
+}
+.setp__card .ok-select__value { text-align: start; }
+@container settings (max-width: 570px) {
+  .setp__roles { row-gap: 13px; grid-template-columns: minmax(0, 1fr); }
+  .setp__roles > div + div { border-inline-start: 0; padding-inline: 4px; }
+  .setp__roles dt { margin-bottom: 2px; }
+  .setp__card > .setp__row:is([data-item="audioDevice"], [data-item="microphoneInput"]) {
+    flex-direction: column; align-items: stretch; gap: 8px;
+  }
+  .setp__card > .setp__row:is([data-item="audioDevice"], [data-item="microphoneInput"]) > .ok-select {
+    width: 100%; max-width: 100%; min-width: 0;
+  }
+}

@@ -9,6 +9,7 @@ import type { ReceivedFilesCleanup } from '../api/types';
 import { api as backend, shell } from '../api/client';
 import { agent, useAgent } from '../api/store';
 import { MicrophoneInput } from './MicrophoneInput';
+import { DeviceRoles } from './DeviceRoles';
 import { ScreenPointerGains } from './ScreenPointerGains';
 import { VirtualMicrophoneDescription, VirtualMicrophone, MicrophonePermission } from './VirtualMicrophone';
 import { GainControl } from './GainControl';
@@ -17,6 +18,7 @@ import { AudioQualityChart } from './AudioQualityChart';
 import { ChartSpanToggle, LatencyChart, spanDescription, useChartSpan } from './LatencyChart';
 import { PermissionRow } from '../permissions/PermissionRow';
 import { PermissionControl } from '../permissions/PermissionControl';
+import { PermissionGlyph } from '../permissions/PermissionGlyph';
 import { useGrant } from './useGrant';
 import { UninstallControl } from './UninstallControl';
 import { canEnableReports, PrivacyNotice } from './PrivacyNotice';
@@ -359,15 +361,19 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
             case 'microphonePermission': return {node:<MicrophonePermission/>};
             case 'audioEncodingQuality': return {node:<Select size="sm" aria-label={label} value={prefs.audioEncodingQuality} onChange={(v) => set('audioEncodingQuality', v as Prefs['audioEncodingQuality'])} options={[{value:'smooth',label:tr('流畅')},{value:'quality',label:tr('质量')},{value:'lossless',label:tr('无损')}]}/>};
             case 'audioDevice': {
-                const list = agentState.audio?.devices.find(d => d.device.map(v => v.toString(16).padStart(2, '0')).join('') === agentState.overview?.this_device.id)?.outputs ?? [];
+                const list = agentState.audio?.devices?.find(d => d.device.map(v => v.toString(16).padStart(2, '0')).join('') === agentState.overview?.this_device.id)?.outputs ?? [];
+                const chosen = list.find(d => prefs.audioDevice === 'default' ? d.is_default : d.id === prefs.audioDevice);
+                const missing = !chosen && prefs.audioDevice !== 'default';
                 return {
-                    node: (<Select size="sm" aria-label={label} value={prefs.audioDevice} onChange={(v) => { set('audioDevice', v); onLog(tr('音频输出设备 → {0}', v === 'default' ? tr('默认输出设备') : v)); }} options={[
+                    node: (<Select size="sm" aria-label={label} title={chosen?.name} value={prefs.audioDevice}
+                        onChange={v => { set('audioDevice', v); onLog(tr('音频输出设备 → {0}', list.find(d => d.id === v)?.name ?? tr('默认输出设备'))); }} options={[
                             { value: 'default', get label() {
                                     return tr('默认输出设备');
                                 }, meta: list.find(d => d.is_default)?.name },
                             { get label() {
                                     return tr('输出设备');
                                 }, options: list.map((d) => ({ value: d.id, label: d.name })) },
+                            ...(missing ? [{ value: prefs.audioDevice, label: tr('音频输出设备不可用'), disabled: true }] : []),
                         ]}/>),
                 };
             }
@@ -453,8 +459,11 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
         if (c.panel)
             return (<Accordion key={i.id} {...marks} variant="plain" headingLevel={4} className="setp__row setp__acc" items={[{ value: i.id, content: node,
                 title: <span className="ok-row__text"><span className="ok-row__label">{hl(label, query)}</span>{desc && <span className="ok-row__desc">{desc}</span>}</span> }]}/>);
-        const ItemRow = i.id.startsWith('perm-') ? PermissionRow : Row;
-        return (<ItemRow key={i.id} {...marks} className={c.className ? `setp__row ${c.className}` : 'setp__row'} label={hl(label, query)} description={desc} stack={c.stack}>
+        const permission = i.id === 'microphonePermission' ? 'microphone' : i.id.startsWith('perm-') ? i.id.slice(5) as PermissionId : null;
+        const ItemRow = permission ? PermissionRow : Row;
+        return (<ItemRow key={i.id} {...marks} className={c.className ? `setp__row ${c.className}` : 'setp__row'}
+          leading={permission ? <PermissionGlyph id={permission}/> : undefined}
+          label={hl(label, query)} description={desc} stack={c.stack}>
           {node}
         </ItemRow>);
     };
@@ -477,12 +486,13 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
               <header className="setp__heading">
                 <span className="setp__glyph" aria-hidden="true">{section.icon}</span>
                 <h2 className="setp__title" id={titleId}>{hl(section.title, query)}</h2>
-                {deviceName && (section.id === 'general' || section.id === 'permissions') && (
+                {deviceName && ['general', 'permissions', 'audio', 'input'].includes(section.id) && (
                   <span className="setp__device" title={deviceName}>
                     <Icon name="monitor"/><bdi>{deviceName}</bdi>
                   </span>
                 )}
               </header>
+              {(section.id === 'audio' || section.id === 'input') && <DeviceRoles section={section.id} view={agentState.cards}/>}
               {section.id === 'permissions' && <p className="setp__lead">{tr('这里显示本机的系统权限。请为需要的共享功能授权。')}</p>}
               {section.groups.map((group, index) => {
                 const subtitleId = `${titleId}-${index}`;
