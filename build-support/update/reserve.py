@@ -2,12 +2,13 @@
 """Commit allocation metadata only. Never publish unsigned or unverified site bytes."""
 from pathlib import Path
 import feed
-from deploy import git
+from deploy import git, verify_target
 
+verify_target()
 reg = feed.registry(Path('feed-state'))
 reg['revision'] += 1
 feed.write(Path('feed-state/registry.json'), reg)
-git('config', 'user.name', 'Oink feed automation')
+git('config', 'user.name', 'Meldow feed automation')
 git('config', 'user.email', 'feed-automation@users.noreply.github.com')
 git('add', 'registry.json', 'pending-renewal.json')
 if Path('feed-state/records').exists():

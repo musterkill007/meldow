@@ -7,10 +7,10 @@ on:
         required: true
         type: string
     secrets:
-      SPARKLE_ED25519_PRIVATE_KEY:
+      MELDOW_SPARKLE_ED25519_PRIVATE_KEY:
         description: Supplied by the sign job's release environment
         required: true
-      UPDATE_FEED_WRITER_TOKEN:
+      MELDOW_UPDATE_FEED_WRITER_TOKEN:
         required: true
 permissions:
   contents: read
@@ -18,7 +18,7 @@ permissions:
   id-token: write
 jobs:
   gate:
-    if: github.repository == 'oinkvm/oink' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: vars.MELDOW_UPDATE_FEEDS_ENABLED == 'true' && github.repository == vars.MELDOW_RELEASE_REPOSITORY && github.repository_owner != 'oinkvm' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,6 +38,8 @@ jobs:
     if: needs.gate.outputs.enabled == 'true'
     runs-on: macos-15
     environment: release
+    env:
+      MELDOW_APPLE_TEAM_ID: ${{ vars.MELDOW_APPLE_TEAM_ID }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -71,7 +73,7 @@ jobs:
         id: sign
         env:
           GH_TOKEN: ${{ github.token }}
-          SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.SPARKLE_ED25519_PRIVATE_KEY }}
+          MELDOW_SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.MELDOW_SPARKLE_ED25519_PRIVATE_KEY }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: python build-support/update/mac_release.py --release-tag "$RELEASE_TAG" --tool-cache "$RUNNER_TEMP/sparkle"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -117,4 +119,4 @@ jobs:
       platform: mac
       artifact: verified-macos-feed
     secrets:
-      UPDATE_FEED_WRITER_TOKEN: ${{ secrets.UPDATE_FEED_WRITER_TOKEN }}
+      MELDOW_UPDATE_FEED_WRITER_TOKEN: ${{ secrets.MELDOW_UPDATE_FEED_WRITER_TOKEN }}

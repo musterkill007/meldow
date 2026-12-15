@@ -17,6 +17,16 @@ def git(*args):
     return subprocess.check_output(['git', '-C', str(STATE), *args], stderr=subprocess.DEVNULL).decode().strip()
 
 
+def verify_target():
+    repo = feed.workflow_repository()
+    feed.base()
+    # The state checkout uses Actions' HTTPS remote. Check the push URL too,
+    # since Git can redirect writes independently of the fetch target.
+    permitted = (f'https://github.com/{repo}', f'https://github.com/{repo}.git')
+    for args in ((), ('--push',)):
+        feed.require(git('remote', 'get-url', '--all', *args, 'origin') in permitted, 'state_repository')
+
+
 def prepare():
     platform = os.environ['PLATFORM']
     proposal = feed.read(Path('candidate-state/candidate.json'))
@@ -39,7 +49,7 @@ def commit():
             shutil.copytree(src, dst, dirs_exist_ok=True)
         elif src.exists():
             shutil.copy2(src, dst)
-    git('config', 'user.name', 'Oink feed automation')
+    git('config', 'user.name', 'Meldow feed automation')
     git('config', 'user.email', 'feed-automation@users.noreply.github.com')
     git('add', 'registry.json', 'site')
     if (STATE / 'records').exists():
@@ -62,7 +72,7 @@ def verify_rollback():
     names = git('ls-tree', '-r', '--name-only', fence['head'], '--', 'site').splitlines()
     for name in names:
         raw = subprocess.check_output(['git', '-C', str(STATE), 'show', f'{fence["head"]}:{name}'])
-        feed.require(feed.download(feed.BASE + name.removeprefix('site/'), max(feed.MAX_FEED, len(raw)), False, True) == raw,
+        feed.require(feed.download(feed.base() + name.removeprefix('site/'), max(feed.MAX_FEED, len(raw)), False, True) == raw,
                      'rollback_digest')
     feed_site.verify_absent(reg)
 
@@ -71,6 +81,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('command', choices=['prepare', 'commit', 'verify-rollback'])
     args = parser.parse_args()
+    verify_target()
     {'prepare': prepare, 'commit': commit, 'verify-rollback': verify_rollback}[args.command]()
 
 

@@ -16,6 +16,18 @@ import mac_release
 
 
 class PublishedFeedContract(unittest.TestCase):
+    def test_publishers_require_explicit_meldow_repository_and_feed_opt_in(self):
+        for name in ('bootstrap-update-site', 'deploy-feed', 'publish-macos-feed', 'publish-windows-feed',
+                     'renew-windows-update-manifests', 'seed-update-feeds'):
+            workflow = (ROOT / '.github/workflows' / (name + '.yml')).read_text()
+            with self.subTest(workflow=name):
+                self.assertIn("vars.MELDOW_UPDATE_FEEDS_ENABLED == 'true'", workflow)
+                self.assertIn('github.repository == vars.MELDOW_RELEASE_REPOSITORY', workflow)
+                self.assertIn("github.repository_owner != 'oinkvm'", workflow)
+                self.assertNotIn('secrets.UPDATE_FEED_WRITER_TOKEN', workflow)
+                if name != 'bootstrap-update-site':
+                    self.assertIn('secrets.MELDOW_UPDATE_FEED_WRITER_TOKEN', workflow)
+
     def test_release_published_event_triggers_no_workflow_or_feed_dispatch(self):
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
         triggers = workflow.split('on:\n', 1)[1].split('permissions:\n', 1)[0]
@@ -56,8 +68,8 @@ class PublishedFeedContract(unittest.TestCase):
             self.assertIn('artifact_name: ' + prefix + '-${{ inputs.platform }}', workflow)
 
     def test_every_publisher_caller_forwards_required_environment_key(self):
-        for platform, key in [('macos', 'SPARKLE_ED25519_PRIVATE_KEY'),
-                              ('windows', 'WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01')]:
+        for platform, key in [('macos', 'MELDOW_SPARKLE_ED25519_PRIVATE_KEY'),
+                              ('windows', 'MELDOW_WINDOWS_UPDATE_ED25519_PEM')]:
             target = f'publish-{platform}-feed.yml'
             reusable = (ROOT / '.github/workflows' / target).read_text()
             declaration = re.search(r'^      ' + key + r':\n((?:        .*\n)+)', reusable, re.M)
@@ -76,9 +88,9 @@ class PublishedFeedContract(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'sparkle_secret_unavailable'):
                 mac_release.sign('unused', Path('unused'), 'unused')
             command.assert_not_called()
-        with patch.dict(os.environ, {feed.KEY_ENV['win-2026-01']: ''}), patch.object(feed, 'openssl') as openssl:
+        with patch.dict(os.environ, {feed.KEY_ENV['meldow-win-1']: ''}), patch.object(feed, 'openssl') as openssl:
             with self.assertRaisesRegex(ValueError, 'secret_unavailable'):
-                feed.sign(b'data', 'win-2026-01', 'unused')
+                feed.sign(b'data', 'meldow-win-1', 'unused')
             openssl.assert_not_called()
 
 
@@ -92,10 +104,13 @@ class PublishedReleaseGuard(unittest.TestCase):
         self.path = Path(temporary.name) / 'event.json'
         self.live = dict(id=7, tag_name='v0.1.1', draft=False, prerelease=False, published_at='2026-10-20T20:04:19Z')
         self.event = dict(repository=dict(default_branch='main'), inputs=dict(release_tag='v0.1.1'))
-        environment = patch.dict(os.environ, dict(GITHUB_ACTIONS='true', GITHUB_REPOSITORY='oinkvm/oink',
+        environment = patch.dict(os.environ, dict(GITHUB_ACTIONS='true', GITHUB_REPOSITORY='example/meldow',
             GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/main', GITHUB_EVENT_PATH=str(self.path)))
         environment.start()
         self.addCleanup(environment.stop)
+        configured = patch.object(feed, 'configuration', return_value={'repository': 'example/meldow'})
+        configured.start()
+        self.addCleanup(configured.stop)
 
     def verify(self, tag='v0.1.1'):
         self.path.write_text(json.dumps(self.event))

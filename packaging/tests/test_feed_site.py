@@ -15,7 +15,7 @@ import feed_site
 import deploy
 from test_feed import EPOCH, NOW, PEM, PUB
 
-MAC_PATH = 'mac/v1/mac-2026-01/beta/appcast.xml'
+MAC_PATH = 'mac/v1/meldow-mac-1/beta/appcast.xml'
 
 
 class SiteTests(unittest.TestCase):
@@ -27,8 +27,12 @@ class SiteTests(unittest.TestCase):
         self.secret = patch.dict(os.environ, {feed.KEY_ENV[EPOCH['epoch']]: PEM, 'OINK_UPDATE_QUALIFIED_BUILD': '2'})
         self.secret.start()
         self.addCleanup(self.secret.stop)
-        self.config = {'schema': 1, 'repository': 'oinkvm/oink', 'windows': [EPOCH],
-                       'mac': {'epoch': 'mac-2026-01', 'enabled': True, 'public_key': PUB}}
+        self.config = {'schema': 1, 'product': 'app.meldow.workspace', 'repository': 'example/meldow',
+                  'feed_origin': 'https://updates.example.test', 'windows': [EPOCH],
+                       'mac': {'epoch': 'meldow-mac-1', 'enabled': True, 'public_key': PUB}}
+        base = patch.object(feed, 'base', return_value='https://updates.example.test/')
+        base.start()
+        self.addCleanup(base.stop)
         self.trust = patch.object(feed, 'trust', return_value=self.config)
         self.trust.start()
         self.addCleanup(self.trust.stop)
@@ -42,7 +46,7 @@ class SiteTests(unittest.TestCase):
             'platforms': {p: {'enabled': False, 'revision': 0, 'files': {}} for p in feed_site.PLATFORMS},
             'feeds': {EPOCH['epoch']: {c: {'records': [], 'last_allocated': 0, 'manifest_sha256': None}
                                       for c in EPOCH['channels']}}})
-        feed.write(self.state / 'site/CNAME', b'updates.oink.hachiwii.com\n')
+        feed.write(self.state / 'site/CNAME', b'updates.example.test\n')
         (self.state / 'records').mkdir()
         self.packages = {}
         self.download = patch.object(feed, 'download', side_effect=lambda url, *args: self.packages[url])
@@ -79,14 +83,14 @@ class SiteTests(unittest.TestCase):
 
     def mac(self, build, channel='beta'):
         package = b'PUBLIC TEST ARCHIVE ' + str(build).encode()
-        url = f'https://github.com/oinkvm/oink/releases/download/v1.0.{build}/Oink-arm64.zip'
+        url = f'https://github.com/example/meldow/releases/download/v1.0.{build}/Meldow-arm64.zip'
         self.packages[url] = package
         channel_tag = '<sparkle:channel>beta</sparkle:channel>' if channel == 'beta' else ''
-        xml = f'''<rss xmlns:sparkle="{feed_site.SPARKLE}" xmlns:oink="{feed_site.OINK}"><channel><item>
+        xml = f'''<rss xmlns:sparkle="{feed_site.SPARKLE}" xmlns:meldow="{feed_site.MELDOW}"><channel><item>
 <sparkle:version>{build}</sparkle:version><sparkle:shortVersionString>1.0.{build}</sparkle:shortVersionString>
-<oink:sha256>{feed.digest(package)}</oink:sha256>
+<meldow:sha256>{feed.digest(package)}</meldow:sha256>
 {channel_tag}<enclosure url="{url}" length="{len(package)}" sparkle:edSignature="{feed.sign(package,EPOCH['epoch'],PUB)}"/>
-<oink:releaseNotes>{{"en":"Test update","zh-Hans":"测试更新"}}</oink:releaseNotes>
+<meldow:releaseNotes>{{"en":"Test update","zh-Hans":"测试更新"}}</meldow:releaseNotes>
 </item></channel></rss>'''.encode()
         raw = xml + f'<!-- sparkle-signatures:\nedSignature: {feed.sign(xml,EPOCH["epoch"],PUB)}\nlength: {len(xml)}\n-->\n'.encode()
         record = {'architecture': 'arm64', 'build': build, 'qualified_build': build, 'developer_id_verified': True,
@@ -97,7 +101,7 @@ class SiteTests(unittest.TestCase):
     def windows(self, sequence, releases=None):
         reg = feed.registry(self.state)
         for channel in EPOCH['channels']:
-            payload = feed.encode({'schema': 1, 'product': 'com.hachiwii.oink', 'keyEpoch': EPOCH['epoch'],
+            payload = feed.encode({'schema': 1, 'product': 'app.meldow.workspace', 'keyEpoch': EPOCH['epoch'],
                                    'channel': channel, 'sequence': sequence, 'generatedAt': feed.iso(NOW),
                                    'expiresAt': feed.iso(NOW + 30*86400), 'releases': releases or []})
             raw = feed.encode({'envelopeSchema': 1, 'payload': base64.b64encode(payload).decode(),
@@ -183,7 +187,7 @@ class SiteTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with patch.object(feed, 'BASE', f'http://localhost:{server.server_port}/'):
+            with patch.object(feed, 'base', return_value=f'http://localhost:{server.server_port}/'):
                 feed_site.verify_public(windows_state)
                 self.assertEqual(cache['heartbeat.json'], active['heartbeat.json'])
                 active = feed_site.files(mac_state / 'site')
@@ -222,7 +226,7 @@ class SiteTests(unittest.TestCase):
                             self.assertEqual(feed_site.files(output / 'site' / other), preserved)
                             self.assertEqual(feed.registry(output)['revision'], 1)
                             # Readback verifies bytes and absent-platform 404s without a real deployment.
-                            public = {feed.BASE + path: raw for path, raw in feed_site.files(output / 'site').items()}
+                            public = {feed.base() + path: raw for path, raw in feed_site.files(output / 'site').items()}
                             import urllib.error
                             def get(url, *args):
                                 if url not in public: raise urllib.error.HTTPError(url, 404, 'missing', {}, None)
@@ -369,7 +373,7 @@ class SiteTests(unittest.TestCase):
     def test_windows_publisher_revalidates_catalog_and_public_package(self):
         self.install('mac')
         raw = b'PUBLIC TEST MSI BYTES'
-        url = 'https://github.com/oinkvm/oink/releases/download/v1.0.2/Oink-x64.msi'
+        url = 'https://github.com/example/meldow/releases/download/v1.0.2/Meldow-x64.msi'
         self.packages[url] = raw
         release = {'build': 2, 'version': '1.0.2', 'tag': 'v1.0.2', 'sourceTreeSha256': 'a'*64,
                    'architecture': 'x64', 'minimumWindowsBuild': 19045, 'protocolBaseline': 1,
@@ -412,9 +416,10 @@ class SiteTests(unittest.TestCase):
 
 class TrustTests(unittest.TestCase):
     def test_disabled_is_explicit_and_enabled_missing_roots_is_an_error(self):
-        config = {'schema': 1, 'repository': 'oinkvm/oink',
+        config = {'schema': 1, 'product': 'app.meldow.workspace', 'repository': 'example/meldow',
+                  'feed_origin': 'https://updates.example.test',
                   'windows': [{**copy.deepcopy(EPOCH), 'enabled': False, 'public_key': PUB}],
-                  'mac': {'epoch': 'mac-2026-01', 'enabled': False, 'public_key': PUB}}
+                  'mac': {'epoch': 'meldow-mac-1', 'enabled': False, 'public_key': PUB}}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with patch.object(feed, 'ROOT', root):
@@ -433,7 +438,21 @@ class TrustTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'trust_unconfigured'): feed.trust('mac')
 
 
+@patch.object(feed, 'base', new=lambda: 'https://updates.example.test/')
 class DeploymentTests(unittest.TestCase):
+    def test_state_remote_must_match_for_fetch_and_push(self):
+        origin = 'https://github.com/example/meldow.git'
+        with patch.object(feed, 'workflow_repository', return_value='example/meldow'):
+            with patch.object(deploy, 'git', return_value=origin) as git:
+                deploy.verify_target()
+                self.assertEqual(git.call_count, 2)
+                self.assertIn('--push', git.call_args.args)
+            for other in ('https://github.com/oinkvm/oink', 'https://github.com/other/project',
+                          origin + '\nhttps://github.com/other/target'):
+                with self.subTest(target=other), patch.object(deploy, 'git', side_effect=[origin, other]), \
+                        self.assertRaisesRegex(ValueError, 'state_repository'):
+                    deploy.verify_target()
+
     def test_readback_failure_does_not_write_or_commit_state(self):
         with patch.object(feed, 'read', return_value={'head': 'a'*40, 'revision': 1}), \
              patch.object(feed_site, 'verify_public', side_effect=ValueError('deployment_digest')), \
@@ -501,19 +520,19 @@ class DeploymentTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2] / '.github/workflows'
         workflow = (root / 'deploy-feed.yml').read_text()
         self.assertNotIn('WINDOWS_UPDATE_ED25519', workflow)
-        self.assertIn('group: oink-update-feed-publish', workflow)
+        self.assertIn('group: meldow-update-feed-publish', workflow)
         self.assertIn("if: steps.publish.outputs.status == 'succeed'", workflow)
         self.assertIn('artifact_name: previous-feed', workflow)
         self.assertIn("steps.publish.outcome == 'failure'", workflow)
         self.assertIn("steps.commit.outcome != 'success'", workflow)
         for name in ('publish-windows-feed.yml', 'renew-windows-update-manifests.yml'):
             text = (root / name).read_text()
-            self.assertIn('group: oink-update-feed-publish', text)
+            self.assertIn('group: meldow-update-feed-publish', text)
             self.assertIn('uses: ./.github/workflows/deploy-feed.yml', text)
         mac = (root / 'publish-macos-feed.yml').read_text()
         self.assertNotIn('windows', mac.lower())
         bootstrap = (root / 'bootstrap-update-site.yml').read_text()
-        self.assertIn('group: oink-update-feed-publish', bootstrap)
+        self.assertIn('group: meldow-update-feed-publish', bootstrap)
         self.assertIn('environment: github-pages', bootstrap)
         self.assertIn('feed_site.py bootstrap', bootstrap)
         self.assertIn('github.event.repository.default_branch', bootstrap)

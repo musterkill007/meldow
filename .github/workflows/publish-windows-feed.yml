@@ -6,9 +6,9 @@ on:
         required: true
         type: string
     secrets:
-      UPDATE_FEED_WRITER_TOKEN:
+      MELDOW_UPDATE_FEED_WRITER_TOKEN:
         required: true
-      WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01:
+      MELDOW_WINDOWS_UPDATE_ED25519_PEM:
         required: true
 permissions:
   contents: read
@@ -16,7 +16,7 @@ permissions:
   id-token: write
 jobs:
   gate:
-    if: github.repository == 'oinkvm/oink' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: vars.MELDOW_UPDATE_FEEDS_ENABLED == 'true' && github.repository == vars.MELDOW_RELEASE_REPOSITORY && github.repository_owner != 'oinkvm' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     outputs:
       enabled: ${{ steps.gate.outputs.enabled }}
@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 30
     environment: release
     concurrency:
-      group: oink-update-feed-publish
+      group: meldow-update-feed-publish
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -73,7 +73,7 @@ jobs:
         with:
           ref: update-feed-state
           path: feed-state
-          token: ${{ secrets.UPDATE_FEED_WRITER_TOKEN }}
+          token: ${{ secrets.MELDOW_UPDATE_FEED_WRITER_TOKEN }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: published-windows-update-input
@@ -82,7 +82,7 @@ jobs:
         env:
           OINK_SOURCE_TREE_SHA256: ${{ needs.prepare.outputs.source_tree_sha256 }}
           OINK_RELEASE_TAG: ${{ inputs.release_tag }}
-          WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01: ${{ secrets.WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01 }}
+          MELDOW_WINDOWS_UPDATE_ED25519_PEM: ${{ secrets.MELDOW_WINDOWS_UPDATE_ED25519_PEM }}
         run: python3 build-support/update/release.py sign-package
       - name: Register immutable public asset and reserve Windows sequences
         env:
@@ -92,7 +92,7 @@ jobs:
           python3 build-support/update/reserve.py
       - name: Sign reserved Windows manifests
         env:
-          WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01: ${{ secrets.WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01 }}
+          MELDOW_WINDOWS_UPDATE_ED25519_PEM: ${{ secrets.MELDOW_WINDOWS_UPDATE_ED25519_PEM }}
         run: |
           python3 build-support/update/feed.py sign
           python3 build-support/update/feed_site.py candidate --platform windows --output windows-candidate
@@ -108,4 +108,4 @@ jobs:
       platform: windows
       artifact: verified-windows-feed
     secrets:
-      UPDATE_FEED_WRITER_TOKEN: ${{ secrets.UPDATE_FEED_WRITER_TOKEN }}
+      MELDOW_UPDATE_FEED_WRITER_TOKEN: ${{ secrets.MELDOW_UPDATE_FEED_WRITER_TOKEN }}

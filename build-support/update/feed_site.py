@@ -17,7 +17,11 @@ import feed
 
 PLATFORMS = ('mac', 'windows')
 SPARKLE = 'http://www.andymatuschak.org/xml-namespaces/sparkle'
-OINK = 'https://updates.oink.hachiwii.com/xml-namespaces/update'
+MELDOW = 'urn:meldow:workspace:update:1'
+
+
+def cname():
+    return (feed.base().removeprefix('https://').removesuffix('/') + '\n').encode('ascii')
 
 
 def files(folder):
@@ -63,13 +67,13 @@ def appcast(raw, config, channel, verify_signature=True):
         feed.require(build and build.isdecimal() and 0 < int(build) < 2**31 and version, 'appcast_build')
         item_channel = item.findtext(f'{{{SPARKLE}}}channel')
         feed.require(item_channel in (None, 'beta') and (channel == 'beta' or item_channel is None), 'appcast_channel')
-        feed.validate_notes(feed.loads(item.findtext(f'{{{OINK}}}releaseNotes', '').encode()))
+        feed.validate_notes(feed.loads(item.findtext(f'{{{MELDOW}}}releaseNotes', '').encode()))
         url, length = enclosure.get('url', ''), int(enclosure.get('length', '0'))
-        prefix = f'https://github.com/{config["repository"]}/releases/download/'
+        prefix = f'https://github.com/{feed.repository(config)}/releases/download/'
         feed.require(url.startswith(prefix) and re.fullmatch(r'v[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.(zip|dmg)', url[len(prefix):]) and
                      0 < length <= feed.MAX_PACKAGE, 'asset')
         signature = enclosure.get(f'{{{SPARKLE}}}edSignature', '')
-        sha256 = item.findtext(f'{{{OINK}}}sha256', '')
+        sha256 = item.findtext(f'{{{MELDOW}}}sha256', '')
         feed.require(re.fullmatch('[0-9a-f]{64}', sha256), 'asset_digest')
         entry = {'build': int(build), 'version': version, 'url': url, 'length': length, 'sha256': sha256}
         entries.append(entry)
@@ -102,7 +106,7 @@ def verify_platform(state, platform, config, packages=False, signatures=True, ve
         feed.require(set(slot['catalog']) == set(actual), 'mac_catalog')
         verified = set()
         for path, record in slot['catalog'].items():
-            match = re.fullmatch(r'mac/v1/mac-2026-01/(stable|beta)/appcast.xml', path)
+            match = re.fullmatch(r'mac/v1/meldow-mac-1/(stable|beta)/appcast.xml', path)
             feed.require(match and record['architecture'] == 'arm64' and
                          record['developer_id_verified'] is True and record['notarized'] is True and
                          record['qualified_build'] == record['build'], 'mac_qualification')
@@ -203,7 +207,7 @@ def merge(state, proposal_dir, output, expected_revision):
     # boundary; untouched platforms and HTTPS readback need only exact digests.
     verify_all(output, packages=platform == 'windows', signatures=platform == 'mac',
                verified_mac_files=old['files'] if platform == 'mac' else None)
-    feed.write(output / 'site/CNAME', b'updates.oink.hachiwii.com\n')
+    feed.write(output / 'site/CNAME', cname())
     feed.write(output / 'site/heartbeat.json', {'schema': 1, 'revision': reg['revision'],
                'checked_at': feed.iso(int(feed.dt.datetime.now(feed.dt.timezone.utc).timestamp()))})
 
@@ -216,7 +220,7 @@ def verify_public(state, platform=None):
     for path, raw in files(state / 'site').items():
         if platform is not None and not path.startswith(platform + '/'):
             continue
-        feed.require(feed.download(feed.BASE + path, max(feed.MAX_FEED, len(raw)), False, True) == raw, 'deployment_digest')
+        feed.require(feed.download(feed.base() + path, max(feed.MAX_FEED, len(raw)), False, True) == raw, 'deployment_digest')
     verify_absent(state_info(state), PLATFORMS if platform is None else (platform,))
 
 
@@ -225,11 +229,11 @@ def verify_absent(reg, platforms=PLATFORMS):
     import urllib.error
     for platform in platforms:
         if not reg['platforms'][platform]['enabled']:
-            epoch = 'mac-2026-01' if platform == 'mac' else 'win-2026-01'
+            epoch = 'meldow-mac-1' if platform == 'mac' else 'meldow-win-1'
             filename = 'appcast.xml' if platform == 'mac' else 'manifest.json'
             for channel in ('stable', 'beta'):
                 try:
-                    feed.download(f'{feed.BASE}{platform}/v1/{epoch}/{channel}/{filename}', feed.MAX_FEED, False, True)
+                    feed.download(f'{feed.base()}{platform}/v1/{epoch}/{channel}/{filename}', feed.MAX_FEED, False, True)
                 except urllib.error.HTTPError as error:
                     try:
                         feed.require(error.code == 404, 'disabled_feed_status')
@@ -241,14 +245,15 @@ def verify_absent(reg, platforms=PLATFORMS):
 
 def initialize(output):
     """Prepare data locally; the user creates/pushes the data branch separately."""
+    domain = cname()
     output.mkdir(parents=True, exist_ok=False)
     feed.write(output / 'registry.json', {
         'schema': 1, 'revision': 0,
         'platforms': {p: {'enabled': False, 'revision': 0, 'files': {}} for p in PLATFORMS},
-        'feeds': {'win-2026-01': {c: {'records': [], 'last_allocated': 0, 'manifest_sha256': None}
+        'feeds': {'meldow-win-1': {c: {'records': [], 'last_allocated': 0, 'manifest_sha256': None}
                                  for c in ('stable', 'beta')}}})
-    feed.write(output / 'site/CNAME', b'updates.oink.hachiwii.com\n')
-    feed.write(output / 'site/index.html', b'<!doctype html><title>Oink updates</title><p>Oink update feeds.</p>\n')
+    feed.write(output / 'site/CNAME', domain)
+    feed.write(output / 'site/index.html', b'<!doctype html><title>Meldow updates</title><p>Meldow update feeds.</p>\n')
 
 
 def bootstrap(state, output):
@@ -280,6 +285,9 @@ def main():
     parser.add_argument('--require-catalog', action='store_true')
     parser.add_argument('--config-only', action='store_true')
     args = parser.parse_args()
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        feed.workflow_repository()
+        feed.base()
     if args.command == 'init':
         initialize(args.output)
     elif args.command == 'bootstrap':
