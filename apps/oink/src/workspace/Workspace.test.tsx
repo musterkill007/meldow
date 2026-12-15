@@ -6,7 +6,7 @@ import { fingerprint } from '../api/identity';
 import type { Device } from '../devices/types';
 import { setLanguage } from '../i18n';
 import { distinguishDevices, inventory } from './labels';
-import { DisplayAction, SharingMenu } from './Workspace';
+import { DisplayAction, SharingMenu, WorkspaceHeading } from './Workspace';
 import type { ComponentProps } from 'react';
 
 const commands = vi.hoisted(() => ({ pauseAll: vi.fn(), refresh: vi.fn() }));
@@ -84,4 +84,9 @@ it('reports real group and visible display counts in all four locales', () => {
   expect(inventory('zh-Hans', 3, 4)).toBe('3 台设备 · 4 块屏幕');
   expect(inventory('ja', 3, 4)).toContain('画面 4 台');
   expect(inventory('ko', 3, 4)).toContain('화면 4개');
+});
+
+it('separates retained offline displays from active hardware', () => {
+  render(<WorkspaceHeading devices={devices} count={2} total={4}/>);
+  expect(screen.getByText('4 in layout · 2 shown')).toBeTruthy();
 });

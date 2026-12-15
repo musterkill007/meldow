@@ -121,7 +121,9 @@ export function WorkspaceHeading({ devices, count, total }: { devices: Device[];
   const copy = labels[language];
   return <div className="mw-heading">
     <h1>{copy.title}</h1>
-    <span className="mw-count">{count < total ? tr('已检测 {0} · 显示 {1}', total, count) : inventory(language, devices.length, count)}</span>
+    <span className="mw-count">{count === total ? inventory(language, devices.length, count)
+      : devices.some(d => d.group === 'offline') ? tr('布局中 {0} · 显示 {1}', total, count)
+      : tr('已检测 {0} · 显示 {1}', total, count)}</span>
   </div>;
 }
 
@@ -145,8 +147,9 @@ export function UnavailableDisplays({ devices, screens, layout, onPermissions, o
     || layout?.geometry.screens.some(s => s.key.device === owner.id && (s.hidden || s.device_disabled)));
   const permission = owner?.accessibilityMissing;
   const local = owner?.group === 'self';
-  const title = !layout ? tr('等待设备报告屏幕信息') : screens.length
-    ? tr('检测到 {0} 块屏幕，当前未参与共享', screens.length) : tr('没有可共享的屏幕');
+  const detected = screens.filter(s => !s.offline && devices.some(d => d.id === s.device && d.group !== 'offline')).length;
+  const title = !layout ? tr('等待设备报告屏幕信息') : detected
+    ? tr('检测到 {0} 块屏幕，当前未参与共享', detected) : tr('没有可共享的屏幕');
   return <section className="mw-empty" aria-label={title}>
     <div className="mw-empty__icon"><Monitor/></div>
     <h2>{title}</h2>
