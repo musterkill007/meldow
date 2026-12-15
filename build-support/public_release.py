@@ -9,6 +9,25 @@ import shutil
 import subprocess
 from identity import IDENTITY
 from provenance import digest, source_tree_sha256
+from update.feed import workflow_repository
+
+
+def reporting_configured(environment):
+    dsn = environment.get('MELDOW_REPORT_DSN', '')
+    region = environment.get('MELDOW_REPORT_REGION', '')
+    if not dsn and region in ('', 'eu'):
+        return False
+    if region != 'eu' or not re.fullmatch(r'https://[a-fA-F0-9]{32}@o[0-9]+\.ingest\.de\.sentry\.io/[0-9]+', dsn):
+        raise ValueError('Meldow reporting requires a valid EU configuration')
+    return True
+
+
+def verify_reporting(proof, record):
+    configured = proof.get('configured')
+    if (type(configured) is not bool or proof.get('report_sent') is not False
+            or proof != dict(configured=configured, report_sent=False, version=record['version'], build=record['build'])):
+        raise ValueError('reporting check missing')
+    return configured
 
 
 def inputs(build, environment):
@@ -16,11 +35,7 @@ def inputs(build, environment):
         raise ValueError('reserve a monotonically increasing build in 28..2147483647')
     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', IDENTITY['version']):
         raise ValueError('public release requires a stable product version')
-    # Mirrors Endpoint::parse; reject an inert release without exposing its DSN.
-    if not re.fullmatch(r'https://[a-fA-F0-9]{32}@o[0-9]+\.ingest\.de\.sentry\.io/[0-9]+', environment.get('OINK_REPORT_DSN', '')):
-        raise ValueError('OINK_REPORT_DSN must be the EU reporting DSN')
-    if environment.get('OINK_REPORT_REGION') != 'eu':
-        raise ValueError('OINK_REPORT_REGION must be eu')
+    reporting_configured(environment)
     names = ['SIGNPATH_API_TOKEN', 'SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG']
     supplied = [bool(environment.get(n)) for n in names]
     if any(supplied) and not all(supplied):
@@ -39,6 +54,8 @@ def locate(packages, platform):
 def stage(packages, output, platform, build, commit):
     path = locate(packages, platform)
     record = json.loads(path.read_text())
+    if record.get('product') != IDENTITY['name']:
+        raise ValueError('different package product')
     if record.get('update_test_feed') or record.get('mac_update_test_feed'):
         raise ValueError('qualification test builds cannot become public release assets')
     if (record['version'], record['build'], record['source_tree_sha256']) != (IDENTITY['version'], build, source_tree_sha256()):
@@ -48,8 +65,8 @@ def stage(packages, output, platform, build, commit):
     if not re.fullmatch('[0-9a-f]{40}', commit):
         raise ValueError('full built commit required')
     proof = json.loads((path.parent / 'report-configuration-check.json').read_text())
-    if proof != {'configured': True, 'report_sent': False, 'version': record['version'], 'build': build}:
-        raise ValueError('production reporting/version verification missing')
+    if verify_reporting(proof, record) != reporting_configured(os.environ):
+        raise ValueError('production reporting configuration mismatch')
     if platform == 'macos':
         if not record.get('notarized') or not all(record['notarization'][k].get('stapled') and record['notarization'][k]['status'] == 'Accepted' for k in ['app', 'dmg']):
             raise ValueError('app and DMG must be Accepted and stapled')
@@ -78,12 +95,15 @@ def assemble(downloads, output, build, commit):
         if len(paths) != 1:
             raise ValueError('both successful platform records required')
         path = paths[0]; record = json.loads(path.read_text(encoding='utf-8-sig'))
+        if record.get('product') != IDENTITY['name']:
+            raise ValueError('different package product')
         if (record['version'], record['build'], record['built_commit'], record['source_tree_sha256']) != (IDENTITY['version'], build, commit, source_tree_sha256()):
             raise ValueError('platform packages do not share the built source/version/build')
         if platform == 'macos' and not record.get('notarized'):
             raise ValueError('Mac notarization missing')
-        if record['reporting'] != {'configured': True, 'report_sent': False, 'version': record['version'], 'build': build}:
-            raise ValueError('reporting check missing')
+        configured = verify_reporting(record['reporting'], record)
+        if records and configured != records['macos']['reporting']['configured']:
+            raise ValueError('platform reporting configuration mismatch')
         expected = ['.dmg', '.zip'] if platform == 'macos' else [suffix]
         if sorted(Path(a['name']).suffix for a in record['artifacts']) != expected:
             raise ValueError('Mac DMG + ZIP and Windows MSI required')
@@ -103,20 +123,21 @@ def assemble(downloads, output, build, commit):
 
 
 def publish(directory, commit, notes):
+    repo = workflow_repository()
     tag = 'v' + IDENTITY['version']
     # --target only controls creation of a missing tag. Never attach these
     # installers to an already-existing tag that points at different sources.
-    rows = subprocess.check_output(['git', 'ls-remote', '--tags', 'origin', f'refs/tags/{tag}', f'refs/tags/{tag}^{{}}'], text=True).splitlines()
+    rows = subprocess.check_output(['git', 'ls-remote', '--tags', f'https://github.com/{repo}.git', f'refs/tags/{tag}', f'refs/tags/{tag}^{{}}'], text=True).splitlines()
     targets = dict(row.split() for row in rows)
     if rows:
         target = next((sha for sha, ref in targets.items() if ref.endswith('^{}')), rows[0].split()[0])
         if target != commit:
             raise ValueError('release tag already targets a different commit')
     record = json.loads((directory / 'release.json').read_text())
-    if record['built_commit'] != commit:
+    if record.get('product') != IDENTITY['name'] or record['built_commit'] != commit:
         raise ValueError('release commit differs from built commit')
     files = [directory / a['name'] for a in record['artifacts']] + [directory / 'release.json', directory / 'SHA256SUMS']
-    subprocess.run(['gh', 'release', 'create', tag, '--draft', '--target', commit, '--title', 'Oink ' + IDENTITY['version'], '--notes-file', str(notes), *map(str, files)], check=True)
+    subprocess.run(['gh', 'release', 'create', tag, '--repo', repo, '--draft', '--target', commit, '--title', IDENTITY['name'] + ' ' + IDENTITY['version'], '--notes-file', str(notes), *map(str, files)], check=True)
 
 
 def main():
@@ -131,6 +152,7 @@ def main():
     p.add_argument('--notes', type=Path, default=Path('.github/release-notes.txt'))
     a = p.parse_args()
     if a.operation == 'inputs':
+        workflow_repository()
         enabled = inputs(a.build, os.environ)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
             f.write('sign_windows=' + str(enabled).lower() + '\n')

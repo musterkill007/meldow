@@ -14,8 +14,35 @@ import feed
 SEED = bytes.fromhex('9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60')
 PUB = base64.b64encode(bytes.fromhex('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a')).decode()
 PEM = '-----BEGIN PRIVATE KEY-----\n' + base64.b64encode(bytes.fromhex('302e020100300506032b657004220420') + SEED).decode() + '\n-----END PRIVATE KEY-----\n'
-EPOCH = {'epoch': 'win-2026-01', 'public_key': PUB, 'channels': ['stable', 'beta']}
+EPOCH = {'epoch': 'meldow-win-1', 'public_key': PUB, 'channels': ['stable', 'beta']}
 NOW = 1800000000
+
+
+class MeldowTrustTests(unittest.TestCase):
+    def test_default_unconfigured_feeds_never_resolve_an_origin(self):
+        with patch.object(feed, 'configuration', return_value={
+                'windows': [{'enabled': False, 'epoch': EPOCH['epoch']}],
+                'mac': {'enabled': False}, 'repository': None, 'feed_origin': None}):
+            self.assertEqual(feed.trust()['windows'], [])
+            self.assertFalse(feed.trust('mac')['mac']['enabled'])
+            with self.assertRaisesRegex(ValueError, 'repository_unconfigured'):
+                feed.base()
+
+    def test_reject_foreign_identifiers_and_noncanonical_origins(self):
+        for value in (None, '..', 'oinkvm/oink', 'OinkVM/fork', '../repo', 'example/../other', 'owner/repo?'):
+            with self.subTest(repo=value), self.assertRaises(ValueError):
+                feed.repository({'repository': value})
+        for value in (None, 'http://example.test', 'https://updates.oink.hachiwii.com', 'https://hachiwii.com',
+                      'https://example.test/', 'https://host.test:443', 'https://user@host.test', 'https://127.0.0.1',
+                      'https://host.test?x', 'https://localhost', 'https://example.test.', 'https://host..test'):
+            with self.subTest(origin=value), self.assertRaises(ValueError):
+                feed.origin({'feed_origin': value})
+        with patch.object(feed, 'read', return_value={'schema': 1, 'product': 'com.hachiwii.oink'}), \
+                self.assertRaisesRegex(ValueError, 'trust_schema'):
+            feed.configuration()
+        with patch.object(feed, 'configuration', return_value={
+                'repository': 'example/meldow', 'feed_origin': 'https://updates.example.test'}):
+            self.assertEqual(feed.base(), 'https://updates.example.test/')
 
 
 class OpenSSLToolTests(unittest.TestCase):
@@ -65,7 +92,7 @@ class FeedTests(unittest.TestCase):
         self.state = Path(self.temp.name)
 
     def payload(self, sequence=1, channel='stable'):
-        return {'schema': 1, 'product': 'com.hachiwii.oink', 'keyEpoch': EPOCH['epoch'],
+        return {'schema': 1, 'product': 'app.meldow.workspace', 'keyEpoch': EPOCH['epoch'],
                 'channel': channel, 'sequence': sequence, 'generatedAt': feed.iso(NOW),
                 'expiresAt': feed.iso(NOW + 30*86400), 'releases': []}
 
@@ -82,11 +109,14 @@ class FeedTests(unittest.TestCase):
             feeds[channel] = {'records': [], 'last_allocated': 1, 'manifest_sha256': feed.digest(raw), 'verified_at': feed.iso(NOW)}
         feed.write(self.state / 'registry.json', {'schema': 1, 'feeds': {EPOCH['epoch']: feeds}})
         feed.write(self.state / 'site/mac/appcast.xml', b'OFFLINE SIGNED BYTES\r\n')
-        return {'windows': [EPOCH], 'repository': 'oinkvm/oink'}
+        return {'windows': [EPOCH], 'repository': 'example/meldow'}
 
     def test_exact_signature_expiry_and_identity(self):
         raw = self.envelope(self.payload())
         self.assertEqual(feed.manifest(raw, EPOCH, 'stable', now=NOW)['sequence'], 1)
+        foreign = self.envelope({**self.payload(), 'product': 'com.hachiwii.oink'})
+        with self.assertRaisesRegex(ValueError, 'manifest_identity'):
+            feed.manifest(foreign, EPOCH, 'stable', now=NOW)
         for channel, now in [('beta', NOW), ('stable', NOW+30*86400), ('stable', NOW-301)]:
             with self.assertRaises(ValueError): feed.manifest(raw, EPOCH, channel, now=now)
         envelope = feed.loads(raw)
@@ -178,25 +208,25 @@ class PublicationTests(FeedTests):
         folder = self.state/'input'
         folder.mkdir()
         raw = b'ONLY A TEST MSI PAYLOAD; NOT EXECUTABLE'
-        artifact = {'name': 'Oink-1.0.0-windows-x64.msi', 'size': len(raw), 'sha256': feed.digest(raw)}
-        record = {'schema': 1, 'product': 'Oink', 'source_tree_sha256': 'a'*64, 'architecture': 'x64',
+        artifact = {'name': 'Meldow-1.0.0-windows-x64.msi', 'size': len(raw), 'sha256': feed.digest(raw)}
+        record = {'schema': 1, 'product': 'Meldow', 'source_tree_sha256': 'a'*64, 'architecture': 'x64',
                   'signing': 'signpath-approved-authenticode-verified', 'updater_included': True,
                   'collector_included': True, 'build': 2, 'protocol_baseline': 1, 'artifacts': [artifact],
                   'version': '1.0.0', 'minimumWindowsBuild': 19045}
         feed.write(folder/'release.json', record)
-        feed.write(folder/'Oink-1.0.0-windows-x64.msi', raw)
+        feed.write(folder/'Meldow-1.0.0-windows-x64.msi', raw)
         # Notes from the trusted checkout win even if an old input contains update.json.
         feed.write(folder/'update.json', {'channel': 'beta', 'notes': {'en': 'Stale release asset'}})
         notes_path = self.state/'.github/update-notes.json'
         feed.write(notes_path, {'channel': 'stable', 'severity': 'normal', 'notes': {'zh-Hans': '测试更新', 'en': 'Test update'}})
-        config = {'windows': [EPOCH], 'repository': 'oinkvm/oink'}
-        context = {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': 'oinkvm/oink', 'GITHUB_RUN_ID': '12',
+        config = {'windows': [EPOCH], 'repository': 'example/meldow'}
+        context = {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': 'example/meldow', 'GITHUB_RUN_ID': '12',
                    'OINK_SOURCE_TREE_SHA256': 'a'*64, 'OINK_RELEASE_TAG': 'v1.0.0', 'OINK_SIGNPATH_APPROVAL_ID': 'TEST'}
         with patch.dict(os.environ, context), patch.object(feed, 'ROOT', self.state):
             release.sign_package(config, folder, self.state/'output.json')
             output = feed.read(self.state/'output.json')
             self.assertEqual(output['release']['package']['url'],
-                             'https://github.com/oinkvm/oink/releases/download/v1.0.0/Oink-1.0.0-windows-x64.msi')
+                             'https://github.com/example/meldow/releases/download/v1.0.0/Meldow-1.0.0-windows-x64.msi')
             self.assertEqual(output['release']['build'], 2)
             feed.write(self.state / 'registry.json', {'schema': 1, 'feeds': {EPOCH['epoch']: {
                 c: {'records': [], 'last_allocated': 0, 'manifest_sha256': None} for c in EPOCH['channels']}}})
@@ -229,9 +259,9 @@ class PublicationTests(FeedTests):
                     payload = feed.loads(base64.b64decode(plan['payload']))
                     self.assertEqual(payload['releases'], [output['release']])
             feed.write(notes_path, annotations)
-            (folder/'Oink-1.0.0-windows-x64.msi').write_bytes(b'tampered')
+            (folder/'Meldow-1.0.0-windows-x64.msi').write_bytes(b'tampered')
             with self.assertRaises(ValueError): release.sign_package(config, folder, self.state/'output.json')
-            (folder/'Oink-1.0.0-windows-x64.msi').write_bytes(raw)
+            (folder/'Meldow-1.0.0-windows-x64.msi').write_bytes(raw)
             record['signing'] = 'unsigned'
             feed.write(folder/'release.json', record)
             release.sign_package(config, folder, self.state/'output.json')

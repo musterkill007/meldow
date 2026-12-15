@@ -19,7 +19,7 @@ def release_context(config):
     tag = os.environ.get('OINK_RELEASE_TAG', '')
     run = os.environ.get('GITHUB_RUN_ID', '')
     feed.require(os.environ.get('GITHUB_ACTIONS') == 'true' and
-                 os.environ.get('GITHUB_REPOSITORY') == config['repository'] and
+                 os.environ.get('GITHUB_REPOSITORY') == feed.repository(config) and
                  re.fullmatch('[0-9a-f]{64}', source) and re.fullmatch('v[A-Za-z0-9_.-]+', tag) and
                  run.isdecimal() and int(run) > 0,
                  'release_context')
@@ -39,7 +39,7 @@ def sign_package(config, folder, output):
     # Published preparation binds this exact artifact to its tag/source tree.
     # Optional native verification runs before this signing environment.
     record = feed.loads((folder / 'release.json').read_bytes().removeprefix(b'\xef\xbb\xbf'))
-    feed.require(record['schema'] == 1 and record['product'] == 'Oink' and
+    feed.require(record['schema'] == 1 and record['product'] == 'Meldow' and
                  record['source_tree_sha256'] == source and record['architecture'] == 'x64' and
                  record['signing'] in ('unsigned', 'signpath-approved-authenticode-verified') and
                  not record.get('update_test_feed') and
@@ -47,7 +47,7 @@ def sign_package(config, folder, output):
                  type(record['build']) is int and 0 < record['build'] < 2**31 and
                  record['protocol_baseline'] == 1 and len(record['artifacts']) == 1,
                  'release_provenance')
-    epoch = next(e for e in config['windows'] if e['epoch'] == 'win-2026-01')
+    epoch = next(e for e in config['windows'] if e['epoch'] == 'meldow-win-1')
     if epoch.get('authenticode_spki_sha256'):
         feed.require(record['signing'] == 'signpath-approved-authenticode-verified', 'authenticode_required')
     asset = record['artifacts'][0]

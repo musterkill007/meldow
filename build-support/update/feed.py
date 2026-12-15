@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Trusted feed writer. Registry is data; never run code from update-feed-state.
 
-The caller holds oink-update-feed-publish while reserving Windows sequences.
+The caller holds meldow-update-feed-publish while reserving Windows sequences.
 Allocate must be committed before sign; a failed sequence is never reused.
 No command accepts a private key, URL, epoch override or release catalog on argv.
 """
@@ -20,11 +20,11 @@ import unicodedata
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = 'https://updates.oink.hachiwii.com/'
+PRODUCT = 'app.meldow.workspace'
 MAX_FEED = 1024 * 1024
 MAX_PACKAGE = 512 * 1024 * 1024
 MAX_NOTES = 16 * 1024
-KEY_ENV = {'win-2026-01': 'WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01'}
+KEY_ENV = {'meldow-win-1': 'MELDOW_WINDOWS_UPDATE_ED25519_PEM'}
 
 
 def require(ok, code):
@@ -154,7 +154,7 @@ class Redirects(urllib.request.HTTPRedirectHandler):
 
 def download(url, limit, redirects=False, revalidate=False):
     opener = urllib.request.build_opener(Redirects() if redirects else NoRedirects())
-    headers = {'User-Agent': 'Oink-feed-verifier/1'}
+    headers = {'User-Agent': 'Meldow-feed-verifier/1'}
     if revalidate:
         # Pages deployment status describes the origin, not its CDN caches.
         # Revalidate canonical URLs after deployment/rollback: the previous
@@ -172,15 +172,53 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
         raise ValueError('feed_redirect')
 
 
+def configuration(path=None):
+    config = read(path or ROOT / 'packaging/update-trust.json')
+    require(config.get('schema') == 1 and config.get('product') == PRODUCT, 'trust_schema')
+    return config
+
+
+def repository(config):
+    value = config.get('repository')
+    require(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9._-]+/[A-Za-z0-9._-]+', value)
+            and all(part not in ('.', '..') for part in value.split('/'))
+            and not value.lower().startswith('oinkvm/'), 'repository_unconfigured')
+    return value
+
+
+def origin(config):
+    value = config.get('feed_origin')
+    require(isinstance(value, str) and value.startswith('https://'), 'origin_unconfigured')
+    host = value.removeprefix('https://')
+    require('.' in host and len(host) <= 253 and host != 'hachiwii.com' and not host.endswith('.hachiwii.com')
+            and not host.rsplit('.', 1)[-1].isdigit()
+            and all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                    for label in host.split('.')), 'origin_unconfigured')
+    return value
+
+
+def base():
+    config = configuration()
+    repository(config)
+    return origin(config) + '/'
+
+
+def workflow_repository():
+    repo = repository(configuration())
+    require(os.environ.get('GITHUB_REPOSITORY') == repo, 'repository_mismatch')
+    return repo
+
+
 def trust(platform='windows'):
-    config = read(ROOT / 'packaging/update-trust.json')
-    require(config['schema'] == 1 and config['repository'] == 'oinkvm/oink', 'trust_schema')
+    config = configuration()
     if platform == 'windows':
         require(config['windows'], 'platform_state')
         for epoch in config['windows']:
             require(type(epoch['enabled']) is bool and epoch['epoch'] in KEY_ENV, 'platform_state')
             if not epoch['enabled']:
                 continue
+            repository(config)
+            origin(config)
             require(epoch['epoch'] in KEY_ENV and epoch['public_key'] and
                     type(epoch['authenticode_spki_sha256']) is list and all(
                         re.fullmatch('[0-9a-f]{64}', pin) for pin in epoch['authenticode_spki_sha256']),
@@ -190,7 +228,9 @@ def trust(platform='windows'):
     elif platform == 'mac':
         require(type(config['mac']['enabled']) is bool, 'platform_state')
         if config['mac']['enabled']:
-            require(config['mac']['epoch'] == 'mac-2026-01' and config['mac']['public_key'], 'trust_unconfigured')
+            repository(config)
+            origin(config)
+            require(config['mac']['epoch'] == 'meldow-mac-1' and config['mac']['public_key'], 'trust_unconfigured')
             public_der(config['mac']['public_key'])
     else:
         raise ValueError('platform')
@@ -207,7 +247,7 @@ def manifest(raw, epoch, channel, allow_expired=False, now=None):
     signature = next(s for s in signatures if s['keyId'] == epoch['epoch'])
     verify(payload, signature['ed25519'], epoch['public_key'])
     obj = loads(payload)
-    require(obj['schema'] == 1 and obj['product'] == 'com.hachiwii.oink' and
+    require(obj['schema'] == 1 and obj['product'] == PRODUCT and
             obj['keyEpoch'] == epoch['epoch'] and obj['channel'] == channel and
             type(obj['sequence']) is int and obj['sequence'] > 0, 'manifest_identity')
     start, end = timestamp(obj['generatedAt']), timestamp(obj['expiresAt'])
@@ -220,7 +260,7 @@ def manifest(raw, epoch, channel, allow_expired=False, now=None):
 
 
 def relative(epoch, channel):
-    require(re.fullmatch(r'win-[0-9]{4}-[0-9]{2}', epoch) and channel in ('stable', 'beta'), 'feed_path')
+    require(epoch in KEY_ENV and channel in ('stable', 'beta'), 'feed_path')
     return f'windows/v1/{epoch}/{channel}/manifest.json'
 
 
@@ -247,7 +287,7 @@ def catalog(state, slot, config, epoch, channel):
         require(channel == 'beta' or release.get('channel', 'stable') == 'stable', 'release_channel')
         package = release['package']
         require(re.fullmatch('[A-Za-z0-9_.-]+', release['tag']) and release['tag'] not in ('.', '..'), 'tag')
-        prefix = f'https://github.com/{config["repository"]}/releases/download/{release["tag"]}/'
+        prefix = f'https://github.com/{repository(config)}/releases/download/{release["tag"]}/'
         require(package['url'].startswith(prefix) and
                 re.fullmatch('[A-Za-z0-9_.-]+[.]msi', package['url'][len(prefix):]) and
                 package['keyId'] == epoch['epoch'] and 0 < package['length'] <= MAX_PACKAGE, 'asset')
@@ -283,7 +323,7 @@ def allocate(state, config, now, allow_catalog_change=False):
                 # signed snapshot exists. Never reuse those sequence numbers.
                 require(not slot.get('manifest_sha256'), 'snapshot_missing')
             slot['last_allocated'] += 1
-            payload = {'schema': 1, 'product': 'com.hachiwii.oink', 'keyEpoch': epoch['epoch'],
+            payload = {'schema': 1, 'product': PRODUCT, 'keyEpoch': epoch['epoch'],
                        'channel': channel, 'sequence': slot['last_allocated'], 'generatedAt': iso(now),
                        'expiresAt': iso(now + 30 * 86400), 'releases': releases}
             raw = encode(payload)
@@ -320,7 +360,7 @@ def verify_site(state, config, public=False):
         for channel in epoch['channels']:
             slot = reg['feeds'][epoch['epoch']][channel]
             path = relative(epoch['epoch'], channel)
-            raw = download(BASE + path, MAX_FEED) if public else (state / 'site' / path).read_bytes()
+            raw = download(base() + path, MAX_FEED) if public else (state / 'site' / path).read_bytes()
             require(digest(raw) == slot['manifest_sha256'], 'deployment_digest')
             obj = manifest(raw, epoch, channel)
             require(obj['sequence'] <= slot['last_allocated'], 'deployment_sequence')
@@ -349,7 +389,7 @@ def monitor(config, seen_path):
     for epoch in config['windows']:
         for channel in epoch['channels']:
             path = relative(epoch['epoch'], channel)
-            raw = download(BASE + path, MAX_FEED)
+            raw = download(base() + path, MAX_FEED)
             obj = manifest(raw, epoch, channel, True, now)
             previous = seen.get(path, {'sequence': 0, 'hash': ''})
             require(obj['sequence'] >= previous['sequence'] and
@@ -364,7 +404,7 @@ def monitor(config, seen_path):
 
 
 def read_public_heartbeat():
-    return loads(download(BASE + 'heartbeat.json', MAX_FEED))
+    return loads(download(base() + 'heartbeat.json', MAX_FEED))
 
 
 def main():

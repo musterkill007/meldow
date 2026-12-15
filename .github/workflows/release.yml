@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       build:
-        description: Reserved product build shared by public and in-house packages (0.3.3 uses 100)
+        description: Reserved product build shared by public and in-house packages for Meldow
         required: true
         default: '100'
         type: string
@@ -17,10 +17,10 @@ env:
   PYTHONUTF8: '1'
   MACOSX_DEPLOYMENT_TARGET: '14.2'
   CMAKE_POLICY_VERSION_MINIMUM: '3.5'
-  OINK_REPORT_REGION: eu
+  MELDOW_REPORT_REGION: eu
 jobs:
   package:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'oinkvm/oink' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.event_name == 'workflow_dispatch' && vars.MELDOW_RELEASE_ENABLED == 'true' && github.repository == vars.MELDOW_RELEASE_REPOSITORY && github.repository_owner != 'oinkvm' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -40,6 +40,7 @@ jobs:
       contents: read
       actions: read
     env:
+      MELDOW_APPLE_TEAM_ID: ${{ vars.MELDOW_APPLE_TEAM_ID }}
       CARGO_BUILD_JOBS: ${{ matrix.jobs }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -71,10 +72,10 @@ jobs:
         shell: bash
         env:
           BUILD: ${{ inputs.build }}
-          OINK_REPORT_DSN: ${{ secrets.OINK_REPORT_DSN }}
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          MELDOW_REPORT_DSN: ${{ secrets.MELDOW_REPORT_DSN }}
+          SIGNPATH_API_TOKEN: ${{ secrets.MELDOW_SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.MELDOW_SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.MELDOW_SIGNPATH_PROJECT_SLUG }}
         run: python build-support/public_release.py inputs
       - name: Check native installer policy before product compilation
         if: runner.os == 'Windows'
@@ -99,12 +100,12 @@ jobs:
       - name: Prepare ephemeral signing keychain and notary profile
         if: runner.os == 'macOS'
         env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_SIGNING_FINGERPRINT: ${{ vars.MACOS_SIGNING_FINGERPRINT }}
-          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
-          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MELDOW_MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MELDOW_MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_FINGERPRINT: ${{ vars.MELDOW_MACOS_SIGNING_FINGERPRINT }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.MELDOW_APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.MELDOW_APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.MELDOW_APPLE_NOTARY_ISSUER }}
         run: python packaging/macos/ci-keychain.py
       - name: Use TCP for Apple ticket delivery on hosted Macs
         if: runner.os == 'macOS' && runner.environment == 'github-hosted'
@@ -118,8 +119,8 @@ jobs:
       - name: Build and audit production packages
         shell: bash
         env:
-          OINK_REPORT_DSN: ${{ secrets.OINK_REPORT_DSN }}
-          MACOS_SIGNING_FINGERPRINT: ${{ vars.MACOS_SIGNING_FINGERPRINT }}
+          MELDOW_REPORT_DSN: ${{ secrets.MELDOW_REPORT_DSN }}
+          MACOS_SIGNING_FINGERPRINT: ${{ vars.MELDOW_MACOS_SIGNING_FINGERPRINT }}
           BUILD: ${{ inputs.build }}
           PLATFORM: ${{ matrix.platform }}
         run: |
@@ -130,11 +131,14 @@ jobs:
           python build-support/package.py --public-version --platform "$PLATFORM" --build "$BUILD" --output-root "$RUNNER_TEMP/packages" --tool-cache "$RUNNER_TEMP/package-tools" "${args[@]}"
           python build-support/check-report-configuration.py --packages "$RUNNER_TEMP/packages" --platform "$PLATFORM"
           python build-support/public_release.py stage --packages "$RUNNER_TEMP/packages" --platform "$PLATFORM" --build "$BUILD" --output "$RUNNER_TEMP/distribution"
-      - name: Upload native debug files to the existing EU project
+      - name: Upload native debug files to Meldow’s configured EU project
+        if: vars.MELDOW_UPLOAD_SYMBOLS == 'true'
         shell: bash
         env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          OINK_REPORT_DSN: ${{ secrets.OINK_REPORT_DSN }}
+          MELDOW_SENTRY_AUTH_TOKEN: ${{ secrets.MELDOW_SENTRY_AUTH_TOKEN }}
+          MELDOW_SENTRY_ORG: ${{ vars.MELDOW_SENTRY_ORG }}
+          MELDOW_UPLOAD_SYMBOLS: ${{ vars.MELDOW_UPLOAD_SYMBOLS }}
+          MELDOW_REPORT_DSN: ${{ secrets.MELDOW_REPORT_DSN }}
         run: python build-support/upload_symbols.py --packages "$RUNNER_TEMP/packages" --tool-cache "$RUNNER_TEMP/package-tools"
       - name: Remove ephemeral signing material
         if: always() && runner.os == 'macOS'
@@ -150,9 +154,9 @@ jobs:
         if: runner.os == 'Windows' && steps.inputs.outputs.sign_windows == 'true'
         uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3
         with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          api-token: ${{ secrets.MELDOW_SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.MELDOW_SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.MELDOW_SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: release-signing
           artifact-configuration-slug: windows-msi-v1
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
