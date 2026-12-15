@@ -17,13 +17,12 @@ import type { PermState } from '../settings/SettingsPage';
 import type { Platform } from '../window/DesktopWindow';
 import { OnboardingPermissions } from './OnboardingPermissions';
 import { ThemeCards } from './ThemeCards';
-import { FLY_MS } from './flight';
-import { WelcomeLogo } from './WelcomeLogo';
+import { setupSteps, WorkspaceIntro } from './WorkspaceIntro';
 import './onboarding.css';
 
 export type OnboardingStep = 'welcome' | 'perms' | 'telemetry' | 'connect';
 
-const EXIT_MS: Record<OnboardingStep, number> = { welcome: FLY_MS, perms: 260, telemetry: 260, connect: 260 };
+const EXIT_MS = 170;
 
 export interface OnboardingProps {
   platform: Platform;
@@ -70,32 +69,33 @@ export function Onboarding({ platform, pairing, perms, onGrant, onOpenSettings, 
   const connectedRef = useRef(connected);
   connectedRef.current = connected;
 
-  // Windows has no permissions to grant; launch at login lives in Settings only.
-  const nextOf = (s: OnboardingStep): OnboardingStep =>
-    s === 'welcome' ? (platform === 'mac' ? 'perms' : 'telemetry') : s === 'telemetry' ? 'connect' : 'telemetry';
   const next = () => {
-    if (exiting) return;
-    const to = nextOf(step);
+    const steps = setupSteps[platform];
+    const to = steps[steps.indexOf(step) + 1];
+    if (!to || exiting) return;
     setExiting(true);
     if (to === 'connect' && connectedRef.current) {
       timer.current = window.setTimeout(() => {
         void Promise.resolve(onFinish()).then(saved => { if (saved === false) setExiting(false); });
-      }, EXIT_MS[step] * speed());
+      }, EXIT_MS * speed());
       return;
     }
     timer.current = window.setTimeout(() => {
       setStep(to);
       setExiting(false);
 
-    }, EXIT_MS[step] * speed());
+    }, EXIT_MS * speed());
   };
 
   return (
     <div className="ob" data-platform={platform} data-step={step} data-leaving={leaving ? '' : undefined} role="region" aria-label={tr('欢迎使用 Meldow')}>
-      {step === 'welcome' && <Welcome leaving={exiting} version={version} preferences={preferences} onNext={next} />}
-      {step === 'perms' && <OnboardingPermissions preferences={preferences} perms={perms} onGrant={onGrant} onOpenSettings={onOpenSettings} container={container} leaving={exiting} onDone={next} />}
-      {step === 'telemetry' && <Telemetry leaving={exiting} preferences={preferences} onNext={next} />}
-      {step === 'connect' && <Connect pairing={pairing} ready={connectReady} leaving={exiting} onSkip={onSkip} onFinish={onFinish} />}
+      <div className="ob-layout">
+        <WorkspaceIntro step={step} platform={platform} version={version} connected={connected} />
+        {step === 'welcome' && <Welcome leaving={exiting} preferences={preferences} onNext={next} />}
+        {step === 'perms' && <OnboardingPermissions preferences={preferences} perms={perms} onGrant={onGrant} onOpenSettings={onOpenSettings} container={container} leaving={exiting} onDone={next} />}
+        {step === 'telemetry' && <Telemetry leaving={exiting} preferences={preferences} onNext={next} />}
+        {step === 'connect' && <Connect pairing={pairing} ready={connectReady} leaving={exiting} onSkip={onSkip} onFinish={onFinish} />}
+      </div>
     </div>
   );
 }
@@ -122,36 +122,33 @@ export function OnboardingLanguage({ value, onChange, leaving }: { value: string
   );
 }
 
-function Welcome({ leaving, version, preferences, onNext }: { leaving: boolean; version: string; preferences: PrefsApi; onNext: () => void }) {
+function Welcome({ leaving, preferences, onNext }: { leaving: boolean; preferences: PrefsApi; onNext: () => void }) {
   const { theme, setTheme, accent, setAccent } = useOink();
   const uid = useId();
   return (
     <section className="ob-page ob-welcome" data-leaving={leaving ? '' : undefined}>
-      <div className="ob-welcome__hero">
-        <WelcomeLogo leaving={leaving} />
-        <p className="ob-ver ob-in" style={{ '--d': '1.75s' } as CSSProperties}>v{version}</p>
-      </div>
-      <div className="ob-welcome__prefs ob-in" style={{ '--d': '1.95s' } as CSSProperties}>
-        <div className="ob-field">
-          <span className="ob-field__label" id={`${uid}-accent`}>{tr('主题色')}</span>
-          <ColorSwatches aria-labelledby={`${uid}-accent`} colors={ACCENT_SWATCHES} value={accent} onChange={(v) => {
-            const swatch = ACCENT_SWATCHES.find(c => c.value === v)!;
-            setAccent(v as typeof accent);
-            void preferences.saveLocal({ theme_accent: { light: swatch.color, dark: swatch.dark } }).catch(() => { setAccent(accent); agent.fail('unavailable'); });
-          }} disabled={!preferences.ready} />
+      <div className="ob-main ok-scroll">
+        <div className="ob-col ob-welcome__prefs">
+          <h1 className="ob-title ob-in">{tr('欢迎使用 Meldow')}</h1>
+          <div className="ob-field ob-in">
+            <span className="ob-field__label" id={`${uid}-theme`}>{tr('外观')}</span>
+            <ThemeCards value={theme} onChange={v => {
+              setTheme(v);
+              void preferences.saveLocal({ theme_mode: v }).catch(() => { setTheme(theme); agent.fail('unavailable'); });
+            }} disabled={!preferences.ready} labelledBy={`${uid}-theme`} />
+          </div>
+          <div className="ob-field ob-in">
+            <span className="ob-field__label" id={`${uid}-accent`}>{tr('主题色')}</span>
+            <ColorSwatches aria-labelledby={`${uid}-accent`} colors={ACCENT_SWATCHES} value={accent} onChange={(v) => {
+              const swatch = ACCENT_SWATCHES.find(c => c.value === v)!;
+              setAccent(v as typeof accent);
+              void preferences.saveLocal({ theme_accent: { light: swatch.color, dark: swatch.dark } }).catch(() => { setAccent(accent); agent.fail('unavailable'); });
+            }} disabled={!preferences.ready} />
+          </div>
         </div>
-        <div className="ob-field">
-          <span className="ob-field__label" id={`${uid}-theme`}>{tr('外观')}</span>
-          <ThemeCards value={theme} onChange={v => {
-            setTheme(v);
-            void preferences.saveLocal({ theme_mode: v }).catch(() => { setTheme(theme); agent.fail('unavailable'); });
-          }} disabled={!preferences.ready} labelledBy={`${uid}-theme`} />
-        </div>
       </div>
-      {/* Animate inside the footer's padding. Translating the grid item itself
-          extends the welcome scroller by 10px until its entrance ends. */}
-      <footer className="ob-foot">
-        <div className="ob-in" style={{ '--d': '2.1s' } as CSSProperties}><Button variant="accent" className="ob-next" trailing={<Icon name="arrow-right" />} onClick={onNext}>{tr('下一步')}</Button></div>
+      <footer className="ob-foot ob-in">
+        <Button variant="accent" className="ob-next" trailing={<Icon name="arrow-right" />} onClick={onNext}>{tr('下一步')}</Button>
       </footer>
     </section>
   );
@@ -265,10 +262,10 @@ function Connect({ pairing, ready, leaving, onSkip, onFinish }: Pick<OnboardingP
       <footer className="ob-foot ob-foot--connect ob-in" style={{ '--d': '.25s' } as CSSProperties}>
         {completionFailed && <Button variant="accent" onClick={() => { void onFinish(); }}>{tr('继续')}</Button>}
         {!pairingNow && <Button variant="ghost" size="sm" className="ob-link" onClick={onSkip}>{tr('跳过，稍后再连接')}</Button>}
-        {}
+
         {pairingNow && <p className="ob-tip">{tr('TIPS：遇到问题时，长按 ESC 5 秒可暂停共享')}</p>}
         <p className="ob-self">
-          <span>{tr('本机 IP')}{' '}<b>{SELF.ips.join(tr('、'))}</b></span>
+          <span>{tr('本机 IP')}{' '}<b>{SELF.ips.join(tr('、')) || '—'}</b></span>
           <span>{tr('本机 ID')}{' '}<b>{SELF.deviceId}</b></span>
         </p>
       </footer>

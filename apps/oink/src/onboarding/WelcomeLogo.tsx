@@ -1,8 +1,8 @@
 import { Mark, Wordmark } from '../brand/Brand';
 
-export function WelcomeLogo({ leaving }: { leaving: boolean }) {
+export function WelcomeLogo() {
   return (
-    <div className="ob-logo" data-leaving={leaving ? '' : undefined}>
+    <div className="ob-logo">
       <svg className="ob-logo__mark" viewBox="0 0 52 44" aria-hidden>
         <Mark />
       </svg>

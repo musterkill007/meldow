@@ -42,6 +42,40 @@ async function next() { fireEvent.click(screen.getByRole('button', { name: 'Next
 async function telemetry() { await next(); await screen.findByText('Help us improve Meldow'); }
 async function connect() { await telemetry(); await next(); await screen.findByText('Share a keyboard and mouse'); }
 
+it.each([
+  ['mac', false, 4, 'Permissions'],
+  ['win', false, 3, 'Privacy'],
+  ['mac', true, 3, 'Permissions'],
+  ['win', true, 2, 'Privacy'],
+] as const)('shows only applicable setup steps for %s (already connected %s)', async (platform, connected, count, second) => {
+  const { view } = fixture({ platform, connected });
+  render(view());
+  const progress = screen.getByRole('progressbar', { name: 'Welcome to Meldow' });
+  expect(progress.getAttribute('aria-valuemin')).toBe('1');
+  expect(progress.getAttribute('aria-valuemax')).toBe(String(count));
+  expect(progress.getAttribute('aria-valuenow')).toBe('1');
+  expect(progress.getAttribute('aria-valuetext')).toContain('Appearance');
+  await next();
+  await waitFor(() => expect(progress.getAttribute('aria-valuenow')).toBe('2'));
+  expect(progress.getAttribute('aria-valuetext')).toContain(second);
+});
+
+it.each([
+  ['zh-Hans', '一套键鼠', 'Mac 桌面扩展到 Windows'],
+  ['en', 'one keyboard and mouse', 'Mac desktop to a Windows display'],
+  ['ja', 'キーボードとマウス', 'Mac のデスクトップを Windows'],
+  ['ko', '키보드와 마우스', 'Mac 데스크탑을 Windows'],
+] as const)('explains the direction of display extension in %s', (language, controls, extension) => {
+  setLanguage(language);
+  const { view } = fixture();
+  render(view());
+  const intro = screen.getByRole('complementary');
+  expect(intro.textContent).toContain(controls);
+  expect(intro.textContent).toContain(extension);
+  expect(intro.textContent).toContain('v0.1.0-beta.1');
+  expect(screen.getByRole('img', { name: 'Meldow' })).toBeTruthy();
+});
+
 it('persists only explicit accent and appearance edits from the welcome page', async () => {
   const { props, view } = fixture(); render(view());
   expect(screen.getByRole('radio', { name: 'Coral orange' }).getAttribute('aria-checked')).toBe('true');
