@@ -7,6 +7,7 @@ pub(super) const UNSUPPORTED: &str =
 pub(super) const BUSY: &str = "display_request_busy: another display session is already active";
 pub(super) const DENIED: &str = "display_request_denied: allow this viewer in the Mac's display sharing settings";
 pub(super) const REVOKED: &str = "display_request_revoked: the Mac stopped sharing with this viewer";
+pub(super) const PAUSED: &str = "display_source_paused: resume screen sharing on the Mac";
 pub(super) const INTERRUPTED: &str = "display_request_interrupted: the direct connection was interrupted";
 pub(super) const TIMEOUT: &str = "display_request_timeout: the display did not connect in time";
 const RECORDING: &str = "screen_recording_permission_required: allow Meldow to record the screen on the Mac";
@@ -38,7 +39,53 @@ fn preflight(allowed: bool, recording: impl FnOnce() -> bool) -> Result<(), Stri
 }
 
 pub(super) fn verify_remote_source(node: &Node, peer: DeviceId) -> Result<(), String> {
+    if source_paused(node) {
+        return Err(PAUSED.into());
+    }
     preflight(node.allows_display_request(peer), recording_allowed)
+}
+
+pub(super) fn source_paused(node: &Node) -> bool {
+    !lock(&node.inner.config).settings.screen_shared
+        || node.link_config().is_ok_and(|config| {
+            let state = config.applied();
+            state.paused || state.emergency
+        })
+}
+
+fn peer_paused(node: &Node, peer: DeviceId) -> bool {
+    let Ok(config) = node.link_config() else { return false };
+    let members = config.members();
+    let Some(member) = members.members.iter().find(|m| m.device == peer && m.online) else {
+        return false;
+    };
+    config.applied().owners.get(&peer).is_some_and(|p| !p.screen_shared)
+        || member
+            .facts
+            .as_ref()
+            .and_then(|f| f.pause().ok().flatten())
+            .is_some_and(|p| p.paused() == Ok(true))
+}
+
+fn source_error(
+    revoked: bool,
+    paused: bool,
+    connected: bool,
+    authorized: impl FnOnce() -> bool,
+) -> Option<&'static str> {
+    if revoked {
+        Some(REVOKED)
+    } else if paused {
+        // allows_display_request also checks sharing and pause. Check the
+        // switch first so a temporary pause is never mistaken for lost consent.
+        Some(PAUSED)
+    } else if !connected {
+        Some(INTERRUPTED)
+    } else if !authorized() {
+        Some(REVOKED)
+    } else {
+        None
+    }
 }
 
 impl Handle {
@@ -127,12 +174,16 @@ impl Owner {
             UNSUPPORTED
         } else if self.retired.contains(&id) {
             INTERRUPTED
+        } else if source_paused(&self.node) {
+            PAUSED
         } else if !self.node.allows_display_request(peer) {
             DENIED
         } else if self.session.is_some() {
             BUSY
         } else if self.begin(peer, Some(id.clone())).await.is_ok() {
             return;
+        } else if source_paused(&self.node) {
+            PAUSED
         } else {
             INTERRUPTED
         };
@@ -151,17 +202,18 @@ impl Owner {
         if !view.display {
             return None;
         }
-        if session.viewer_initiated && !self.streams.display_request(view.peer) {
-            return Some(INTERRUPTED);
-        }
+        let connected = !session.viewer_initiated || self.streams.display_request(view.peer);
         if view.direction == WindowDirection::Source {
-            if session.viewer_initiated {
-                if lock(&self.handle.snapshot).request_revoked() || !self.node.allows_display_request(view.peer) {
-                    return Some(REVOKED);
-                }
-            } else if !lock(&self.node.inner.config).settings.screen_shared {
-                return Some(INTERRUPTED);
-            }
+            let revoked = session.viewer_initiated && lock(&self.handle.snapshot).request_revoked();
+            return source_error(revoked, source_paused(&self.node), connected, || {
+                !session.viewer_initiated || self.node.allows_display_request(view.peer)
+            });
+        } else if peer_paused(&self.node, view.peer) {
+            // The peer's control stream can close before its final Close.
+            return Some(PAUSED);
+        }
+        if !connected {
+            return Some(INTERRUPTED);
         }
         None
     }
@@ -173,6 +225,17 @@ mod tests {
 
     fn view(direction: WindowDirection) -> WindowSession {
         placeholder(DeviceId([4; 32]), "a".repeat(32), "Mac", direction)
+    }
+
+    #[test]
+    fn source_pause_and_grant_withdrawal_are_distinct_from_link_failure() {
+        assert_eq!(source_error(false, true, true, || false), Some(PAUSED));
+        assert_eq!(source_error(false, true, false, || true), Some(PAUSED));
+        assert_eq!(source_error(true, true, true, || true), Some(REVOKED));
+        assert_eq!(source_error(true, false, true, || true), Some(REVOKED));
+        assert_eq!(source_error(false, false, true, || false), Some(REVOKED));
+        assert_eq!(source_error(false, false, false, || false), Some(INTERRUPTED));
+        assert_eq!(source_error(false, false, true, || true), None);
     }
 
     #[test]

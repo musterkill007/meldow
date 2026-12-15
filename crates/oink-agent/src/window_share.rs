@@ -39,6 +39,19 @@ struct Prepared {
     geometry: WindowGeometry,
     source_display_key: Option<String>,
 }
+
+impl Prepared {
+    /// A stop can overtake the queued preparation result. Drain capture and
+    /// retire the native display before attempting the old layout's cleanup.
+    async fn discard(result: Result<Self, String>) {
+        if let Ok(prepared) = result {
+            prepared.sender.close().await;
+            let _ = tokio::task::spawn_blocking(move || drop(prepared.screen)).await;
+            drop(prepared.layout);
+        }
+    }
+}
+
 struct Resized {
     actual_hz: u32,
     rect: WindowRect,
@@ -569,13 +582,8 @@ impl Owner {
                 message: "Extended displays require macOS".into(),
             });
         }
-        if !lock(&self.node.inner.config).settings.screen_shared
-            || self.node.link_config().map_or(true, |g| {
-                let state = g.applied();
-                state.paused || state.emergency
-            })
-        {
-            return Err(state_error("Resume sharing before opening the extended display"));
+        if request::source_paused(&self.node) {
+            return Err(state_error(request::PAUSED));
         }
         if self.session.is_some() {
             return Err(state_error("Stop the active extended display first"));
@@ -668,7 +676,7 @@ impl Owner {
                     && !node.allows_display_request(peer)
                 {
                     let _ = tokio::task::spawn_blocking(move || drop(screen)).await;
-                    return Err(request::REVOKED.into());
+                    return Err(if request::source_paused(&node) { request::PAUSED } else { request::REVOKED }.into());
                 }
                 let started =
                     oink_video::Sender::start(display, geometry, media_peer_address, oink_input::owns_cursor_hide, viewer_pointer, on_geometry, on_error).await;
@@ -701,7 +709,11 @@ impl Owner {
             })
             .await
             .unwrap_or_else(|_| Err("Extended display preparation timed out".into()));
-            let _ = tx.send(Command::Prepared { id, result }).await;
+            if let Err(mpsc::error::SendError(Command::Prepared { result, .. })) =
+                tx.send(Command::Prepared { id, result }).await
+            {
+                Prepared::discard(result).await;
+            }
         });
         let mut session = Session::new(view.clone(), viewer_initiated);
         session.preparing = Some(task);
@@ -715,11 +727,13 @@ impl Owner {
             .as_ref()
             .is_some_and(|s| s.view.id == id && s.view.direction == WindowDirection::Source && s.preparing.is_some())
         {
+            Prepared::discard(result).await;
             return;
         }
         let cancelled = lock(&self.handle.snapshot).stopping(&id);
         if cancelled {
             self.close(None, true).await;
+            Prepared::discard(result).await;
             return;
         }
         let Prepared {
@@ -1238,10 +1252,12 @@ impl Owner {
         if session.input_active
             && session.last_input == input.sequence
             && session.view.geometry.revision == input.geometry_revision
-            && !lock(&self.handle.snapshot).input_blocked(&input.session_id)
             && self.origin_current(peer, input.origin)
         {
-            self.input(InputCommand::WindowShareInput(input));
+            let snapshot = lock(&self.handle.snapshot);
+            if !snapshot.input_blocked(&input.session_id) {
+                self.input(InputCommand::WindowShareInput(input));
+            }
         }
     }
 
@@ -1258,9 +1274,6 @@ impl Owner {
         else {
             return;
         };
-        if lock(&self.handle.snapshot).input_blocked(&input.session_id) {
-            return;
-        }
         if !self.origin_current(peer, input.origin) {
             return;
         }
@@ -1288,6 +1301,13 @@ impl Owner {
             if let Some(session) = self.session.as_mut() {
                 session.last_input = input.sequence;
             }
+            return;
+        }
+        // Serialize admission through the synchronous queue pushes. Otherwise
+        // withdrawal could enqueue Release before this event reopens the source.
+        // No native work or async suspension occurs under the snapshot lock.
+        let snapshot = lock(&self.handle.snapshot);
+        if snapshot.input_blocked(&input.session_id) {
             return;
         }
         // The extended display behaves like any monitor: macOS focuses whatever
@@ -1432,6 +1452,11 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
             }
             let state = group.applied();
             let paused = state.paused || state.emergency;
+            // A source pause is a deliberate shutdown. Signal the reason before
+            // suspending the W0 lane, while the peer can still receive Close.
+            if let Some(error) = owner.access_failure() {
+                owner.close(Some(error.into()), true).await;
+            }
             if paused {
                 owner.streams.pause_changed(true);
                 owner.close(None, false).await;
@@ -1440,9 +1465,6 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> anyhow::Result<(Handle,
             }
             *lock(&owner.handle.peers) = owner.streams.display_peers();
             *lock(&owner.handle.sources) = owner.streams.display_sources();
-            if let Some(error) = owner.access_failure() {
-                owner.close(Some(error.into()), true).await;
-            }
             for peer in owner.streams.take_closed() {
                 if owner.session.as_ref().is_some_and(|s| s.view.peer == peer) {
                     owner.close(Some(request::INTERRUPTED.into()), false).await;
