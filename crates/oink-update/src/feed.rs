@@ -27,22 +27,19 @@ pub enum Channel {
     Stable,
 }
 
-pub fn manifest_url() -> String {
-    format!(
-        "{}/windows/v1/{}/stable/manifest.json",
-        feed_origin(),
-        crate::WINDOWS_EPOCH
-    )
-}
-fn feed_origin() -> &'static str {
+pub fn manifest_url() -> Result<String, Error> {
     #[cfg(feature = "test-feed")]
-    {
-        concat!(env!("OINK_WINDOWS_UPDATE_TEST_FEED"), "/oink-update-qualification")
-    }
+    let origin = test_origin();
     #[cfg(not(feature = "test-feed"))]
-    {
-        "https://updates.oink.hachiwii.com"
-    }
+    let origin = crate::trust::windows_origin()?;
+    Ok(format!(
+        "{origin}/windows/v1/{}/stable/manifest.json",
+        crate::WINDOWS_EPOCH
+    ))
+}
+#[cfg(feature = "test-feed")]
+fn test_origin() -> &'static str {
+    concat!(env!("OINK_WINDOWS_UPDATE_TEST_FEED"), "/oink-update-qualification")
 }
 
 /// Extensible plain-text notes. Language matching is case-insensitive RFC-style
@@ -383,7 +380,7 @@ fn https_url(s: &str) -> Result<Url, Error> {
 pub fn validate_package_url(s: &str) -> Result<(), Error> {
     #[cfg(feature = "test-feed")]
     {
-        let prefix = format!("{}/packages/", feed_origin());
+        let prefix = format!("{}/packages/", test_origin());
         if let Some(name) = s.strip_prefix(&prefix)
             && name.ends_with(".msi")
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))

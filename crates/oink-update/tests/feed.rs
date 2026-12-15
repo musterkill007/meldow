@@ -13,7 +13,7 @@ fn payload() -> Value {
         "generatedAt":"2026-10-14T00:00:00Z","expiresAt":"2026-11-13T00:00:00Z", "releases":[{
             "build":20,"version":"1.0.1","tag":"v1.0.1","sourceTreeSha256":"a".repeat(64),"architecture":"x86_64",
             "minimumWindowsBuild":10240,"protocolBaseline":1,"minimumUpdaterSchema":1,"severity":"normal","notes":{"zh-Hans":"修复问题。","en":"Fix a problem."},
-            "package":{"url":"https://github.com/oinkvm/oink/releases/download/v1.0.1/update.zip","length":3,
+            "package":{"url":"https://github.com/example/meldow/releases/download/v1.0.1/update.zip","length":3,
             "sha256":"b".repeat(64),"keyId":WINDOWS_EPOCH,"ed25519":STANDARD.encode([0;64])}}]})
 }
 fn signed_bytes(bytes: &[u8]) -> Vec<u8> {
@@ -220,7 +220,7 @@ fn package_signatures_and_lengths_bind_final_bytes() {
     use sha2::{Digest, Sha256};
     let bytes = b"zip final bytes";
     let p = Package {
-        url: "https://bucket.account.r2.cloudflarestorage.com/Oink.msi?signature=abc".into(),
+        url: "https://bucket.account.r2.cloudflarestorage.com/Meldow.msi?signature=abc".into(),
         length: bytes.len() as u64,
         sha256: hex(&Sha256::digest(bytes)),
         key_id: WINDOWS_EPOCH.into(),
@@ -242,11 +242,11 @@ fn package_signatures_and_lengths_bind_final_bytes() {
 #[test]
 fn signed_packages_and_redirects_accept_any_https_host_without_credentials() {
     for url in [
-        "https://github.com/oinkvm/oink/releases/download/v1/a.zip",
+        "https://github.com/example/meldow/releases/download/v1/a.zip",
         "https://github.com/another/repository/releases/download/v2/a.msi",
-        "https://github.com/oinkvm/oink/releases/download/v0.3.2/Oink-0.3.2-93-windows-x64.msi",
-        "https://github.com/oinkvm/oink/releases/download/v0.3.3/Oink-0.3.3-windows-x64.msi",
-        "https://bucket.account.r2.cloudflarestorage.com/windows/Oink%201.0.msi?X-Amz-Signature=abc",
+        "https://github.com/example/meldow/releases/download/v0.3.2/Meldow-0.3.2-93-windows-x64.msi",
+        "https://github.com/example/meldow/releases/download/v0.3.3/Meldow-0.3.3-windows-x64.msi",
+        "https://bucket.account.r2.cloudflarestorage.com/windows/Meldow%201.0.msi?X-Amz-Signature=abc",
         "https://downloads.example.test:9443/any/path?token=x#package",
         "HTTPS://cdn.example.test/package.msi",
     ] {
@@ -303,10 +303,12 @@ fn human_version_cannot_decrease_even_when_build_increases() {
 fn compiled_feed_origin_has_no_runtime_override_and_test_assets_stay_loopback() {
     #[cfg(not(feature = "test-feed"))]
     {
-        assert_eq!(
-            manifest_url(),
-            "https://updates.oink.hachiwii.com/windows/v1/win-2026-01/stable/manifest.json"
-        );
+        let configured = oink_update::trust::compiled();
+        if configured.is_ok() {
+            assert!(manifest_url().unwrap().starts_with("https://"));
+        } else {
+            assert_eq!(manifest_url(), Err(Error::NotConfigured));
+        }
         assert!(
             validate_package_url("http://127.0.0.1:8765/oink-update-qualification/packages/candidate.msi").is_err()
         );
@@ -315,8 +317,8 @@ fn compiled_feed_origin_has_no_runtime_override_and_test_assets_stay_loopback() 
     {
         let origin = env!("OINK_WINDOWS_UPDATE_TEST_FEED");
         assert_eq!(
-            manifest_url(),
-            format!("{origin}/oink-update-qualification/windows/v1/win-2026-01/stable/manifest.json")
+            manifest_url().unwrap(),
+            format!("{origin}/oink-update-qualification/windows/v1/{WINDOWS_EPOCH}/stable/manifest.json")
         );
         assert!(validate_package_url(&format!("{origin}/oink-update-qualification/packages/candidate.msi")).is_ok());
         for suffix in ["../evil.msi", "file.msi?x", "file.exe", "file.msi/extra"] {

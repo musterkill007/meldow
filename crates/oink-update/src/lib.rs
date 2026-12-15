@@ -10,9 +10,9 @@ pub mod policy;
 pub mod transaction;
 pub mod trust;
 
-pub const PRODUCT: &str = "com.hachiwii.oink";
-pub const WINDOWS_EPOCH: &str = "win-2026-01";
-pub const MAC_EPOCH: &str = "mac-2026-01";
+pub const PRODUCT: &str = "app.meldow.workspace";
+pub const WINDOWS_EPOCH: &str = "meldow-win-1";
+pub const MAC_EPOCH: &str = "meldow-mac-1";
 /// Signed document/IPC schema. Independent of package inspection capabilities.
 pub const SCHEMA: u32 = 1;
 /// Highest minimumUpdaterSchema admitted by this Windows updater. Capability 2
@@ -34,7 +34,7 @@ pub enum Error {
     NotNotarized,
     #[error("the app location cannot be replaced without local authorization")]
     NotWritable,
-    #[error("Windows elevation was canceled or failed; Oink is still running")]
+    #[error("Windows elevation was canceled or failed; Meldow is still running")]
     Elevation,
     #[error("invalid update metadata")]
     Metadata,
@@ -66,7 +66,7 @@ pub enum Error {
     NotConfigured,
     #[error("network request failed")]
     Network,
-    #[error("package verification timed out; Oink is still running")]
+    #[error("package verification timed out; Meldow is still running")]
     VerificationTimeout,
     #[error("the package could not be read or downloaded from its file provider")]
     PackageUnavailable,
