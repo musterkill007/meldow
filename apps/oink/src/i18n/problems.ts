@@ -3,7 +3,7 @@ import type { MessageKey } from './catalog';
 
 /** User-facing text for the backend's `UserFacingProblem` codes and the UI's own failure codes. */
 const PROBLEMS: Record<string, MessageKey> = {
-  local_service_unavailable: '连不上 Oink 后台',
+  local_service_unavailable: '连不上 Meldow 后台',
   link_lost: '连接已断开',
   timeout: '操作超时',
   no_route: '没有通往目标网络的路由',
@@ -35,7 +35,7 @@ const PROBLEMS: Record<string, MessageKey> = {
   unsupported: '不支持此操作',
   backend_failed: '后台服务异常',
   microphone_loopback: '请在来源设备选择硬件麦克风，不能共享虚拟回环输入',
-  unavailable: '连不上 Oink 后台',
+  unavailable: '连不上 Meldow 后台',
   outcome_unknown: '无法确认结果',
   stale_revision: '设备状态已变化，请重试',
   offline: '设备已离线',

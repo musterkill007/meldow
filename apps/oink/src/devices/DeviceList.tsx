@@ -38,7 +38,7 @@ function microphoneState(d: Device): string {
         return mic.muted ? tr('发送中，已静音') : tr('发送');
     }
     if (mic?.waitingForSource) return tr('当前没有设备共享麦克风');
-    return tr('接收');
+    return mic?.sourceName ? tr('接收「{0}」的麦克风', mic.sourceName) : tr('接收');
 }
 export const volumeWaves = (v: number) => (v <= 0 ? 0 : v <= 33 ? 1 : v <= 66 ? 2 : v <= 100 ? 3 : 4);
 export function indicators(d: Device, noExit = false): Indicator[] {
@@ -64,9 +64,9 @@ export function indicators(d: Device, noExit = false): Indicator[] {
         waves: out ? Math.min(3, volumeWaves(out.volume)) : 0, muted: out?.muted, badge: out?.muted ? 'mute' : undefined,
         label: !out ? tr('音频输出：本地') : out.muted ? tr('音频输出：本地，已静音') : tr('音频输出：本地，音量 {0}', out.volume) });
     const speaker: Indicator = sp.mode === 'unknown' ? { glyph: 'speaker', tone: 'warn', badge: 'warning', label: tr('音频输出：不可用') } : sp.mode === 'unused' ? local()
-        : sp.mode === 'exit' ? { glyph: 'speaker', tone: 'accent', badge: sp.muted ? 'mute' : 'receive', ...vol(sp.muted ? tr('出口静音') : tr('作为出口')) }
+        : sp.mode === 'exit' ? { glyph: 'speaker', tone: 'accent', badge: sp.muted ? 'mute' : 'receive', ...vol(sp.muted ? tr('设备组音频出口已静音') : tr('设备组音频出口')) }
             : sp.mode === 'fault' ? fault('speaker', tr('音频输出'), 'speaker')
-                : (sp.waitingForExit ?? noExit) ? { glyph: 'speaker', tone: 'good', badge: 'warning', ...vol(sp.exitUnknown ? tr('等待音频出口') : sp.selectedExitUnavailable ? tr('所选出口不可用') : tr('无出口')) }
+                : (sp.waitingForExit ?? noExit) ? { glyph: 'speaker', tone: 'good', badge: 'warning', ...vol(sp.exitUnknown ? tr('等待设备组音频出口') : sp.selectedExitUnavailable ? tr('所选音频出口不可用') : tr('未设置音频出口')) }
                     : { glyph: 'speaker', tone: 'good', badge: sp.muted ? 'mute' : 'send', ...vol(sp.muted ? tr('转发静音') : tr('正在转发')) };
     const mode = microphoneMode(d);
     const mic = d.microphone;
@@ -102,24 +102,26 @@ export function audioTooltip(d: Device, kind: 'speaker' | 'microphone', exitName
         if (sp.mode === 'unknown' || sp.mode === 'fault') {
             state = tr('扬声器：不可用，{0}', faultReason(d, 'speaker')); single = tr('选中设备'); double = null;
         } else if (sp.mode === 'exit') {
-            state = tr('扬声器：出口');
+            state = tr('扬声器：设备组音频出口');
             single = sp.muted ? tr('取消静音') : tr('静音'); double = tr('停止共享');
         } else if (sp.mode === 'forwarding') {
-            state = exitName ? tr('扬声器：转发到 {0}', exitName)
-                : tr('扬声器：不可用，{0}', sp.selectedExitUnavailable ? tr('所选出口不可用') : sp.exitUnknown ? tr('等待音频出口') : tr('无出口'));
+            state = exitName && !sp.waitingForExit && !sp.selectedExitUnavailable && !sp.exitUnknown ? tr('扬声器：声音转发至「{0}」', exitName)
+                : tr('扬声器：不可用，{0}', sp.selectedExitUnavailable ? tr('所选音频出口不可用') : sp.exitUnknown ? tr('等待设备组音频出口') : tr('未设置音频出口'));
             single = sp.muted ? tr('取消静音') : tr('静音'); double = tr('停止共享');
         } else {
             state = tr('扬声器：本地');
-            single = tr('发送音频'); double = tr('设为音频出口');
+            single = exitName ? tr('将声音转发至「{0}」', exitName) : tr('发送音频');
+            double = tr('设为设备组音频出口');
         }
     } else {
         const mode = microphoneMode(d);
         const muted = mode==='source' && d.microphone?.muted;
         const fault = d.microphone?.fault && d.microphone.fault.code !== 'none' ? d.microphone.fault.code
             : mode==='source' && !d.microphone?.permissionGranted ? 'permission_denied' : null;
-        state = mode==='local' ? tr('麦克风：本地') : fault ? tr('麦克风：不可用，{0}', problemText(fault)) : mode==='source' ? tr('麦克风：发送') : tr('麦克风：接收');
-        single = mode==='local'?tr('接收其他设备共享的麦克风'):mode==='source'?(muted?tr('取消静音'):tr('静音')):tr('停止接收');
-        double = mode==='source'?tr('停止共享'):mode==='receiver'?tr('改为发送'):tr('共享本机麦克风');
+        state = mode==='local' ? tr('麦克风：本地') : fault ? tr('麦克风：不可用，{0}', problemText(fault)) : mode==='source' ? tr('麦克风：发送')
+            : d.microphone?.sourceName && !d.microphone.waitingForSource ? tr('麦克风：{0}', microphoneState(d)) : tr('麦克风：接收');
+        single = mode==='local'?tr('接收组内共享的麦克风'):mode==='source'?(muted?tr('取消静音'):tr('静音')):tr('停止接收');
+        double = mode==='source'?tr('停止共享'):mode==='receiver'?tr('改为发送'):tr('共享此设备的麦克风');
     }
     return [state, tr('单击：{0}', single), ...(double ? [tr('双击：{0}', double)] : []), ...(kind==='microphone' && microphoneMode(d)==='receiver' && d.microphone?.waitingForSource ? [tr('当前没有设备共享麦克风')] : [])];
 }
@@ -272,11 +274,15 @@ export interface ExtendScreenEntry {
     onStart: () => void;
     onStop: () => void;
 }
-function ExtendScreenButton({ entry, paused, tabbable }: { entry: ExtendScreenEntry; paused: boolean; tabbable: boolean }) {
+function ExtendScreenButton({ entry, viewer, paused, tabbable }: { entry: ExtendScreenEntry; viewer: string; paused: boolean; tabbable: boolean }) {
     const label = entry.active ? tr('停止扩展屏') : extendScreenLabel(entry.status);
     const disabled = !entry.active && (paused || entry.status !== 'supported');
-    return <Tooltip interactive={false} content={label}>
+    const detail = !disabled && !entry.active
+        ? tr('当前只有 Mac 能提供扩展桌面。拖入的窗口会显示在「{0}」上。', viewer)
+        : undefined;
+    return <Tooltip interactive={false} content={detail ? <>{label}<br/>{detail}</> : label}>
       <button type="button" className="dev__extend ok-focusable" aria-label={label} aria-pressed={entry.active}
+        aria-description={detail}
         aria-disabled={disabled || undefined} data-active={entry.active || undefined} tabIndex={tabbable ? undefined : -1}
         onClick={() => { if (disabled) return; if (entry.active) entry.onStop(); else entry.onStart(); }}>
         <svg viewBox="0 0 16 16" aria-hidden><rect x="1.5" y="3" width="9" height="7" rx="1"/><path d="M4 13h4M6 10v3"/><path d="M12.5 5.5v5M10 8h5"/></svg>
@@ -317,7 +323,7 @@ export interface DeviceListProps {
 export function DeviceList({ devices, selectedId, onSelect, onToggle, onSpeaker, onMicrophone, onPause, onGrantAccessibility, onGrantPermission, growIds, extendScreen, hiddenScreens, collapsed, now = Date.now() }: DeviceListProps) {
     const exit = devices.find(d => d.group !== 'offline' && d.speaker.mode === 'exit');
     // Offered on online peers that support it or are already extended; an older
-    // Oink on Windows shows a disabled entry that says it must update.
+    // Meldow on Windows shows a disabled entry that says it must update.
     const extendEntry = (d: Device): ExtendScreenEntry | undefined => {
         if (!extendScreen || d.group !== 'online') return undefined;
         const status = extendScreen.status.get(d.id);
@@ -395,7 +401,7 @@ export function DeviceItem({ d, now, selected, collapsed, exitName = null, onSel
                 : d.group !== 'offline' && (d.cursor === 'local' || d.cursor === 'locked') && <CursorMark locked={d.cursor === 'locked'} tooltip={!collapsed}/>}
       </span>
       <span className="dev__text">
-        <span className="dev__title"><span className="dev__name">{d.name}</span>{d.accessibilityMissing ? <AccessibilityIndicator local={d.group === 'self'} onGrant={onGrantAccessibility} tabbable={!collapsed}/> : hiddenScreens > 0 && <Tooltip interactive={false} content={tr('{0} 块屏幕已隐藏', hiddenScreens)}><span className="dev__hidden" role="img" aria-label={tr('{0} 块屏幕已隐藏', hiddenScreens)}><svg viewBox="0 0 16 16" aria-hidden><path d="M2 8s2.3-4.2 6-4.2S14 8 14 8s-2.3 4.2-6 4.2S2 8 2 8Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 3l10 10"/></svg></span></Tooltip>}{extend && <ExtendScreenButton entry={extend} paused={!!d.paused} tabbable={!collapsed}/>}</span>
+        <span className="dev__title"><span className="dev__name">{d.name}</span>{d.accessibilityMissing ? <AccessibilityIndicator local={d.group === 'self'} onGrant={onGrantAccessibility} tabbable={!collapsed}/> : hiddenScreens > 0 && <Tooltip interactive={false} content={tr('{0} 块屏幕已隐藏', hiddenScreens)}><span className="dev__hidden" role="img" aria-label={tr('{0} 块屏幕已隐藏', hiddenScreens)}><svg viewBox="0 0 16 16" aria-hidden><path d="M2 8s2.3-4.2 6-4.2S14 8 14 8s-2.3 4.2-6 4.2S2 8 2 8Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 3l10 10"/></svg></span></Tooltip>}{extend && <ExtendScreenButton entry={extend} viewer={d.name} paused={!!d.paused} tabbable={!collapsed}/>}</span>
         <MetaLine onGrantPermission={onGrantPermission} onSelect={selected ? () => {} : onSelect} onSpeaker={onSpeaker} onMicrophone={onMicrophone} d={d} now={now} onToggle={onToggle} interactive={!collapsed} tabbable exitName={exitName}/>
       </span>
       <Connection d={d}/>

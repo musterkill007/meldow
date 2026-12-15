@@ -103,13 +103,13 @@ const ROWS: Array<{
         }, options: [
             { value: 'exit', get label() {
                     return tr('出口');
-                }, get tip() { return tr('为其他设备播放音频'); } },
+                }, get tip() { return tr('在此设备播放组内其他设备发来的声音'); } },
             { value: 'unused', get label() {
                     return tr('本地');
-                }, get tip() { return tr('在自己的设备上播放音频'); } },
+                }, get tip() { return tr('仅在此设备播放声音'); } },
             { value: 'forwarding', get label() {
                     return tr('转发');
-                }, get tip() { return tr('在出口设备上播放音频'); } },
+                }, get tip() { return tr('将此设备的声音转发至设备组音频出口'); } },
         ] },
 ];
 const segOptions = (opts: Opt[]) => opts.map((o) => ({
@@ -249,14 +249,14 @@ export function SideContextMenu({ devices, screens = [], onHideScreen, onScreens
                 {ROWS.find(r => r.kind === 'game')!.options.map(o => <MenuRadioItem key={o.value} value={o.value} closeOnSelect disabled={d.unknown}>{o.label}</MenuRadioItem>)}
               </MenuRadioGroup>
             </MenuSub>
-            <MenuItem icon={glyph('speaker')} disabled={(unavailable('speaker') && !d.speaker.canMakeExit)} onSelect={() => onShare(d.id,'speaker',speakerReceiver ? 'unused' : 'exit')}>{speakerReceiver ? tr('关闭音频出口') : tr('设为音频出口')}</MenuItem>
-            {exit && exit.id !== d.id && <MenuCheckboxItem closeOnSelect disabled={unavailable('speaker')} checked={speakerSource} onCheckedChange={on => onShare(d.id,'speaker',on ? 'forwarding' : 'unused')}>{tr('转发音频到 {0}',exit.name)}</MenuCheckboxItem>}
+            <MenuItem icon={glyph('speaker')} disabled={(unavailable('speaker') && !d.speaker.canMakeExit)} onSelect={() => onShare(d.id,'speaker',speakerReceiver ? 'unused' : 'exit')}>{speakerReceiver ? tr('取消设备组音频出口') : tr('设为设备组音频出口')}</MenuItem>
+            {exit && exit.id !== d.id && <MenuCheckboxItem closeOnSelect disabled={unavailable('speaker')} checked={speakerSource} onCheckedChange={on => onShare(d.id,'speaker',on ? 'forwarding' : 'unused')}>{tr('将声音转发至「{0}」',exit.name)}</MenuCheckboxItem>}
             {!exit && speakerSource && <MenuItem icon={glyph('speaker')} disabled={unavailable('speaker')} onSelect={() => onShare(d.id,'speaker','unused')}>{tr('停止共享')}</MenuItem>}
             <MenuSeparator/>
             <MenuItem icon={d.paused ? 'play' : PauseIcon} disabled={d.canPause === false} onSelect={() => onPause(d.id,!d.paused)}>{d.paused ? tr('恢复共享') : tr('暂停共享')}</MenuItem>
             {leaveItem}
           </>}
-          {tray && <><MenuSeparator/><MenuItem icon="external" onSelect={onShowWindow}>{tr('显示界面')}</MenuItem><MenuItem icon="info" onSelect={onAbout}>{tr('关于 Oink')}</MenuItem><MenuItem icon={PowerIcon} onSelect={onQuit}>{tr('退出 Oink')}</MenuItem></>}
+          {tray && <><MenuSeparator/><MenuItem icon="external" onSelect={onShowWindow}>{tr('显示界面')}</MenuItem><MenuItem icon="info" onSelect={onAbout}>{tr('关于 Meldow')}</MenuItem><MenuItem icon={PowerIcon} onSelect={onQuit}>{tr('退出 Meldow')}</MenuItem></>}
         </Fragment>;
     }
     else if (screen) {

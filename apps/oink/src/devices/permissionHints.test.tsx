@@ -90,7 +90,7 @@ it.each([true,false])('microphone requirements stay in action lines and local li
     expect(mic).toHaveBeenCalledWith('install');
     fireEvent.click(screen.getByRole('button',{name:'Permission required'}));
     expect(grant).toHaveBeenCalledWith('microphone');
-  } else expect(tip.textContent).toBe('Microphone: LocalClick: Receive a microphone shared by another deviceDouble-click: Share this device’s microphone');
+  } else expect(tip.textContent).toBe('Microphone: LocalClick: Receive the group’s shared microphoneDouble-click: Share this device’s microphone');
 });
 
 it('uses approved Chinese copy and a comma before each microphone requirement link',async()=>{
@@ -99,7 +99,7 @@ it('uses approved Chinese copy and a comma before each microphone requirement li
   const {container}=render(<OinkProvider><DeviceItem d={{...base,microphone:{...base.microphone!,mode:'muted',virtualReady:false,permissionGranted:false}}} now={0} selected={false} collapsed={false} onSelect={()=>{}} onMicrophone={install} onGrantPermission={()=>{}}/></OinkProvider>);
   fireEvent.pointerEnter(container.querySelectorAll('.dev-ico')[3],{pointerType:'mouse'});
   const tip=await screen.findByRole('tooltip');
-  expect([...tip.querySelectorAll('.dev-ico__tip > span')].map(line=>line.textContent)).toEqual(['麦克风：本地','单击：接收其他设备共享的麦克风，需要安装','双击：共享本机麦克风，需要授权']);
+  expect([...tip.querySelectorAll('.dev-ico__tip > span')].map(line=>line.textContent)).toEqual(['麦克风：本地','单击：接收组内共享的麦克风，需要安装','双击：共享此设备的麦克风，需要授权']);
   fireEvent.click(screen.getByRole('button',{name:'需要安装'}));
   expect(install).toHaveBeenCalledWith('install');
 });

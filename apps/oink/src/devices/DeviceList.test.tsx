@@ -194,9 +194,16 @@ describe('extended display entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop extended display' }));
     expect(onStop).toHaveBeenCalledExactlyOnceWith('remote');
   });
-  it('tells an older Oink on Windows to update and offers nothing to other unsupported peers', () => {
+  it.each(['en','zh-Hans','ja','ko'])('names the viewing device and current Mac requirement in %s', language => {
+    setLanguage(language);
+    list({ ...online, name: 'Studio {1}' }, 'supported');
+    const description = document.querySelector('.dev__extend')?.getAttribute('aria-description');
+    expect(description).toContain('Studio {1}');
+    expect(description).toContain('Mac');
+  });
+  it('tells an older Meldow on Windows to update and offers nothing to other unsupported peers', () => {
     const { onStart } = list(online, 'unsupported');
-    const button = screen.getByRole('button', { name: 'Open extended display (update Oink on this device)' });
+    const button = screen.getByRole('button', { name: 'Open extended display (update Meldow on the viewing device)' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(button);
     expect(onStart).not.toHaveBeenCalled();

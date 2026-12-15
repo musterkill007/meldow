@@ -198,7 +198,7 @@ it.each(['en','zh-Hans'] as const)('shows a paired source with forwarding disabl
 
 it.each([
   ['en','selected output unavailable','no group output'],
-  ['zh-Hans','所选出口不可用','无出口'],
+  ['zh-Hans','所选音频出口不可用','未设置音频出口'],
   ['ja','選択した出力先を利用できません','出力先なし'],
   ['ko','선택한 출력 기기를 사용할 수 없음','출력 기기 없음'],
 ] as const)('distinguishes an unavailable selected exit from no exit in %s', (language, unavailableText, absentText) => {
@@ -225,7 +225,7 @@ it.each(['en','zh-Hans'] as const)('keeps an unresolved exit distinct from no ex
   const indicator=indicators(device,true).find(i=>i.glyph==='speaker')!;
   expect(device.speaker.mode).toBe('forwarding');
   expect(indicator.badge).toBe('warning');
-  expect(indicator.tip).toContain(language==='en'?'Waiting for an audio exit':'等待音频出口');
+  expect(indicator.tip).toContain(language==='en'?'Waiting for the group audio output':'等待设备组音频出口');
 });
 
 it.each(['mouse','keyboard','microphone','speaker','mute','volume'])('projects %s without pending presentation', resource => {
@@ -283,6 +283,13 @@ it('projects microphone faults and keeps internal capture/consumer activity out 
   owner.status!.microphone!.captureActive = false;
   projected = presentCards(view(owner),[])[0];
   expect(indicators(projected)[3].label).toBe('麦克风：接收');
+  owner.status!.microphone!.sourceDevice = '3'.repeat(64);
+  owner.status!.microphone!.sourceName = 'Studio';
+  projected = presentCards(view(owner),[])[0];
+  expect(indicators(projected)[3].label).toBe('麦克风：接收「Studio」的麦克风');
+  owner.status!.microphone!.sourceDevice = null;
+  projected = presentCards(view(owner),[])[0];
+  expect(indicators(projected)[3].label).not.toContain('Studio');
 });
 
 it.each(['preparing','sound_sleep','sleeping','paused'] as const)('speaker %s is an internal state: role badge and forwarding text stay', activity => {

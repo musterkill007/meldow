@@ -44,6 +44,7 @@ export interface Device {
     microphone?: {
         mode: 'unavailable' | 'idle' | 'source' | 'receiver' | 'muted';
         permissionGranted: boolean; virtualReady: boolean; waitingForSource?: boolean;
+        sourceName?: string;
         captureActive?: boolean; consumerActive?: boolean; receivingActive?: boolean;
         fault?: import('../api/cards').ResourceFault | null;
         volume: number; muted: boolean; canSetVolume: boolean;

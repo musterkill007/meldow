@@ -47,7 +47,7 @@ it.each(['request', 'nearby'] as const)('blocks the selected %s without starting
 
 it('draws device glyphs at menu icon size, like the prototype', async () => {
   menu({ target: 'device:remote' });
-  for (const name of ['Input devices', 'Game mode', 'Set as audio output']) {
+  for (const name of ['Input devices', 'Game mode', 'Set as group audio output']) {
     const svg = (await screen.findByRole('menuitem', { name })).querySelector('svg');
     expect(svg?.parentElement?.classList.contains('devmenu__glyph'), name).toBe(true);
   }
@@ -55,7 +55,7 @@ it('draws device glyphs at menu icon size, like the prototype', async () => {
 
 it('lists the online device items in prototype order with a danger kick', async () => {
   menu({ target: 'device:remote', screens: [{ id: 'remote:1', device: 'remote', name: 'Display 1', hidden: false }] });
-  expect(await items()).toEqual(['Lock pointer', 'Hide all screens', 'Input devices', 'Game mode', 'Set as audio output', 'Pause sharing', 'Remove from group']);
+  expect(await items()).toEqual(['Lock pointer', 'Hide all screens', 'Input devices', 'Game mode', 'Set as group audio output', 'Pause sharing', 'Remove from group']);
   expect(screen.getByRole('menuitem', { name: 'Remove from group' }).className).toMatch(/danger/);
 });
 
@@ -85,7 +85,7 @@ it('opens an extended display only for a peer with the extended-display capabili
 it('tells an older peer to update instead of offering it an extended display', async () => {
   const onExtendScreen = vi.fn();
   menu({ target: 'device:remote', onExtendScreen, extendScreenStatus: new Map([['remote', 'unsupported']]) });
-  const item = await screen.findByRole('menuitem', { name: 'Open extended display (update Oink on this device)' });
+  const item = await screen.findByRole('menuitem', { name: 'Open extended display (update Meldow on the viewing device)' });
   expect(item.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(item);
   expect(onExtendScreen).not.toHaveBeenCalled();
@@ -142,7 +142,7 @@ it('keeps a failed source checked so it can stop forwarding', async () => {
   const source: Device = {...remote, speaker:{...remote.speaker, mode:'fault', configuredMode:'source'}, actionability:{speaker:'invoke'}};
   const exit: Device = {...remote, id:'exit', name:'Exit', speaker:{...remote.speaker, mode:'fault', configuredMode:'receiver'}};
   const handlers = menu({target:'device:remote', devices:[source,exit]});
-  const item = await screen.findByRole('menuitemcheckbox', {name:'Forward audio to Exit'});
+  const item = await screen.findByRole('menuitemcheckbox', {name:'Send audio to Exit'});
   expect(item.getAttribute('aria-checked')).toBe('true');
   fireEvent.click(item);
   expect(handlers.onShare).toHaveBeenCalledExactlyOnceWith('remote','speaker','unused');
