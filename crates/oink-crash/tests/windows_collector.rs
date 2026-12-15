@@ -35,7 +35,7 @@ fn run_crash(local_only: bool) {
             .arm(&root.join("numeric.bin"), 1, Component::Agent, build)
             .unwrap();
         let _collector = oink_crash::collector::Collector::start_with_local(
-            std::path::Path::new(env!("CARGO_BIN_EXE_oink-crash-collector")),
+            std::path::Path::new(env!("CARGO_BIN_EXE_meldow-crash-collector")),
             &root.join("raw"),
             consent,
             build,

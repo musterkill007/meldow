@@ -57,8 +57,8 @@ impl Endpoint {
     }
     /// Build configuration only. No runtime environment DSN or remote config.
     pub fn compiled() -> Option<Self> {
-        let dsn = option_env!("OINK_REPORT_DSN")?;
-        let region = match option_env!("OINK_REPORT_REGION")? {
+        let dsn = option_env!("MELDOW_REPORT_DSN")?;
+        let region = match option_env!("MELDOW_REPORT_REGION")? {
             "eu" => Region::Eu,
             "us" => Region::Us,
             _ => return None,
@@ -79,7 +79,7 @@ impl Https {
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(10))
             .referer(false)
-            .user_agent("Oink-Reports/3")
+            .user_agent("Meldow-Reports/3")
             .build()
             .map_err(|_| Error::Invalid)?;
         Ok(Self { client, endpoint })

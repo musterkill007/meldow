@@ -21,7 +21,7 @@ pub fn encode(report: &AdmittedReport) -> Result<Vec<u8>> {
     let mut tags = json!({"schema_version":SCHEMA_VERSION,"policy_version":POLICY_VERSION,"os_version_class":os});
     let release = match report.source_revision {
         Some(revision) => format!(
-            "com.hachiwii.oink@{}.{}.{}-beta.{}+{}",
+            "app.meldow.workspace@{}.{}.{}-beta.{}+{}",
             build.app_version.major,
             build.app_version.minor,
             build.app_version.patch,
@@ -34,7 +34,7 @@ pub fn encode(report: &AdmittedReport) -> Result<Vec<u8>> {
     // Relay's legacy mode infers connection IPs for JavaScript even when user
     // and ip_address are missing/null. Use its explicit never-infer setting on
     // every report. This fixed protocol metadata does not enable an SDK.
-    event["sdk"] = json!({"name":"oink.reports","version":"3.0.0","settings":{"infer_ip":"never"}});
+    event["sdk"] = json!({"name":"meldow.reports","version":"3.0.0","settings":{"infer_ip":"never"}});
     let kind = match &report.report {
         Report::SafeCrash(c) => {
             if c.component == Component::UiWebview {
@@ -80,7 +80,7 @@ pub fn encode(report: &AdmittedReport) -> Result<Vec<u8>> {
                 exception["stacktrace"] = json!({"frames":frames,"instruction_addr_adjustment":"none"});
             }
             event["exception"] = json!({"values":[exception]});
-            event["contexts"] = json!({"oink_crash":{"type":"oink_crash","exception_code":c.exception_code,"stack_available":!frames.is_empty(),"callsite":c.callsite,"line":c.line,"column":c.column}});
+            event["contexts"] = json!({"meldow_crash":{"type":"meldow_crash","exception_code":c.exception_code,"stack_available":!frames.is_empty(),"callsite":c.callsite,"line":c.line,"column":c.column}});
             "event"
         }
         Report::MeasuredInterval(_) | Report::PerformanceDistribution(_) => {
@@ -110,9 +110,9 @@ pub fn encode(report: &AdmittedReport) -> Result<Vec<u8>> {
                 tags["codec"] = json!(v);
             }
             let op = if matches!(report.report, Report::MeasuredInterval(_)) {
-                "oink.performance.interval"
+                "meldow.performance.interval"
             } else {
-                "oink.performance.distribution"
+                "meldow.performance.distribution"
             };
             let mut data = json!({});
             if let Report::PerformanceDistribution(d) = &report.report {
@@ -349,7 +349,7 @@ mod tests {
         );
         assert_eq!(frames[0]["instruction_addr"], "0x30");
         assert_eq!(frames[0]["addr_mode"], "rel:0");
-        assert!(event["contexts"]["oink_crash"].get("native_frames").is_none());
+        assert!(event["contexts"]["meldow_crash"].get("native_frames").is_none());
     }
     #[test]
     fn pe_frames_keep_pdb_age_and_code_identity() {
@@ -400,7 +400,7 @@ mod tests {
         let restored: AdmittedReport = serde_json::from_slice(&persisted).unwrap();
         let bytes = encode(&restored).unwrap();
         let event: Value = serde_json::from_slice(bytes.split(|b| *b == b'\n').nth(2).unwrap()).unwrap();
-        assert_eq!(event["release"], "com.hachiwii.oink@1.2.3-beta.0123abcd+4");
+        assert_eq!(event["release"], "app.meldow.workspace@1.2.3-beta.0123abcd+4");
         assert_eq!(encode_persisted(&persisted).unwrap(), bytes);
     }
     fn context() -> MeasurementContext {
@@ -546,7 +546,7 @@ mod tests {
             // JavaScript events. Every report must explicitly disable it.
             assert_eq!(
                 event["sdk"],
-                json!({"name":"oink.reports","version":"3.0.0","settings":{"infer_ip":"never"}})
+                json!({"name":"meldow.reports","version":"3.0.0","settings":{"infer_ip":"never"}})
             );
             for key in [
                 "user",
@@ -568,7 +568,7 @@ mod tests {
                 assert_eq!(event["spans"], json!([]));
                 assert_eq!(event["start_timestamp"], 12344400);
             }
-            assert_eq!(event["release"], "com.hachiwii.oink@1.2.3+4");
+            assert_eq!(event["release"], "app.meldow.workspace@1.2.3+4");
             if admitted.report.crash() {
                 assert_eq!(event["level"], "fatal");
                 assert_eq!(event["exception"]["values"][0]["mechanism"]["handled"], false);

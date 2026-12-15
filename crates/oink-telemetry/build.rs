@@ -1,7 +1,7 @@
 fn main() {
     for key in [
-        "OINK_REPORT_DSN",
-        "OINK_REPORT_REGION",
+        "MELDOW_REPORT_DSN",
+        "MELDOW_REPORT_REGION",
         "OINK_SOURCE_COMMIT",
         "OINK_RELEASE_VERSION",
         "OINK_RELEASE_BUILD",
