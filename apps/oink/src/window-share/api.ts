@@ -11,6 +11,8 @@ export const windowShare = {
     call<DisplayAccess[]>('set_window_display_access', { peer, scope, allowed }),
   /** Paired devices that can show this Mac's extended display. */
   peers: () => call<string[]>('window_share_peers'),
+  sources: () => call<string[]>('window_share_sources'),
+  request: (peer: string) => call<WindowSession>('window_share_request', { peer }),
   /** Opens an empty extended display shown on `peer`. */
   start: (peer: string) => call<WindowSession>('window_share_start', { peer }),
   sessions: () => call<WindowSession[]>('window_share_sessions'),

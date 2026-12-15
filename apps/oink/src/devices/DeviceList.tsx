@@ -267,18 +267,20 @@ const GROUPS: Array<{
             return tr('离线');
         } },
 ];
-/** Mac: one click opens an empty extended display on this peer, or stops it. */
+/** One entry per participating device, with the actual direction of the desktop. */
 export interface ExtendScreenEntry {
+    role?: 'source' | 'viewer';
     status?: ExtendScreenStatus;
     active: boolean;
     onStart: () => void;
     onStop: () => void;
 }
 function ExtendScreenButton({ entry, viewer, paused, tabbable }: { entry: ExtendScreenEntry; viewer: string; paused: boolean; tabbable: boolean }) {
-    const label = entry.active ? tr('停止扩展屏') : extendScreenLabel(entry.status);
+    const label = entry.active ? tr('停止扩展屏') : extendScreenLabel(entry.status, entry.role === 'viewer' ? viewer : undefined);
     const disabled = !entry.active && (paused || entry.status !== 'supported');
     const detail = !disabled && !entry.active
-        ? tr('当前只有 Mac 能提供扩展桌面。拖入的窗口会显示在「{0}」上。', viewer)
+        ? entry.role === 'viewer' ? tr('在本机显示这台 Mac 的扩展桌面，键鼠操作会回传到该桌面。')
+        : tr('当前只有 Mac 能提供扩展桌面。拖入的窗口会显示在「{0}」上。', viewer)
         : undefined;
     return <Tooltip interactive={false} content={detail ? <>{label}<br/>{detail}</> : label}>
       <button type="button" className="dev__extend ok-focusable" aria-label={label} aria-pressed={entry.active}
@@ -308,8 +310,9 @@ export interface DeviceListProps {
     onGrantAccessibility?: () => void;
     onGrantPermission?: (id: string, kind: 'input_monitoring' | 'microphone') => void;
     growIds?: ReadonlySet<string>;
-    /** Mac: extended-display entries for online peers. */
+    /** Actions for online peers that can participate in this role. */
     extendScreen?: {
+        role?: 'source' | 'viewer';
         status: ReadonlyMap<string, ExtendScreenStatus>;
         active: ReadonlySet<string>;
         onStart: (id: string) => void;
@@ -328,8 +331,8 @@ export function DeviceList({ devices, selectedId, onSelect, onToggle, onSpeaker,
         if (!extendScreen || d.group !== 'online') return undefined;
         const status = extendScreen.status.get(d.id);
         const active = extendScreen.active.has(d.id);
-        if (!active && status !== 'supported' && !(status === 'unsupported' && d.os === 'win')) return undefined;
-        return { status, active, onStart: () => extendScreen.onStart(d.id), onStop: () => extendScreen.onStop(d.id) };
+        if (!active && status !== 'supported' && !(status === 'unsupported' && d.os === (extendScreen.role === 'viewer' ? 'mac' : 'win'))) return undefined;
+        return { role: extendScreen.role, status, active, onStart: () => extendScreen.onStart(d.id), onStop: () => extendScreen.onStop(d.id) };
     };
     return (<div className="devs" data-collapsed={collapsed ? '' : undefined} role="group" aria-label={tr('设备')}>
       {GROUPS.map((g) => {

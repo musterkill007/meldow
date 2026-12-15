@@ -3,6 +3,13 @@ import { tr, type MessageKey } from '../i18n';
 /** Native failures that a person can act on; anything else is shown as reported. */
 const KNOWN: ReadonlyArray<readonly [string, MessageKey]> = [
   ['extended_display_in_use_by_other_app', '其他应用正在使用扩展屏，请先在该应用中停止扩展'],
+  ['display_source_paused', '桌面来源已暂停共享。恢复共享后即可重新开启扩展屏。'],
+  ['display_request_unsupported', '这台 Mac 暂不支持从显示端发起扩展，请在 Mac 上开启扩展屏。'],
+  ['display_request_busy', '已有扩展屏正在使用，请先停止当前扩展。'],
+  ['display_request_denied', '请在 Mac 的设备菜单中允许本机发起扩展屏，或从 Mac 直接开启。'],
+  ['display_request_interrupted', '扩展请求已中断，请检查设备连接。'],
+  ['display_request_timeout', '桌面来源未及时响应，请重试。'],
+  ['display_request_revoked', '桌面来源已收回本机的扩展屏请求权限。'],
   ['stale_extended_display', '上一次的扩展屏没有正常关闭，请重启 Mac 后再共享'],
   ['extended_display_busy', 'Mac 暂时没有响应，请稍后再共享'],
   ['virtual_display_unavailable', '此 macOS 版本不支持扩展屏共享'],
