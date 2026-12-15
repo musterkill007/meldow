@@ -1,13 +1,13 @@
-"""Build gate for the immutable Windows updater shipped in Oink 0.2.2.
+"""Explicit MSI payload allow-list derived from the Oink 0.2.2 package gate.
 
-Both public 67c272655 and main-derived 8c07d26ba enforce this same allow-list.
-The current service accepts more resources, but cannot change those readers.
+Meldow has its own upgrade family. Review each new file before admitting it
+even if the service accepts its directory.
 """
 import re
 
 FILES = {
-    'oink.exe', 'oink-agent.exe', 'oink-service.exe', 'oink-update-worker.exe',
-    'oink-crash-collector.exe', 'installed.json', 'oink-build.json',
+    'meldow.exe', 'meldow-agent.exe', 'meldow-service.exe', 'meldow-update-worker.exe',
+    'meldow-crash-collector.exe', 'installed.json', 'meldow-build.json',
     'report-manifest.json', 'third-party-licenses.json', 'THIRD_PARTY_LICENSES.md',
     'NOTICE', 'LICENSE', 'LICENSE-ADDITIONAL-TERMS.md',
     'AudioPlugin/VBCABLE_Driver_Pack45.zip',
@@ -36,14 +36,12 @@ def relative_file(directory, name, directories):
         if path == 'files.json' or path.startswith('maintenance/'):
             raise ValueError('reserved resource path')
     if path not in FILES and not path.startswith('licenses/'):
-        raise ValueError('path not admitted by the shipped 0.2.2 updater')
+        raise ValueError('path not admitted by the Meldow installer')
     return path
 
 
 def verify_file_table(tables):
     """Inspect actual MSI File/Component/Directory rows, never source filenames."""
-    # Shipped 0.2.2 updaters reject the WHOLE package on any unlisted File row.
-    # Keep this gate even though today's service validator is directory-based.
     directories = {row[0]: (row[1], row[2].split('|')[-1])
                    for row in tables['Directory']}
     components = {row[0]: row[2] for row in tables['Component']}
@@ -56,5 +54,5 @@ def verify_file_table(tables):
         except (KeyError, ValueError) as error:
             errors.append(f'{row[0]} ({row[2]}): {error}')
     if errors:
-        raise RuntimeError('MSI is incompatible with shipped 0.2.2 updaters: ' + '; '.join(errors))
+        raise RuntimeError('Unexpected Meldow MSI payload: ' + '; '.join(errors))
     return paths

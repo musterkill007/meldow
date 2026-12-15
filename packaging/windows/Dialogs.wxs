@@ -4,7 +4,7 @@
        checkbox and two independent finish choices require owned dialogs. -->
   <Fragment>
     <UI Id="OinkInstallDialogs">
-      <ProgressText Action="PrepareUserSessions" Message="Waiting for Oink to quit safely" />
+      <ProgressText Action="PrepareUserSessions" Message="Waiting for $(var.ProductName) to quit safely" />
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
       <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
       <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
@@ -26,14 +26,14 @@
       <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" />
 
-      <Dialog Id="OinkWelcomeDlg" Width="370" Height="270" Title="Oink Setup">
+      <Dialog Id="OinkWelcomeDlg" Width="370" Height="270" Title="$(var.ProductName) Setup">
         <!-- Include the background in the control chain, as WiX's stock dialogs
              do. A tab-skipped bitmap repaints over the rich-edit client area.
              Artwork stays in the left gutter; native controls use the plain
              button-face area on the right rather than overlaying the drawing. -->
         <Control Id="Artwork" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
         <Control Id="Heading" Type="Text" X="130" Y="8" Width="226" Height="20" Transparent="yes"
-                 Text="{\WixUI_Font_Title}Welcome to Oink Setup" />
+                 Text="{\WixUI_Font_Title}Welcome to $(var.ProductName) Setup" />
         <Control Id="LicenseText" Type="ScrollableText" X="130" Y="30" Width="226" Height="130" Sunken="yes" TabSkip="no">
           <Text SourceFile="$(var.LicenseRtf)" />
         </Control>
@@ -44,7 +44,7 @@
              administrator) records directly. A Finish-page choice would run in
              the unelevated client and need a second approval. -->
         <Control Id="LoginChoice" Type="CheckBox" X="130" Y="181" Width="226" Height="18"
-                 Property="OinkLogin" CheckBoxValue="1" Text="Start Oink when I sign in" />
+                 Property="OinkLogin" CheckBoxValue="1" Text="Start $(var.ProductName) when I sign in" />
         <Control Id="LicenseAcceptedCheckBox" Type="CheckBox" X="130" Y="199" Width="226" Height="18"
                  Property="LicenseAccepted" CheckBoxValue="1" Text="I accept the license agreement" />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
@@ -66,14 +66,14 @@
           <Publish Event="SpawnDialog" Value="CancelDlg" />
         </Control>
       </Dialog>
-      <Dialog Id="OinkExitDlg" Width="370" Height="270" Title="Oink Setup">
+      <Dialog Id="OinkExitDlg" Width="370" Height="270" Title="$(var.ProductName) Setup">
         <Control Id="Artwork" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
         <Control Id="Heading" Type="Text" X="135" Y="20" Width="220" Height="45" Transparent="yes"
-                 Text="{\WixUI_Font_Title}Oink Setup completed" />
+                 Text="{\WixUI_Font_Title}$(var.ProductName) Setup completed" />
         <Control Id="Description" Type="Text" X="135" Y="75" Width="220" Height="35" Transparent="yes"
                  Text="Click Finish to close Setup." />
         <Control Id="LaunchChoice" Type="CheckBox" X="135" Y="135" Width="220" Height="18" Hidden="yes"
-                 Property="OinkLaunch" CheckBoxValue="1" Text="Launch Oink"
+                 Property="OinkLaunch" CheckBoxValue="1" Text="Launch $(var.ProductName)"
                  ShowCondition="UILevel = 5 AND NOT Installed AND NOT REMOVE" />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Finish">
@@ -86,11 +86,11 @@
           <Publish Event="SpawnDialog" Value="OinkFinishWarningDlg" Order="3" Condition="OinkFinishFailed = &quot;1&quot;" />
         </Control>
       </Dialog>
-      <Dialog Id="OinkFinishWarningDlg" Width="370" Height="150" Title="Oink Setup">
+      <Dialog Id="OinkFinishWarningDlg" Width="370" Height="150" Title="$(var.ProductName) Setup">
         <Control Id="Heading" Type="Text" X="20" Y="18" Width="330" Height="24"
                  Text="{\WixUI_Font_Title}Setup is complete" />
         <Control Id="Description" Type="Text" X="20" Y="49" Width="330" Height="58"
-                 Text="One or more Finish choices could not be completed. Open Oink from the Start menu and check Start at login in Settings. If Setup was started as administrator, reopen it normally for user launch choices." />
+                 Text="One or more Finish choices could not be completed. Open $(var.InstallDirectory) from the Start menu and check Start at login in Settings. If Setup was started as administrator, reopen it normally for user launch choices." />
         <Control Id="BottomLine" Type="Line" X="0" Y="112" Width="370" Height="0" />
         <Control Id="Done" Type="PushButton" X="290" Y="123" Width="66" Height="17" Default="yes" Cancel="yes" Text="OK">
           <Publish Event="EndDialog" Value="Return" />

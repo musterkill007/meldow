@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 import hashlib
 from report_manifest import image_identity
 from provenance import verify_no_builder_paths
-from identity import windows_product_version
+from identity import IDENTITY, windows_product_version
 from versioning import release_version
 
 
@@ -13,7 +13,9 @@ def elements(root, name):
     return [node for node in root.iter() if node.tag.rsplit('}', 1)[-1] == name]
 
 
-def verify_install_ui(tables):
+def verify_install_ui(tables, identity=IDENTITY):
+    product = identity['name']
+    win = identity['windows']
     source = Path(__file__).resolve().parent
     binary = dict(tables.get('Binary', []))
     for name, asset in [('WixUI_Bmp_Dialog', 'installer-background.bmp'), ('WixUI_Bmp_Banner', 'installer-banner.bmp')]:
@@ -23,15 +25,15 @@ def verify_install_ui(tables):
     icons = dict(tables.get('Icon', []))
     expected = hashlib.sha256((Path(__file__).resolve().parents[2] /
                                'apps/oink/src-tauri/icons/icon.ico').read_bytes()).hexdigest()
-    if properties.get('ARPPRODUCTICON') != 'OinkIcon.ico' or icons.get('OinkIcon.ico') != expected:
-        raise RuntimeError('MSI ARP icon must embed the existing Oink app ICO')
+    if properties.get('ARPPRODUCTICON') != 'MeldowIcon.ico' or icons.get('MeldowIcon.ico') != expected:
+        raise RuntimeError('MSI ARP icon must embed the Meldow app ICO')
     shortcuts = {row[0]: row for row in tables.get('Shortcut', [])}
     for name, directory, component, target in [('StartMenuEntry', 'ProgramMenuFolder', 'UserEntry', '[#UiExe]'),
                                                  ('DesktopShortcut', 'DesktopFolder', 'DesktopEntry', '[#UiExe]')]:
         row = shortcuts.get(name)
-        if not row or (row[1], row[3], row[4], row[8], row[9], row[11]) != (
-                directory, component, target, 'OinkIcon.ico', '0', 'INSTALLFOLDER'):
-            raise RuntimeError('MSI Start menu and desktop shortcuts must own the Oink icon and target')
+        if not row or (row[1], row[2].split('|')[-1], row[3], row[4], row[8], row[9], row[11]) != (
+                directory, win['install_directory'], component, target, 'MeldowIcon.ico', '0', 'INSTALLFOLDER'):
+            raise RuntimeError('MSI Start menu and desktop shortcuts must own the Meldow name, icon and target')
     desktop = next((row for row in tables.get('Component', []) if row[0] == 'DesktopEntry'), None)
     if not desktop or desktop[2] != 'DesktopFolder' or not int(desktop[3]) & 64 or desktop[4] != 'OINK_DESKTOP_SHORTCUT = "1"':
         raise RuntimeError('MSI desktop shortcut must be a transitive conditional machine component')
@@ -40,25 +42,32 @@ def verify_install_ui(tables):
         raise RuntimeError('MSI desktop choice must transfer securely without a quiet-install default')
     remembered = [row for row in tables.get('Registry', []) if row[3] == 'DesktopShortcut']
     searches = [row for row in tables.get('RegLocator', []) if row[3] == 'DesktopShortcut']
-    if (len(remembered) != 1 or remembered[0][1] != '2' or remembered[0][4:] != ['[OINK_DESKTOP_SHORTCUT]', 'InstallRoot'] or
-            len(searches) != 1 or searches[0][1] != '2' or not int(searches[0][4]) & 16 or
+    if (len(remembered) != 1 or remembered[0][1:3] != ['2', win['registry_key']] or remembered[0][4:] != ['[OINK_DESKTOP_SHORTCUT]', 'InstallRoot'] or
+            len(searches) != 1 or searches[0][1:3] != ['2', win['registry_key']] or not int(searches[0][4]) & 16 or
             ['OINK_SAVED_DESKTOP', searches[0][0]] not in tables.get('AppSearch', [])):
         raise RuntimeError('MSI desktop choice must be remembered machine-wide for upgrades and repair')
+    login = [row for row in tables.get('RegLocator', []) if row[0] == 'SavedLoginChoice']
+    if (len(login) != 1 or login[0][1:4] != ['1', r'Software\Microsoft\Windows\CurrentVersion\Run', win['run_value']] or
+            ['OINK_SAVED_LOGIN', 'SavedLoginChoice'] not in tables.get('AppSearch', [])):
+        raise RuntimeError('MSI login choice must be read from the product Run value')
     controls = {(row[0], row[1]): row for row in tables.get('Control', [])}
     dialogs = {row[0]: row for row in tables.get('Dialog', [])}
     for dialog, following in [('OinkWelcomeDlg', 'LicenseText'), ('OinkExitDlg', 'LaunchChoice')]:
+        if dialog not in dialogs or dialogs[dialog][6] != product + ' Setup':
+            raise RuntimeError('MSI dialog title differs from the product name')
         artwork = controls.get((dialog, 'Artwork'))
-        if (dialog not in dialogs or dialogs[dialog][7] != 'Artwork' or not artwork or
+        if (dialogs[dialog][7] != 'Artwork' or not artwork or
                 artwork[2] != 'Bitmap' or artwork[10] != following):
             raise RuntimeError('MSI artwork must lead the control chain so it cannot repaint over native controls')
     license_text = controls.get(('OinkWelcomeDlg', 'LicenseText'))
     if (not license_text or license_text[2] != 'ScrollableText' or int(license_text[5]) < 200 or
             int(license_text[6]) < 130 or int(license_text[7]) & 3 != 3 or
             not license_text[9].startswith('{\\rtf1') or 'GNU GENERAL PUBLIC LICENSE' not in license_text[9] or
-            'Additional terms under GNU GPL' not in license_text[9]):
+            'Additional terms under GNU GPL' not in license_text[9] or
+            product + ' is an independently modified version of Oink' not in license_text[9]):
         raise RuntimeError('MSI license must be complete visible RTF in a readable scrollable viewport')
     row = controls.get(('OinkExitDlg', 'LaunchChoice'))
-    if not row or row[2] != 'CheckBox' or row[8:10] != ['OinkLaunch', 'Launch Oink'] or properties.get('OinkLaunch') != '1':
+    if not row or row[2] != 'CheckBox' or row[8:10] != ['OinkLaunch', f'Launch {product}'] or properties.get('OinkLaunch') != '1':
         raise RuntimeError('MSI launch choice must default checked')
     if ['OinkExitDlg', 'LaunchChoice', 'Show', 'UILevel = 5 AND NOT Installed AND NOT REMOVE'] not in tables.get('ControlCondition', []):
         raise RuntimeError('MSI launch choice must only appear after successful full-UI install/upgrade')
@@ -70,7 +79,7 @@ def verify_install_ui(tables):
     # Launch at login also enables the machine-level pre-login backend, written
     # by the elevated transaction: the choice is made before it, not at Finish.
     login_control = controls.get(('OinkWelcomeDlg', 'LoginChoice'))
-    if not login_control or login_control[2] != 'CheckBox' or login_control[8:10] != ['OinkLogin', 'Start Oink when I sign in']:
+    if not login_control or login_control[2] != 'CheckBox' or login_control[8:10] != ['OinkLogin', f'Start {product} when I sign in']:
         raise RuntimeError('MSI login choice belongs on the welcome/license page')
     if ('OINK_START_AT_LOGIN' not in properties.get('SecureCustomProperties', '').split(';') or
             'OINK_START_AT_LOGIN' in properties or 'OinkLogin' in properties):
@@ -115,7 +124,7 @@ def verify_install_ui(tables):
         if expected not in events:
             raise RuntimeError('MSI Finish must refresh its result and show the owned warning before closing')
     warning = controls.get(('OinkFinishWarningDlg', 'Description'))
-    if not warning or 'Open Oink from the Start menu' not in warning[9]:
+    if not warning or f"Open {win['install_directory']} from the Start menu" not in warning[9]:
         raise RuntimeError('MSI Finish failure dialog must explain how to launch and check login choices')
     default = next((row for row in tables.get('InstallUISequence', []) if row[0] == 'DefaultDesktopChoice'), None)
     if (actions.get('DefaultDesktopChoice', [])[1:4] != ['51', 'OINK_DESKTOP_SHORTCUT', '1'] or
@@ -179,6 +188,9 @@ def verify_registration(tables, metadata, identity):
     if metadata['version'] != release_version(identity['version'], metadata.get('source_commit'), metadata['build']):
         raise RuntimeError('MSI display version differs from the release build')
     properties = dict(tables.get('Property', []))
+    if (properties.get('ProductName') != identity['name'] or properties.get('Manufacturer') != identity['publisher'] or
+            properties.get('UpgradeCode', '').strip('{}').upper() != identity['windows']['upgrade_code'].upper()):
+        raise RuntimeError('MSI product, publisher or upgrade family differs from its release identity')
     numeric = windows_product_version(metadata['build'])
     if properties.get('ProductVersion') != numeric:
         raise RuntimeError('MSI numeric upgrade version differs from its release build')
@@ -243,19 +255,20 @@ def verify_msi(manifest, extracted, identity, tables):
         components.append({'path': name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()})
     service = elements(root, 'ServiceInstall')
     if len(service) != 1 or service[0].get('Name') != identity['windows']['service_name'] or service[0].get('Account') != 'LocalSystem' or service[0].get('Start') != 'auto':
-        raise RuntimeError('MSI must install one automatic LocalSystem OinkInput service')
+        raise RuntimeError('MSI must install one automatic LocalSystem input service for this product')
     rules = elements(root, 'FirewallException')
     if len(rules) != 2 or {rule.get('Protocol') for rule in rules} != {'udp', 'tcp'}:
         raise RuntimeError('MSI must contain exactly the UDP and TCP firewall rules')
     ui_id = names[identity['binaries']['ui'] + '.exe'].get('Id')
+    bulk_rule = identity['name'] + ' - Bulk transfer (TCP)'
     for rule in rules:
         # WiX's decompiler emits the resolved formatted Program field, rather
         # than the authoring-time File shortcut.
         if (rule.get('Program') != f'[#{ui_id}]' or rule.get('Profile') != 'all' or
                 rule.get('Scope') != 'any' or rule.get('Outbound', 'no') != 'no'):
-            raise RuntimeError('MSI firewall rules must target oink.exe on all profiles')
-        if rule.get('Protocol') == 'tcp' and (rule.get('Name') != 'Oink - Bulk transfer (TCP)' or
-                rule.get('Description') != 'Oink - Bulk transfer (TCP)'):
+            raise RuntimeError('MSI firewall rules must target the UI executable on all profiles')
+        if rule.get('Protocol') == 'tcp' and (rule.get('Name') != bulk_rule or
+                rule.get('Description') != bulk_rule):
             raise RuntimeError('MSI TCP rule is not the bulk-transfer rule')
     permissions = tables.get('MsiLockPermissionsEx', [])
     folders = tables.get('CreateFolder', [])
@@ -273,6 +286,8 @@ def verify_msi(manifest, extracted, identity, tables):
         if name not in names:
             raise RuntimeError('MSI build metadata missing')
         record = json.loads((extracted / 'File' / names[name].get('Id')).read_text())
+        if record.get('product') != identity['name'] or record.get('upgrade_code') != identity['windows']['upgrade_code']:
+            raise RuntimeError('MSI receipt belongs to another product or upgrade family')
         if len(record['source_tree_sha256']) != 64:
             raise RuntimeError('MSI build provenance mismatch')
     if 'report-manifest.json' not in names:
@@ -285,5 +300,5 @@ def verify_msi(manifest, extracted, identity, tables):
     if report['source_tree_sha256'] != record['source_tree_sha256'] or report['images'] != expected:
         raise RuntimeError('MSI crash report manifest differs from shipped images')
     verify_registration(tables, record, identity)
-    verify_install_ui(tables)
+    verify_install_ui(tables, identity)
     return components

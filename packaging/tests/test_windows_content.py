@@ -47,19 +47,20 @@ class MsiContent(unittest.TestCase):
             ET.SubElement(xml, 'File', Name=IDENTITY['binaries'][role] + '.exe', Id=role)
             guid = uuid.UUID('11223344-5566-7788-99aa-bbccddeeff00') if role == 'agent' else None
             (extracted / 'File' / role).write_bytes(pe_image(guid) if guid else pe_image())
-        for name in ('installed.json', 'oink-build.json'):
+        for name in ('installed.json', IDENTITY['metadata_file']):
             ET.SubElement(xml, 'File', Name=name, Id=name)
             (extracted / 'File' / name).write_text(json.dumps({
                 'source_tree_sha256': 'a' * 64,
+                'product': IDENTITY['name'], 'upgrade_code': IDENTITY['windows']['upgrade_code'],
                 'version': '0.1.0', 'build': 1}))
         ET.SubElement(xml, 'File', Name='report-manifest.json', Id='report')
         write_manifest(extracted / 'File/report', 'a' * 64, '0.1.0', 1,
                        [('agent', extracted / 'File/ui'), ('agent', extracted / 'File/agent'),
                         ('ui_rust', extracted / 'File/ui')])
-        ET.SubElement(xml, 'ServiceInstall', Name='OinkInput', Account='LocalSystem', Start='auto')
+        ET.SubElement(xml, 'ServiceInstall', Name=IDENTITY['windows']['service_name'], Account='LocalSystem', Start='auto')
         for protocol in ('udp', 'tcp'):
             ET.SubElement(xml, 'FirewallException', Protocol=protocol, Program='[#ui]', Profile='all', Scope='any',
-                          Name='Oink - Bulk transfer (TCP)', Description='Oink - Bulk transfer (TCP)')
+                          Name='Meldow - Bulk transfer (TCP)', Description='Meldow - Bulk transfer (TCP)')
         acl = {'MsiLockPermissionsEx': [
             ['root-acl', 'INSTALLFOLDER', 'CreateFolder', 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)', ''],
             ['maintenance-acl', 'MAINTENANCEFOLDER', 'CreateFolder', 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)', '']],
@@ -67,7 +68,8 @@ class MsiContent(unittest.TestCase):
         arp_key = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\[ProductCode]'
         upgrade = '{' + IDENTITY['windows']['upgrade_code'] + '}'
         acl.update({
-            'Property': [['ProductVersion', '0.0.1']],
+            'Property': [['ProductVersion', '0.0.1'], ['ProductName', IDENTITY['name']],
+                         ['Manufacturer', IDENTITY['publisher']], ['UpgradeCode', upgrade]],
             'Registry': [['ArpDisplayVersion', '2', arp_key, 'DisplayVersion', '0.1.0', 'InstallRoot']],
             'Component': [['InstallRoot', '', 'INSTALLFOLDER', '260', '', 'InstallRootKey'],
                           ['MaintenanceRoot', '', 'MAINTENANCEFOLDER', '256', '', '']],
@@ -84,15 +86,15 @@ class MsiContent(unittest.TestCase):
         })
         acl['InstallExecuteSequence'].append(['CleanupMaintenance', 'REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE', '6599'])
         acl['InstallExecuteSequence'].append(['CleanupUserData', 'REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE', '6598'])
-        acl['Property'] += [['ARPPRODUCTICON', 'OinkIcon.ico'], ['OinkLaunch', '1'],
+        acl['Property'] += [['ARPPRODUCTICON', 'MeldowIcon.ico'], ['OinkLaunch', '1'],
                             ['SecureCustomProperties', 'OINK_DESKTOP_SHORTCUT;OINK_START_AT_LOGIN'],
                             ['ALLUSERS', '1'], ['MSIRESTARTMANAGERCONTROL', 'Disable']]
-        acl['Icon'] = [['OinkIcon.ico', hashlib.sha256((ROOT / 'apps/oink/src-tauri/icons/icon.ico').read_bytes()).hexdigest()]]
+        acl['Icon'] = [['MeldowIcon.ico', hashlib.sha256((ROOT / 'apps/oink/src-tauri/icons/icon.ico').read_bytes()).hexdigest()]]
         acl['Binary'] = [[name, hashlib.sha256((ROOT / 'packaging/windows' / asset).read_bytes()).hexdigest()]
                          for name, asset in [('WixUI_Bmp_Dialog', 'installer-background.bmp'), ('WixUI_Bmp_Banner', 'installer-banner.bmp')]]
-        acl['Dialog'] = [[name, '50', '50', '370', '270', '3', 'Oink Setup', 'Artwork', default, default]
+        acl['Dialog'] = [[name, '50', '50', '370', '270', '3', 'Meldow Setup', 'Artwork', default, default]
                          for name, default in [('OinkWelcomeDlg', 'Install'), ('OinkExitDlg', 'Finish')]]
-        acl['Shortcut'] = [[name, directory, 'Oink', component, target, '', '', '', 'OinkIcon.ico', '0', '', 'INSTALLFOLDER']
+        acl['Shortcut'] = [[name, directory, IDENTITY['windows']['install_directory'], component, target, '', '', '', 'MeldowIcon.ico', '0', '', 'INSTALLFOLDER']
                            for name, directory, component, target in [
                                ('StartMenuEntry', 'ProgramMenuFolder', 'UserEntry', '[#UiExe]'),
                                ('DesktopShortcut', 'DesktopFolder', 'DesktopEntry', '[#UiExe]')]]
@@ -100,15 +102,15 @@ class MsiContent(unittest.TestCase):
                                       for name in ('StartMenuEntry', 'DesktopShortcut')]
         acl['CustomAction'].append(['SetARPINSTALLLOCATION', '51', 'ARPINSTALLLOCATION', '[INSTALLFOLDER]'])
         acl['Component'] += [['DesktopEntry', '', 'DesktopFolder', '324', 'OINK_DESKTOP_SHORTCUT = "1"', 'DesktopKey']]
-        acl['Registry'] += [['DesktopChoice', '2', 'Software\\Oink', 'DesktopShortcut', '[OINK_DESKTOP_SHORTCUT]', 'InstallRoot']]
-        acl['RegLocator'] = [['SavedDesktopChoice', '2', 'Software\\Oink', 'DesktopShortcut', '18']]
+        acl['Registry'] += [['DesktopChoice', '2', IDENTITY['windows']['registry_key'], 'DesktopShortcut', '[OINK_DESKTOP_SHORTCUT]', 'InstallRoot']]
+        acl['RegLocator'] = [['SavedDesktopChoice', '2', IDENTITY['windows']['registry_key'], 'DesktopShortcut', '18']]
         acl['AppSearch'] = [['OINK_SAVED_DESKTOP', 'SavedDesktopChoice']]
-        acl['RegLocator'].append(['SavedLoginChoice', '1', r'Software\Microsoft\Windows\CurrentVersion\Run', 'Oink', '2'])
+        acl['RegLocator'].append(['SavedLoginChoice', '1', r'Software\Microsoft\Windows\CurrentVersion\Run', IDENTITY['windows']['run_value'], '2'])
         acl['AppSearch'].append(['OINK_SAVED_LOGIN', 'SavedLoginChoice'])
         acl['Control'] = [[dialog, control, 'CheckBox', '0', '0', '200', '18', '3', prop, label]
                           for dialog, control, prop, label in [
-                              ('OinkExitDlg', 'LaunchChoice', 'OinkLaunch', 'Launch Oink'),
-                              ('OinkWelcomeDlg', 'LoginChoice', 'OinkLogin', 'Start Oink when I sign in'),
+                              ('OinkExitDlg', 'LaunchChoice', 'OinkLaunch', 'Launch Meldow'),
+                              ('OinkWelcomeDlg', 'LoginChoice', 'OinkLogin', 'Start Meldow when I sign in'),
                               ('OinkWelcomeDlg', 'DesktopChoice', 'OinkDesktop', 'Create a desktop shortcut')]]
         license_rtf = root / 'license.rtf'
         B.write_license_rtf(license_rtf)
@@ -120,7 +122,7 @@ class MsiContent(unittest.TestCase):
         acl['ControlEvent'] = [['OinkExitDlg', 'Finish', 'DoAction', 'FinishInstall',
                                'UILevel = 5 AND NOT Installed AND NOT REMOVE AND (OinkLaunch = "1" OR OINK_START_AT_LOGIN = "1")', '1']]
         acl['Control'] += [['OinkFinishWarningDlg', 'Description', 'Text', '20', '49', '330', '58', '3', '',
-                            'Open Oink from the Start menu and check Start at login in Settings.']]
+                            'Open Meldow Workspace from the Start menu and check Start at login in Settings.']]
         acl['ControlEvent'] += [['OinkExitDlg', 'Finish', '[OinkFinishFailed]', '[OinkFinishFailed]', '1', '2'],
                                 ['OinkExitDlg', 'Finish', 'SpawnDialog', 'OinkFinishWarningDlg', 'OinkFinishFailed = "1"', '3'],
                                 ['OinkExitDlg', 'Finish', 'EndDialog', 'Return', '1', '999'],
@@ -151,6 +153,56 @@ class MsiContent(unittest.TestCase):
                                           ['CheckInstallPath', '', '1499']]
         ET.SubElement(xml, 'Launch', Condition='Installed OR WEBVIEW2RUNTIME')
         return xml, extracted, acl
+
+    def test_elevated_cleanup_uses_only_the_new_namespaces(self):
+        values = B.cleanup_identity(IDENTITY)
+        self.assertEqual(values, {'DATA_DIRECTORY': 'Meldow Workspace', 'INSTALL_DIR': 'Meldow Workspace',
+                                  'REGISTRY_LEAF': 'MeldowWorkspace'})
+        for field, stale in [('data_directory', 'Oink'), ('data_directory', 'Meldow'),
+                             ('install_directory', 'Oink'), ('install_directory', 'Meldow'),
+                             ('registry_key', 'Software'), ('registry_key', r'Software\Oink'),
+                             ('registry_key', r'Software\Meldow'), ('registry_key', r'Software\Microsoft')]:
+            changed = copy.deepcopy(IDENTITY)
+            target = changed if field == 'data_directory' else changed['windows']
+            target[field] = stale
+            with self.subTest(field=field, stale=stale), self.assertRaisesRegex(ValueError, 'cleanup namespace'):
+                B.cleanup_identity(changed)
+
+    def test_installation_does_not_reuse_existing_shortcuts_or_registry_values(self):
+        with tempfile.TemporaryDirectory() as temp:
+            _, _, tables = self.fixture(Path(temp))
+            for table, key, field, value in [
+                    ('Shortcut', 'DesktopShortcut', 2, 'Meldow'),
+                    ('Shortcut', 'StartMenuEntry', 2, 'Oink'),
+                    ('RegLocator', 'SavedLoginChoice', 3, 'Oink'),
+                    ('RegLocator', 'SavedDesktopChoice', 2, r'Software\Oink'),
+                    ('Registry', 'DesktopChoice', 2, r'Software\Oink'),
+                    ('Dialog', 'OinkWelcomeDlg', 6, 'Oink Setup')]:
+                changed = copy.deepcopy(tables)
+                next(row for row in changed[table] if row[0] == key)[field] = value
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    C.verify_install_ui(changed)
+
+    def test_msi_registration_and_both_receipts_require_the_same_product(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            xml, extracted, tables = self.fixture(root)
+            manifest = root / 'decompiled.wxs'
+            ET.ElementTree(xml).write(manifest)
+            upstream_code = '4D39E4BE-6792-4CD6-B344-A5E95A270EA6'
+            for key, wrong in [('ProductName', 'Oink'), ('Manufacturer', 'Unknown'), ('UpgradeCode', upstream_code)]:
+                changed = copy.deepcopy(tables)
+                next(row for row in changed['Property'] if row[0] == key)[1] = wrong
+                with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, 'release identity'):
+                    C.verify_msi(manifest, extracted, IDENTITY, changed)
+            for name in (IDENTITY['windows']['receipt'], IDENTITY['metadata_file']):
+                file = extracted / 'File' / name
+                original = json.loads(file.read_text())
+                for key, wrong in [('product', 'Oink'), ('upgrade_code', upstream_code)]:
+                    file.write_text(json.dumps({**original, key: wrong}))
+                    with self.subTest(name=name, key=key), self.assertRaisesRegex(RuntimeError, 'another product'):
+                        C.verify_msi(manifest, extracted, IDENTITY, tables)
+                file.write_text(json.dumps(original))
 
     def test_login_choice_precedes_elevation_without_a_quiet_default(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -294,10 +346,9 @@ class MsiContent(unittest.TestCase):
             for y in range(height * 3):
                 row = data[offset + y * stride + start_x * 9:offset + y * stride + end_x * 9]
                 self.assertEqual(row, b'\xf0' * (end_x - start_x) * 9, (name, y))
-            # Both images contain the existing dark cursor and pink B2 tail,
-            # so a blank or old kite/animal asset cannot satisfy the layout.
-            self.assertIn(bytes.fromhex('281e1b'), data[offset:])
-            self.assertIn(bytes.fromhex('916fff'), data[offset:])
+            # Check the graphite and coral strokes in the installer's BGR pixels.
+            self.assertIn(bytes.fromhex('2c2523'), data[offset:])
+            self.assertIn(bytes.fromhex('365df0'), data[offset:])
 
     def test_icons_and_finish_actions_cannot_escape_client_ui(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -412,11 +463,11 @@ class MsiContent(unittest.TestCase):
             root = Path(temp)
             xml, extracted, tables = self.fixture(root)
             display = f"{IDENTITY['inhouse_version']}-inhouse.1"
-            for name in ('installed.json', 'oink-build.json'):
+            for name in ('installed.json', IDENTITY['metadata_file']):
                 path = extracted / 'File' / name
                 receipt = json.loads(path.read_text())
                 receipt.update(version=display)
-                if name == 'oink-build.json':
+                if name == IDENTITY['metadata_file']:
                     receipt['source_commit'] = '0123abcd' * 5
                 path.write_text(json.dumps(receipt))
             tables['Registry'][0][4] = display

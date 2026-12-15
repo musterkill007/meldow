@@ -1,5 +1,6 @@
-"""Every emitted MSI File row must remain acceptable to shipped 0.2.2 readers."""
+"""Exercise the independent Meldow installer payload contract."""
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
@@ -10,7 +11,7 @@ SPEC.loader.exec_module(B)
 
 def tables(extra=''):
     result = {
-        'Directory': [['INSTALLFOLDER', 'ProgramFiles64Folder', 'Oink'],
+        'Directory': [['INSTALLFOLDER', 'ProgramFiles64Folder', 'Meldow Workspace'],
                       ['Audio', 'INSTALLFOLDER', 'AUDIO~1|AudioPlugin'],
                       ['Licenses', 'INSTALLFOLDER', 'licenses'],
                       ['Text', 'Licenses', 'texts']],
@@ -26,12 +27,22 @@ def tables(extra=''):
 
 class Bridge022(unittest.TestCase):
     def test_all_actual_file_rows_are_checked_against_the_frozen_allowlist(self):
-        # A future reader fix cannot repair already-shipped 0.2.2 updaters; a
-        # single extra File row breaks upgrade before any custom action runs.
         self.assertEqual(len(B.verify_file_table(tables())), len(B.FILES) + 1)
         for extra in ('Microphone.ps1', 'future-helper.dll', 'other.zip'):
-            with self.subTest(extra=extra), self.assertRaisesRegex(RuntimeError, 'shipped 0.2.2'):
+            with self.subTest(extra=extra), self.assertRaisesRegex(RuntimeError, 'Unexpected Meldow MSI payload'):
                 B.verify_file_table(tables(extra))
+
+    def test_only_current_executables_and_metadata_are_admitted(self):
+        identity = json.loads((Path(__file__).resolve().parents[1] / 'identity.json').read_text())
+        expected = {identity['binaries'][role] + '.exe' for role in
+                    ('ui', 'agent', 'service', 'update_worker', 'crash_collector')}
+        self.assertEqual({name for name in B.FILES if name.endswith('.exe')}, expected)
+        self.assertIn(identity['metadata_file'], B.FILES)
+        for old in ('oink.exe', 'oink-service.exe', 'oink-build.json'):
+            fixture = tables()
+            fixture['File'].append(['Foreign', 'Root', old])
+            with self.subTest(old=old), self.assertRaisesRegex(RuntimeError, 'Unexpected Meldow MSI payload'):
+                B.verify_file_table(fixture)
 
     def test_component_directory_ancestry_and_resource_names_are_validated(self):
         for kind in ('outside', 'cycle', 'missing-component', 'reserved', 'escape', 'source-directory'):

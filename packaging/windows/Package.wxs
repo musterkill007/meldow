@@ -5,12 +5,12 @@
            Version="$(var.ProductVersion)" ProductCode="$(var.ProductCode)"
            UpgradeCode="$(var.UpgradeCode)" Scope="perMachine" InstallerVersion="500">
     <Binary Id="OinkLocalUpdateNotes" SourceFile="$(var.UpdateNotesFile)" />
-    <Icon Id="OinkIcon.ico" SourceFile="$(var.AppIcon)" />
+    <Icon Id="MeldowIcon.ico" SourceFile="$(var.AppIcon)" />
     <!-- MSI database metadata used for read-only local-drop preflight; UAC authorizes it. -->
     <Property Id="OINK_VERSION" Value="$(var.DisplayVersion)" />
     <Property Id="OINK_SOURCE_TREE" Value="$(var.SourceTreeSha256)" />
     <Property Id="OINK_MINIMUM_WINDOWS_BUILD" Value="$(var.MinimumWindowsBuild)" />
-    <Property Id="ARPPRODUCTICON" Value="OinkIcon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="MeldowIcon.ico" />
     <!-- Private UI properties never cross to the elevated execute sequence. -->
     <Property Id="OinkLaunch" Value="1" />
     <Property Id="OINK_DESKTOP_SHORTCUT" Secure="yes" />
@@ -59,9 +59,9 @@
                       Name="pv" Type="raw" />
     </Property>
     <Launch Condition="Installed OR (WEBVIEW2RUNTIME AND WEBVIEW2RUNTIME &lt;&gt; &quot;0.0.0.0&quot;)"
-            Message="Install the Microsoft Edge WebView2 Evergreen Runtime for all users, then run Oink Setup again: https://developer.microsoft.com/microsoft-edge/webview2/" />
+            Message="Install the Microsoft Edge WebView2 Evergreen Runtime for all users, then run $(var.ProductName) Setup again: https://developer.microsoft.com/microsoft-edge/webview2/" />
     <Property Id="ARPNOMODIFY" Value="1" />
-    <Property Id="ARPCOMMENTS" Value="Uninstalling removes Oink and its local user data." />
+    <Property Id="ARPCOMMENTS" Value="Uninstalling removes $(var.ProductName) and its local user data." />
     <!-- Start maps a real shortcut target to its removable ARP product. Set the
          resolved primary folder after costing, not a literal formatted value. -->
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
@@ -96,9 +96,9 @@
         </Component>
         <Component Id="UserEntry" Guid="*">
           <File Id="UiExe" Source="$(var.Payload)/$(var.UiExe)" KeyPath="yes">
-            <Shortcut Id="StartMenuEntry" Directory="ProgramMenuFolder" Name="$(var.ProductName)"
-                      Advertise="no" Icon="OinkIcon.ico" IconIndex="0" WorkingDirectory="INSTALLFOLDER">
-              <ShortcutProperty Key="System.AppUserModel.ID" Value="com.hachiwii.oink.ui" />
+            <Shortcut Id="StartMenuEntry" Directory="ProgramMenuFolder" Name="$(var.InstallDirectory)"
+                      Advertise="no" Icon="MeldowIcon.ico" IconIndex="0" WorkingDirectory="INSTALLFOLDER">
+              <ShortcutProperty Key="System.AppUserModel.ID" Value="$(var.AppUserModelId)" />
             </Shortcut>
           </File>
           <!-- UiExe hosts the user backend in service mode; the SYSTEM input broker and
@@ -112,7 +112,7 @@
                                 Scope="any" Outbound="no" Action="allow" Enabled="yes" IgnoreFailure="no" />
           <fw:FirewallException Id="BackendTcpInbound" File="UiExe"
                                 Name="$(var.ProductName) - Bulk transfer (TCP)"
-                                Description="Oink - Bulk transfer (TCP)"
+                                Description="$(var.ProductName) - Bulk transfer (TCP)"
                                 Grouping="$(var.ProductName)" Protocol="tcp" Profile="all"
                                 Scope="any" Outbound="no" Action="allow" Enabled="yes" IgnoreFailure="no" />
         </Component>
@@ -123,7 +123,7 @@
           <File Id="InstalledReceipt" Source="$(var.Payload)/$(var.Receipt)" KeyPath="yes" />
         </Component>
         <Component Id="BuildMetadata" Guid="*">
-          <File Id="BuildMetadataFile" Source="$(var.Payload)/oink-build.json" KeyPath="yes" />
+          <File Id="BuildMetadataFile" Source="$(var.Payload)/$(var.MetadataFile)" KeyPath="yes" />
         </Component>
         <Component Id="ReportManifest" Guid="*">
           <File Id="ReportManifestFile" Source="$(var.Payload)/report-manifest.json" KeyPath="yes" />
@@ -155,9 +155,9 @@
          shortcuts must not belong to the administrator who answered UAC. -->
     <StandardDirectory Id="DesktopFolder">
       <Component Id="DesktopEntry" Guid="*" Transitive="yes" Condition="OINK_DESKTOP_SHORTCUT = &quot;1&quot;">
-        <Shortcut Id="DesktopShortcut" Name="$(var.ProductName)" Target="[#UiExe]"
-                  WorkingDirectory="INSTALLFOLDER" Icon="OinkIcon.ico" IconIndex="0">
-          <ShortcutProperty Key="System.AppUserModel.ID" Value="com.hachiwii.oink.ui" />
+        <Shortcut Id="DesktopShortcut" Name="$(var.InstallDirectory)" Target="[#UiExe]"
+                  WorkingDirectory="INSTALLFOLDER" Icon="MeldowIcon.ico" IconIndex="0">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="$(var.AppUserModelId)" />
         </Shortcut>
         <RegistryValue Root="HKLM" Key="$(var.RegistryKey)" Name="DesktopShortcutComponent"
                        Value="1" Type="integer" KeyPath="yes" />
@@ -184,7 +184,7 @@
     <!-- Execute sequence only: full UI must return from its final Install/
          repair/remove confirmation and show ProgressDlg before requesting Quit.
          A UI action Before ExecuteAction can be linked before the maintenance
-         welcome dialog, disconnecting a user controlling Windows through Oink.
+         welcome dialog, disconnecting a user controlling Windows through Meldow.
          Immediate impersonating code retains the caller token and runs before
          InstallValidate files-in-use detection, including /qn and ARP removal.
          The post-StopServices gate also waits for the existing SCM notification
