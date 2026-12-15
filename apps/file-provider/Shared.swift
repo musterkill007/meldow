@@ -31,6 +31,7 @@ enum ReleaseIdentity {
     static let appGroup = ""
     static let hostID = "app.meldow.workspace"
     static let uiID = "app.meldow.workspace.ui"
+    static let agentID = "app.meldow.workspace.agent"
     static let subsystem = "app.meldow.workspace.fileprovider"
     static let dataDirectory = "Meldow Workspace"
     static let logsDirectory = "Meldow Workspace"

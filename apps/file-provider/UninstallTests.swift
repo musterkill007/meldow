@@ -68,12 +68,25 @@ import Foundation
             "Library/Containers/com.hachiwii.oink.fileprovider/Data/keep",
             "Library/Logs/DiagnosticReports/Meldow-Electron.ips",
             "Library/Logs/DiagnosticReports/Meldow-Unknown.ips",
-            "Library/Logs/DiagnosticReports/Oink-original.ips"
+            "Library/Logs/DiagnosticReports/Oink-original.ips",
+            "Library/Logs/DiagnosticReports/meldow-agent-foreign.ips",
+            "Library/Preferences/app.meldow.workspace.agent.plist",
+            "Library/Preferences/app.meldow.workspace.crash-collector.plist"
         ].map { testHome.appendingPathComponent($0) }
         for url in untouched { try write(url) }
-        let own = testHome.appendingPathComponent("Library/Logs/DiagnosticReports/Meldow-owned.ips")
         try Data("{\"bundleID\":\"app.meldow.desktop\"}\n{}".utf8).write(to: untouched[6])
-        try Data("{\"bundleID\":\"app.meldow.workspace\"}\n{}".utf8).write(to: own)
+        try Data("{\"bundleID\":\"app.meldow.workspace.agent.other\"}\n{}".utf8).write(to: untouched[9])
+        let own = try [
+            ("meldow-backend", "app.meldow.workspace"),
+            ("meldow", "app.meldow.workspace.ui"),
+            ("MeldowFileProvider", "app.meldow.workspace.fileprovider"),
+            ("meldow-agent", "app.meldow.workspace.agent"),
+            ("meldow-crash-collector", "app.meldow.workspace.crash-collector")
+        ].map { name, id in
+            let report = testHome.appendingPathComponent("Library/Logs/DiagnosticReports/\(name)-owned.ips")
+            try Data("{\"bundleID\":\"\(id)\"}\n{}".utf8).write(to: report)
+            return report
+        }
         for id in uninstallBundleIDs {
             try write(testHome.appendingPathComponent("Library/Containers/\(id)/Data/preserve"))
         }
@@ -90,7 +103,7 @@ import Foundation
             clearPreferences: { preferencesCleared = true }).isEmpty)
         precondition(preferencesCleared)
         precondition(untouched.allSatisfy { fm.fileExists(atPath: $0.path) })
-        precondition(!fm.fileExists(atPath: own.path))
+        precondition(own.allSatisfy { !fm.fileExists(atPath: $0.path) })
         let groupChildren = try fm.contentsOfDirectory(atPath: group.path)
         precondition(groupChildren == [metadata.lastPathComponent])
         precondition(fm.fileExists(atPath: outside.path))

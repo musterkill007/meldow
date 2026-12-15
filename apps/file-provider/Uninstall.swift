@@ -55,6 +55,9 @@ struct UninstallRequest: Decodable {
 // The CLI and crash collector are signed tools, not independently registered
 // application bundles or permission-requesting processes.
 let uninstallBundleIDs = [ReleaseIdentity.hostID, ReleaseIdentity.uiID, ReleaseIdentity.subsystem]
+// Signed helpers can also generate .ips reports. They have no standalone
+// preferences, app containers or privacy permissions to clear.
+private let reportBundleIDs = Set(uninstallBundleIDs + [ReleaseIdentity.agentID, ReleaseIdentity.hostID + ".crash-collector"])
 
 func uninstallLocations(home: URL) -> [URL] {
     var paths = ["Library/Application Support/\(ReleaseIdentity.dataDirectory)", "Library/Logs/\(ReleaseIdentity.logsDirectory)"]
@@ -159,7 +162,7 @@ private func ownsReport(_ url: URL) -> Bool {
     guard let bytes = try? file.read(upToCount: 16 * 1024),
           let header = try? JSONSerialization.jsonObject(with: bytes.prefix { $0 != 10 }) as? [String: Any],
           let bundleID = header["bundleID"] as? String else { return false }
-    return uninstallBundleIDs.contains(bundleID)
+    return reportBundleIDs.contains(bundleID)
 }
 
 func removeOinkData(home: URL, groupContainer: () throws -> URL = appGroupContainer,

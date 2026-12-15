@@ -47,7 +47,7 @@ def write_swift_identity(path, team=None):
         f'    static let {key} = {json.dumps(value)}' for key, value in {
             'appGroupKey': I['macos']['app_group_key'], 'domain': I['macos']['file_provider_domain'],
             'appGroup': team + '.' + I['macos']['app_group_suffix'] if team else '',
-            'hostID': I['bundle_id'], 'uiID': I['macos']['ui_id'],
+            'hostID': I['bundle_id'], 'uiID': I['macos']['ui_id'], 'agentID': I['macos']['agent_id'],
             'dataDirectory': I['data_directory'], 'logsDirectory': I['macos_logs_directory'],
             'appName': I['macos']['app'], 'providerBundle': I['macos']['file_provider_bundle'],
             'providerExecutable': I['binaries']['file_provider_extension'],
