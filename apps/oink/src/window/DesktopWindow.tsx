@@ -127,7 +127,7 @@ export const DesktopWindow = forwardRef<HTMLDivElement, DesktopWindowProps>(func
     const style = { inset: 'var(--main-gutter, 0px)' } as CSSProperties;
     return (<div ref={mergeRefs(ref,node)} className="win" data-covered={covered ? '' : undefined} data-platform={platform} data-active={active?'':undefined} data-maximized={state.maximized?'':undefined} style={style} role="dialog" aria-label={title} onPointerDownCapture={onActivate} onFocusCapture={onActivate}>
       {platform === 'mac'
-            ? <MacTitlebar state={state} onMinimize={onMinimize} onToggleMaximize={onToggleMaximize} onClose={onClose} extra={navToggle} center={center} end={titleEnd} coverBar={coverBar}/>
+            ? <MacTitlebar state={state} onMinimize={onMinimize} onToggleMaximize={onToggleMaximize} onClose={onClose} extra={<>{navToggle}<Lockup /></>} center={center} end={titleEnd} coverBar={coverBar}/>
             : <WinTitlebar state={state} onMinimize={onMinimize} onToggleMaximize={onToggleMaximize} onClose={onClose} extra={navBack ? backBar(navBack) : <>{navToggle}<Lockup /></>} center={center} end={titleEnd} coverBar={coverBar}/>}
       <div className="win__body" inert={covered}>
         
@@ -152,12 +152,16 @@ export const DesktopWindow = forwardRef<HTMLDivElement, DesktopWindowProps>(func
             const isPage = a.id in pages;
             const current = !!pages[a.id];
             const label = a.label;
-            return (<span key={a.id} className="win__side-slot" style={{ '--i': i } as CSSProperties}>
+            const props = {
+              variant: 'ghost', size: 'sm', 'aria-label': label, 'data-action': a.id,
+              'aria-pressed': isPage ? current : undefined, onClick: () => onSideAction?.(a.id),
+            } as const;
+            return (<span key={a.id} className="win__side-slot" data-slot={a.id} style={{ '--i': i } as CSSProperties}>
                   
                   <Tooltip interactive={false} content={current ? tr('返回设备列表') : label} placement={navOpen ? 'top' : 'right'}>
-                    <Button variant="ghost" size="sm" iconOnly aria-label={label} data-action={a.id} aria-pressed={isPage ? current : undefined} onClick={() => onSideAction?.(a.id)}>
-                      {a.icon}
-                    </Button>
+                    {!navOpen || a.id === 'quit'
+                      ? <Button {...props} iconOnly>{a.icon}</Button>
+                      : <Button {...props} leading={a.icon}><span className="mw-side-label">{label}</span></Button>}
                   </Tooltip>
                 </span>);
         })}

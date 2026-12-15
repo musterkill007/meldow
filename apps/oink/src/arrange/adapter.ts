@@ -12,7 +12,11 @@ export function renderLayout(
   wallpapers: Record<string, string>,
   placements?: Placement[],
 ): Screen[] {
-  return layout.geometry.screens.map((screen, index) => {
+  // New virtual screens must not renumber physical tiles or change their fallback artwork.
+  const displays = layout.geometry.screens;
+  let physical = 0;
+  let virtual = displays.filter(s => !s.display.is_virtual).length;
+  return displays.map(screen => {
     const native = screen.display.bounds;
     const saved = placements?.find(placement => placement.device === screen.key.device);
     const origin = saved ? {
@@ -32,7 +36,7 @@ export function renderLayout(
       w: size.w * RENDER_SCALE,
       h: size.h * RENDER_SCALE,
       groupSize: layout.geometry.screens.filter(peer => peer.key.device === screen.key.device).length,
-      wallpaper: index,
+      wallpaper: screen.display.is_virtual ? virtual++ : physical++,
       image: wallpapers[id],
       labelWidth: native.w,
       labelHeight: native.h,

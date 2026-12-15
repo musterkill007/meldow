@@ -60,6 +60,8 @@ import { problemText, tr, useLanguage } from './i18n';
 import { version } from './version';
 import { useDisplayWorkspace } from './window-share/useDisplayWorkspace';
 import './settings/settings.css';
+import { distinguishDevices } from './workspace/labels';
+import { DisplayAction, SharingMenu, WorkspaceHeading, WorkspaceInspector } from './workspace/Workspace';
 async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close') {
     if (!inTauri)
         return;
@@ -117,7 +119,7 @@ export function App() {
     }),[controls]);
     useEffect(()=>()=>controls.dispose(),[controls]);
     useEffect(()=>{controls.snapshot();},[state.cards,controls]);
-    const devices=presentControls(state.cards,controlTargets,state.permissions);
+    const devices = distinguishDevices(presentControls(state.cards, controlTargets, state.permissions));
     // Native/menu callbacks may run again before React renders. Always build the
     // next toggle from the newest intent, never a captured render's old value.
     const currentDevices=()=>presentControls(agent.get().cards,controls.targets(),agent.get().permissions);
@@ -129,7 +131,7 @@ export function App() {
     const [navMode, setNavModeState] = useState<'devices' | 'add' | 'settings'>('devices');
     const [navSwitched,setNavSwitched] = useState(false);
     const [settingsMounted,setSettingsMounted] = useState(false);
-    const [screenOnly,setScreenOnly] = useState(false);
+    const [selectionIntent, setSelectionIntent] = useState<SelectMode>('plain');
     const [query, setQuery] = useState('');
     const [section, setSection] = useState<SectionId>('general');
     const [jump, setJump] = useState<SettingsJump | null>(null);
@@ -196,7 +198,7 @@ export function App() {
     const selectDevice = (id: string) => {
         if (navOpen && selectedDevice === id) { setSelectedDevice(null); setSelected(null); setSelection([]); return; }
         if (devices.find(d => d.id === id)?.group === 'offline') return;
-        setSelectedDevice(id); setScreenOnly(false);
+        setSelectedDevice(id); setSelectionIntent('device');
         setSelected(screens.find(s => s.device === id)?.id ?? null);
         setSelection(screens.filter(s => s.device === id).map(s => s.id));
     };
@@ -208,11 +210,16 @@ export function App() {
         };
         const next = id ? nextSelection(selection, visible, id, mode ?? 'plain', single) : [];
         const primary = id && next.includes(id) ? id : next[0] ?? null;
-        setSelected(primary); setSelection(next); setScreenOnly(true);
+        setSelected(primary); setSelection(next); setSelectionIntent(mode ?? 'plain');
         const screen = screens.find(s => s.id === primary);
         const device = devices.find(d => d.id === screen?.device);
         setSelectedDevice(device && device.group !== 'offline' ? device.id : null);
     };
+    // Rigid editing is a permission state, not a persistent multi-selection.
+    // A plain click must be able to move the newly authorized screen on the next drag.
+    const selectedGroup = selectionIntent === 'device' && selectedDevice
+        ? new Set(screens.filter(s => s.device === selectedDevice).map(s => s.id))
+        : selectionIntent === 'toggle' && selection.length > 1 ? new Set(selection) : undefined;
     const selectedGone = !!selectedDevice && !devices.some(d => d.id === selectedDevice && d.group !== 'offline');
     useEffect(() => { if (selectedGone) { setSelectedDevice(null); setSelected(null); setSelection([]); } }, [selectedGone]);
 
@@ -716,7 +723,7 @@ export function App() {
                     else {
                         setNavOpen(true);
                         setNavMode(navMode === action ? 'devices' : action);
-                    } }} version={state.boot?.version ?? version} sideExtra={navMode === 'add' ? <SelfInfo container={winEl}/> : null} titleEnd={<><UpgradeButton/><PromoArea sponsor={!prefs.presentation.hide_sponsor} container={winEl}/></>} titleCenter={self?.paused ? <span className="win__paused"><PauseGlyph/>{tr('共享已暂停')}</span> : null} navBack={platform === 'win' && navMode !== 'devices' ? { title: navMode === 'add' ? tr('添加设备') : tr('设置'), label: tr('返回设备列表'), onBack: () => setNavMode('devices') } : null} nav={collapsed => <>
+                    } }} version={state.boot?.version ?? version} sideExtra={navMode === 'add' ? <SelfInfo container={winEl}/> : null} titleEnd={<><SharingMenu devices={devices} self={self} coverage={state.cards?.emergencyDelivery} onPause={menu.onPause}/><UpgradeButton/><PromoArea sponsor={!prefs.presentation.hide_sponsor} container={winEl}/></>} titleCenter={self?.paused ? <span className="win__paused"><PauseGlyph/>{tr('共享已暂停')}</span> : null} navBack={platform === 'win' && navMode !== 'devices' ? { title: navMode === 'add' ? tr('添加设备') : tr('设置'), label: tr('返回设备列表'), onBack: () => setNavMode('devices') } : null} nav={collapsed => <>
           <div className="nav-stack">
             {platform === 'win' && <RequestsGroup pairing={pairing} collapsed={collapsed} onExpand={() => setNavOpen(true)} hidden={navMode === 'settings'}/>}
             <div className="nav-view" key={navMode} data-view={navMode} data-anim={navSwitched ? '' : undefined}>{platform === 'mac' && <><AddHead open={navMode !== 'devices'} title={navMode === 'add' ? tr('添加设备') : tr('设置')} onBack={() => setNavMode('devices')}/><RequestsGroup pairing={pairing} collapsed={collapsed} onExpand={() => setNavOpen(true)} hidden={navMode === 'settings'}/></>}{navMode === 'add' ? <AddPanel pairing={pairing}/> : navMode === 'settings' ? <SettingsNav platform={platform} query={query} onQuery={setQuery} active={section} onJump={id => setJump({ section: id, n: Date.now() })}/> : <DeviceList onGrantPermission={grantDevicePermission} onGrantAccessibility={() => { void accessibilityGrant.grant('accessibility'); }} devices={devices} selectedId={selectedDevice} onSelect={id => { setNavOpen(true); selectDevice(id); }} onToggle={toggle} onPause={menu.onPause} onSpeaker={menu.onSpeaker} onMicrophone={microphone} extendScreen={menu.onExtendScreen && menu.onStopExtendScreen ? { role: display.role, status: display.status, active: display.active, onStart: menu.onExtendScreen, onStop: menu.onStopExtendScreen } : undefined} hiddenScreens={hiddenScreens} collapsed={collapsed} now={Date.now()}/>}</div>
@@ -724,7 +731,8 @@ export function App() {
         </>}>
         <div className="disp" data-hidden={navMode === 'settings' ? '' : undefined} aria-hidden={navMode === 'settings' || undefined} inert={navMode === 'settings'}>
           <VisuallyHidden id={hint}>{tr('方向键移动位置；Command 或 Ctrl 加方向键缩放；Shift 微调按键、拖动或缩放时按住可关闭吸附；Esc 取消选中')}</VisuallyHidden>
-          <div className="disp__canvas" ref={canvas} aria-busy={savingLayout}>
+          <header className="mw-tools">
+            <WorkspaceHeading devices={devices} count={visible.length}/>
             <div className="canvas-tools" role="toolbar" aria-label={tr('排列操作')}>
               <ProfileTools state={profiles} busy={savingLayout} onLoad={p => { void loadProfile(p); }} onCreate={() => setCreateOpen(true)} onManage={manageProfiles}/>
               <span className="canvas-tools__sep"/>
@@ -735,8 +743,13 @@ export function App() {
               {/* Two screens with arrows closing their gap: compaction after a manual edit. */}
               <Tooltip interactive={false} placement="bottom" content={tr('自动靠拢')}><Button variant="ghost" size="sm" iconOnly aria-label={tr('自动靠拢')} aria-pressed={compactLayout} disabled={savingLayout} onClick={toggleCompact}><CompactIcon/></Button></Tooltip>
             </div>
-            <Arrangement platform={platform} screens={visible} geometryScreens={screens} onProjection={previewScreens} onScreensChange={(next, change) => { void saveScreens(next, change.label, change.merge); }} selectedId={selected} onSelect={selectScreen} settings={{ showHotZones: false, snapping: true, compact: compactLayout, padding: navOpen ? 24 : 48, step: 10 }} keyScope={canvas} hintId={hint} selectedGroup={!screenOnly && selectedDevice ? new Set(screens.filter(s => s.device === selectedDevice).map(s => s.id)) : selection.length > 1 ? new Set(selection) : undefined} contextFor={s => `screen:${s.id}`} screenEditable={independent} screenPreview={screenPreview} onScreenMove={move => { void moveScreen(move); }}/>
+            <DisplayAction display={display} devices={devices}/>
+          </header>
+          <div className="disp__canvas" ref={canvas} aria-busy={savingLayout}>
+            <Arrangement platform={platform} screens={visible} geometryScreens={screens} onProjection={previewScreens} onScreensChange={(next, change) => { void saveScreens(next, change.label, change.merge); }} selectedId={selected} onSelect={selectScreen} settings={{ showHotZones: false, snapping: true, compact: compactLayout, padding: navOpen ? 24 : 48, step: 10 }} keyScope={canvas} hintId={hint} selectedGroup={selectedGroup} contextFor={s => `screen:${s.id}`} screenEditable={independent} screenPreview={screenPreview} onScreenMove={move => { void moveScreen(move); }}/>
           </div>
+          <WorkspaceInspector devices={devices} visible={visible} selected={selected} profiles={profiles} layout={geometry}
+            display={display} busy={savingLayout} onPick={selectDevice} onModeChange={() => setSelectionIntent('plain')}/>
         </div>
         {settingsMounted && <SettingsPage open={navMode === 'settings'} platform={platform} api={prefs} capsIme={state.input?.mac_caps_switches_input_source ?? null} query={query} jump={jump} onActive={setSection} version={state.boot?.version ?? version} upgrade={{ available: false, next: '' }} perms={permissions} onGrant={grant} onOpenPermissionSettings={openPermissionSettings} onLog={() => { }} onAbout={menu.onAbout} onBlocklist={() => setBlockedOpen(true)} layoutProfiles={<ProfileList state={profiles} onRename={renameProfile} onDelete={deleteProfile}/>} onOnboarding={replayOnboarding}/>}
       </DesktopWindow>

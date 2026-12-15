@@ -90,6 +90,23 @@ describe('selecting screens', () => {
     expect(box.hasAttribute('data-screen-selected')).toBe(false);
   });
 
+  it('releases the rigid selection on enabling single-display editing before the next drag', async () => {
+    const h = setup(false, false);
+    const [, side] = of('Alpha');
+    click(side);
+    expect(pressed()).toEqual(['Alpha:main', 'Alpha:side']);
+    const toggle = document.querySelector<HTMLButtonElement>('.mw-adjust')!;
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => { fireEvent.click(toggle); });
+    await h.settle();
+    expect(pressed()).toEqual(['Alpha:side']);
+    await drag(side, 0, .2);
+    expect(h.of('preview_system_arrangement').length).toBeGreaterThan(0);
+    const [commit] = commits();
+    expect(commit.native_plan_tokens).toHaveLength(1);
+    expect(placement(commit.placements as Placement[], A).origin).toEqual(before(A).origin);
+  });
+
   it('selects every screen of a computer on double-click, even with system arrangement on', () => {
     setup(true);
     const [, side] = of('Alpha');

@@ -62,6 +62,13 @@ describe('live extended desktops', () => {
     const renderTiles = (native: Screen[], context: DisplaySessions = live) =>
         presentScreens(renderLayout(layout(native), {}), cards, context);
 
+    it('keeps physical display numbers stable when a session is inserted ahead of the viewer', () => {
+        const before = renderTiles(physical);
+        const current = renderTiles([physical[0], extended, ...physical.slice(1)]);
+        expect(current.filter(s => !s.virtual).map(s => s.wallpaper)).toEqual(before.map(s => s.wallpaper));
+        expect(current[1].wallpaper).toBe(3);
+    });
+
     it('does not synthesize or replace tiles while the OS adds and removes one virtual display', () => {
         const before = renderTiles(physical);
         const current = renderTiles([...physical, extended]);
