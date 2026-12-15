@@ -126,10 +126,11 @@ pub(super) fn latest() -> Report {
             let name = e.file_name();
             let s = name.to_string_lossy();
             s.ends_with(".ips")
-                && ["Oink-", "oink-", "OinkFileProvider-"]
+                && ["Meldow-", "meldow-", "MeldowFileProvider-"]
                     .iter()
                     .any(|prefix| s.starts_with(prefix))
         })
+        .filter(|e| e.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok().map(|t| (t, e.path()))))
         .collect::<Vec<_>>();
     entries.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
@@ -154,11 +155,29 @@ fn parse(bytes: &[u8]) -> Option<Report> {
     // Apple writes a one-line metadata JSON object followed by the report JSON object.
     let mut objects = serde_json::Deserializer::from_slice(bytes).into_iter::<Value>();
     let first = objects.next()?.ok()?;
+    // The earlier desktop app can have the same process and report file names.
+    // Align with the installer's report allowlist, never a name prefix alone.
+    if !matches!(
+        first.get("bundleID")?.as_str()?,
+        "app.meldow.workspace"
+            | "app.meldow.workspace.ui"
+            | "app.meldow.workspace.fileprovider"
+            | "app.meldow.workspace.agent"
+            | "app.meldow.workspace.crash-collector"
+    ) {
+        return None;
+    }
     let report = objects.next().and_then(Result::ok).unwrap_or_else(|| first.clone());
     let name = report.get("procName").or_else(|| first.get("app_name"))?.as_str()?;
     if !matches!(
         name,
-        "Oink" | "oink" | "oink-agent" | "oink-backend" | "OinkFileProvider" | "oink-file-provider"
+        "Meldow"
+            | "meldow"
+            | "meldow-agent"
+            | "meldow-backend"
+            | "MeldowFileProvider"
+            | "meldow-file-provider"
+            | "meldow-crash-collector"
     ) {
         return None;
     }
@@ -235,7 +254,7 @@ mod tests {
     }
     #[cfg(windows)]
     #[test]
-    #[ignore = "real Windows crash child; first build oink-crash-collector"]
+    #[ignore = "real Windows crash child; first build meldow-crash-collector"]
     fn windows_child_crash_is_exported_with_previous_instance() {
         use crate::diagnostics::{Reason, store::Store};
         use oink_telemetry::*;
@@ -260,7 +279,7 @@ mod tests {
                     .unwrap()
                     .parent()
                     .unwrap()
-                    .join("oink-crash-collector.exe"),
+                    .join("meldow-crash-collector.exe"),
                 &root.join("raw"),
                 ReportConsent::default(),
                 build,
@@ -372,9 +391,31 @@ mod tests {
         assert!(normalized_time("secret-user").is_none());
     }
     #[test]
+    fn report_requires_our_bundle_even_if_the_process_name_matches() {
+        for id in [
+            "app.meldow.desktop",
+            "com.hachiwii.oink",
+            "app.meldow.workspace.beta",
+            "",
+        ] {
+            let other = serde_json::json!({"app_name":"Meldow","bundleID":id});
+            assert!(parse(other.to_string().as_bytes()).is_none());
+        }
+        assert!(parse(br#"{"procName":"Meldow"}"#).is_none());
+        for (name, id) in [
+            ("meldow", "app.meldow.workspace.ui"),
+            ("MeldowFileProvider", "app.meldow.workspace.fileprovider"),
+            ("meldow-agent", "app.meldow.workspace.agent"),
+            ("meldow-crash-collector", "app.meldow.workspace.crash-collector"),
+        ] {
+            let ours = serde_json::json!({"app_name":name,"bundleID":id});
+            assert!(parse(ours.to_string().as_bytes()).is_some());
+        }
+    }
+    #[test]
     fn report_drops_paths_names_registers_and_unknown_symbols() {
-        let raw=br#"{"app_name":"Oink","timestamp":"2026-10-01 00:00:00.000 +0000","user":"secret-user"}
-        {"procName":"Oink","procPath":"/Users/secret-user/Oink.app","exception":{"type":"EXC_BREAKPOINT","message":"keyboard 458756"},"faultingThread":0,"threads":[{"name":"secret-screen","frames":[{"symbol":"_dispatch_assert_queue_fail","image":"/Users/secret-user/file"},{"symbol":"/Users/secret-user/crash"},{"symbol":"oink_agent::run<secret-user>"}]}]}"#;
+        let raw=br#"{"app_name":"Meldow","bundleID":"app.meldow.workspace","timestamp":"2026-10-01 00:00:00.000 +0000","user":"secret-user"}
+        {"procName":"Meldow","procPath":"/Users/secret-user/Meldow.app","exception":{"type":"EXC_BREAKPOINT","message":"keyboard 458756"},"faultingThread":0,"threads":[{"name":"secret-screen","frames":[{"symbol":"_dispatch_assert_queue_fail","image":"/Users/secret-user/file"},{"symbol":"/Users/secret-user/crash"},{"symbol":"oink_agent::run<secret-user>"}]}]}"#;
         let json = serde_json::to_string(&parse(raw).unwrap()).unwrap();
         for secret in ["secret-user", "secret-screen", "458756", "/Users/"] {
             assert!(!json.contains(secret));

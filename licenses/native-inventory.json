@@ -282,7 +282,7 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos.svg."
     },
     {
-      "id": "asset:meldow-128x128@4bc8db88c00f",
+      "id": "asset:meldow-128x128@2x.png@4bc8db88c00f",
       "name": "Meldow 128x128@2x.png",
       "version": "4bc8db88c00fe2bc39095fbbac7383de43f1b835ba68cc3acfdb51f61b581f3d",
       "ecosystem": "asset",
@@ -635,17 +635,17 @@
       "provenance": "Meldow artwork. Source: packaging/windows/installer-banner.svg."
     },
     {
-      "id": "asset:meldow-installer-banner.svg@812cc41f1e44",
+      "id": "asset:meldow-installer-banner.svg@74f840147572",
       "name": "Meldow installer installer-banner.svg",
-      "version": "812cc41f1e447b21a88ce2ec238d14aaf1c05481b0a52fd0a70442c5807bd91a",
+      "version": "74f840147572b1d18cb2143937d1e260d9f37c16ff420eaddcd021025a409403",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "packaging/windows/installer-banner.svg",
-        "integrity": "sha256:812cc41f1e447b21a88ce2ec238d14aaf1c05481b0a52fd0a70442c5807bd91a"
+        "integrity": "sha256:74f840147572b1d18cb2143937d1e260d9f37c16ff420eaddcd021025a409403"
       },
       "path": "packaging/windows/installer-banner.svg",
-      "sha256": "812cc41f1e447b21a88ce2ec238d14aaf1c05481b0a52fd0a70442c5807bd91a",
+      "sha256": "74f840147572b1d18cb2143937d1e260d9f37c16ff420eaddcd021025a409403",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
