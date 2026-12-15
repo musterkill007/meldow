@@ -112,6 +112,9 @@ pub(super) fn inventory(data: &IDataObject, id: OfferId) -> io::Result<Inventory
             let Some(format) = name(entry.cfFormat) else {
                 continue;
             };
+            if crate::formats::private_format(&format) {
+                continue;
+            }
             for bit in [
                 TYMED_HGLOBAL,
                 TYMED_FILE,

@@ -277,7 +277,7 @@ fn run(
                 return;
             }
         };
-        let class = w!("OinkClipboardWindow");
+        let class = w!("MeldowClipboardWindow");
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(wnd_proc),
@@ -298,7 +298,7 @@ fn run(
         let hwnd = match CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("Oink clipboard"),
+            w!("Meldow clipboard"),
             WINDOW_STYLE(0),
             0,
             0,

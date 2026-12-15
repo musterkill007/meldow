@@ -1712,7 +1712,7 @@ mod tests {
     use super::*;
     #[test]
     fn received_moves_can_leave_root_but_cannot_move_provider_bookkeeping() {
-        let root = Path::new(r"C:\Oink\CloudFiles");
+        let root = Path::new(r"C:\Meldow Workspace\Cache\CloudFiles");
         let old = root.join(r"source\batch\file.txt");
         let outside = Path::new(r"C:\destination\file.txt");
         let source = CF_CALLBACK_RENAME_FLAG_SOURCE_IN_SCOPE;

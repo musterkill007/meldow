@@ -59,6 +59,26 @@ pub fn is_marker(platform: ClipPlatform, name: &str) -> bool {
     canonical_marker(platform, name).is_some()
 }
 
+// Keep process-local clipboard bookkeeping out of native clipboard and drag
+// offers, including items from either earlier app still running on this host.
+pub(crate) fn private_name(name: &str) -> bool {
+    ["Oink", "Meldow", "com.hachiwii.oink.", "app.meldow."]
+        .iter()
+        .any(|prefix| {
+            name.get(..prefix.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        })
+        || name.eq_ignore_ascii_case("com.hachiwii.oink")
+}
+
+pub(crate) fn private_format(format: &crate::model::NativeFormat) -> bool {
+    use crate::model::NativeFormat;
+    match format {
+        NativeFormat::Mac(name) | NativeFormat::WindowsRegistered(name) => private_name(name),
+        _ => false,
+    }
+}
+
 /// Retain exact same-system bytes, map known privacy semantics, then consult the
 /// extension table. Sensitivity supplies a marker only when none is explicit.
 pub fn for_platform(items: &[ClipData], target: ClipPlatform, sensitivity: Sensitivity) -> Vec<ClipData> {
@@ -69,6 +89,9 @@ pub fn for_platform(items: &[ClipData], target: ClipPlatform, sensitivity: Sensi
             out.push(item.clone());
             continue;
         };
+        if private_name(name) {
+            continue;
+        }
         let marker = canonical_marker(*platform, name);
         explicit |= marker.is_some();
         if *platform == target {
@@ -153,7 +176,7 @@ pub fn mac_custom(name: &str) -> bool {
             | "com.agilebits.onepassword"
             | "com.typeit4me.clipping"
             | "Pasteboard generator type"
-    ) && !name.starts_with("com.hachiwii.oink.")
+    ) && !private_name(name)
         && !name.starts_with("CorePasteboardFlavorType ")
         && !name.starts_with("com.apple.pasteboard.promised-")
         && !name.is_empty()
@@ -184,12 +207,31 @@ pub fn windows_custom(name: &str) -> bool {
     .any(|n| name.eq_ignore_ascii_case(n))
         && !name.is_empty()
         && !name.contains('\0')
-        && !name.starts_with("Oink")
+        && !private_name(name)
 }
 
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+    #[test]
+    fn internal_names_are_never_opaque_or_restored_on_the_same_platform() {
+        for (platform, name) in [
+            (ClipPlatform::Mac, "com.hachiwii.oink.local"),
+            (ClipPlatform::Mac, "app.meldow.workspace.local"),
+            (ClipPlatform::Mac, "app.meldow.desktop.local"),
+            (ClipPlatform::Windows, "oInK.Native"),
+            (ClipPlatform::Windows, "MELDOW.Clipboard"),
+        ] {
+            assert!(!mac_custom(name) && !windows_custom(name), "{name}");
+            let public = custom(platform, "example.document", vec![1, 2]);
+            let items = [custom(platform, name, vec![3]), public.clone()];
+            assert_eq!(for_platform(&items, platform, Sensitivity::Normal), [public]);
+        }
+        for name in ["example.Oink", "com.hachiwii.oinktool", "app.meldower.item", "工作区"] {
+            assert!(mac_custom(name) && windows_custom(name), "{name}");
+        }
+    }
+
     #[test]
     fn windows_registered_marker_names_ignore_case_but_keep_original_bytes() {
         let items = vec![

@@ -505,9 +505,9 @@ fn multi_representation_image_has_no_source_store(reader: &WinClipboard, writer:
             set_bytes(17, &dib32).unwrap();
             for (name, bytes) in [
                 ("PNG", &png),
-                ("Oink.Image.PNG", &png),
-                ("Oink.Image.DIB32", &dib32),
-                ("Oink.Image.DIB24", &dib24),
+                ("Example.Image.PNG", &png),
+                ("Example.Image.DIB32", &dib32),
+                ("Example.Image.DIB24", &dib24),
             ] {
                 let name: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
                 // SAFETY: the UTF-16 format name is NUL-terminated and lives through this call.
@@ -746,7 +746,7 @@ fn native_provider_bumps_and_failures(reader: &WinClipboard, writer: &worker::Wo
         let observer = reader.observer.clone();
         writer
             .run(move |hwnd| {
-                let format = NativeFormat::WindowsRegistered("Oink.Current.Provider".into());
+                let format = NativeFormat::WindowsRegistered("Example.Current.Provider".into());
                 let mut inventory = Inventory {
                     id: OfferId {
                         clip: oink_foundation::content::ClipId {
@@ -776,7 +776,7 @@ fn native_provider_bumps_and_failures(reader: &WinClipboard, writer: &worker::Wo
                 };
                 let mut second = inventory.items[0].representations[0].clone();
                 second.id = RepresentationId(2);
-                second.format = NativeFormat::WindowsRegistered("Oink.Current.Provider2".into());
+                second.format = NativeFormat::WindowsRegistered("Example.Current.Provider2".into());
                 inventory.items[0].representations.push(second);
                 let source = Arc::new(Source {
                     inventory: inventory.clone(),

@@ -79,7 +79,7 @@ async fn scenario() {
                 format: if cfg!(target_os = "macos") {
                     NativeFormat::Mac("example.test.raw".into())
                 } else {
-                    NativeFormat::WindowsRegistered("Oink Test Raw".into())
+                    NativeFormat::WindowsRegistered("Example Test Raw".into())
                 },
                 medium: Medium::Bytes,
                 aspect: 1,

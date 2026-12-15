@@ -189,9 +189,12 @@ fn ordered_inventory(pb: &NSPasteboard, id: OfferId) -> Inventory {
                     let representations: Vec<Representation> = item
                         .types()
                         .iter()
-                        .map(|ty| {
+                        .filter_map(|ty| {
                             let name = ty.to_string();
                             next += 1;
+                            if crate::formats::private_name(&name) {
+                                return None;
+                            }
                             let data = if name == "public.file-url"
                                 && let Some(file) = file
                             {
@@ -221,7 +224,7 @@ fn ordered_inventory(pb: &NSPasteboard, id: OfferId) -> Inventory {
                                     size: ContentSize::Unknown,
                                 }
                             };
-                            Representation {
+                            Some(Representation {
                                 id: RepresentationId(next),
                                 standard: standard(&name),
                                 format: NativeFormat::Mac(name),
@@ -229,7 +232,7 @@ fn ordered_inventory(pb: &NSPasteboard, id: OfferId) -> Inventory {
                                 aspect: 1,
                                 index: -1,
                                 data,
-                            }
+                            })
                         })
                         .collect();
                     ContentItem {

@@ -958,11 +958,11 @@ pub(crate) mod tests {
             }
             for descriptor in ["FileGroupDescriptorW", "FileGroupDescriptor"] {
                 let offered = [
-                    "Oink.Order.A",
+                    "Example.Order.A",
                     descriptor,
-                    "Oink.Order.B",
+                    "Example.Order.B",
                     "FileContents",
-                    "Oink.Order.A",
+                    "Example.Order.A",
                 ];
                 let representations = offered
                     .iter()
@@ -1236,7 +1236,7 @@ pub(crate) mod tests {
                     unreachable!()
                 }
             }
-            let private = NativeFormat::WindowsRegistered("Oink.NativeSnapshot.UnitTest".into());
+            let private = NativeFormat::WindowsRegistered("Example.NativeSnapshot.UnitTest".into());
             let cf = format_id(&private).unwrap();
             let formats = super::super::super::formats();
             let spec = vfile::Spec {

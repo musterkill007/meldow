@@ -86,6 +86,9 @@ pub fn selection(
         .iter()
         .find(|item| item.representations.iter().any(|rep| rep.id == representation))?;
     let representation = item.representations.iter().find(|rep| rep.id == representation)?;
+    if crate::formats::private_format(&representation.format) {
+        return None;
+    }
     let format = if inventory.platform == target {
         native_format(&representation.format)
     } else {

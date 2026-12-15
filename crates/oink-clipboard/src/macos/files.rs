@@ -214,7 +214,7 @@ pub(crate) fn materialize(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let tmp = dest.with_file_name(format!(".{name}.{}.oink-part", std::process::id()));
+        let tmp = dest.with_file_name(format!(".{name}.{}.meldow-part", std::process::id()));
         let mut temporary_created = false;
         let result = (|| {
             let mut reader = contents.open(i)?;

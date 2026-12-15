@@ -1258,7 +1258,7 @@ define_class!(
             if let Some(operation) = operation {
                 shared.complete_native_begin(Some(operation), None);
             }
-            tracing::info!(dropped, ?operation, "drag started by Oink ended");
+            tracing::info!(dropped, ?operation, "drag started by Meldow ended");
             UI.with(|u| {
                 if let Some(ui) = u.borrow_mut().as_mut() {
                     // A late native end belongs to its own publication. It must

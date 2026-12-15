@@ -123,6 +123,7 @@ impl Inventory {
                 !skip
                     && target != ClipPlatform::Unknown
                     && !matches!(rep.data, RepresentationData::Unavailable(_))
+                    && !crate::formats::private_format(&rep.format)
                     && ((target == self.platform && rep.format.platform() != ClipPlatform::Unknown)
                         || matches!(rep.data, RepresentationData::File(_))
                         || rep.standard == Some(StandardFormat::Privacy)

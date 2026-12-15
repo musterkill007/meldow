@@ -215,6 +215,32 @@ impl Api {
     }
 }
 static CURRENT: Mutex<Weak<Service>> = Mutex::new(Weak::new());
+// UUIDv5 (DNS, app.meldow.workspace.cloudfiles). Keep the provider identity
+// stable across releases and independent of the Explorer display name.
+const PROVIDER_ID: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x77d9f81a_972e_5507_a89e_c420efb319ca);
+
+fn sync_root(cache: &Path) -> io::Result<PathBuf> {
+    // Before upgrading a cache or updating an existing Cloud Files registration,
+    // reject an override pointing at a previous product or a redirected data root.
+    if cache
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("Cache"))
+        && let Some(data) = cache.parent()
+    {
+        if data.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
+            ["Oink", "Meldow", "app.meldow.desktop"]
+                .iter()
+                .any(|old| name.eq_ignore_ascii_case(old))
+        }) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if data.try_exists()? {
+            crate::upgrade::directory(data)?;
+        }
+    }
+    Ok(cache.join("CloudFiles"))
+}
 
 pub(crate) fn upgrade_directory(path: &Path) -> io::Result<bool> {
     received::valid_root(path)
@@ -254,7 +280,10 @@ impl Drop for Owner {
 }
 
 pub(super) fn initialize(cache: PathBuf) -> Option<Owner> {
-    let root = cache.join("CloudFiles");
+    let Ok(root) = sync_root(&cache) else {
+        tracing::warn!(reason = "invalid_cache", "cloud file provider unavailable");
+        return None;
+    };
     let mut current = CURRENT.lock().unwrap();
     if let Some(service) = current.upgrade().filter(|s| !s.stopping.load(Ordering::Acquire)) {
         if service.root == root {
@@ -518,7 +547,7 @@ impl Service {
     fn new(root: PathBuf) -> io::Result<Arc<Self>> {
         let api = Api::load()?;
         std::fs::create_dir_all(root.parent().unwrap())?;
-        // Cloud Files is NTFS-only, including when OINK_HOME relocates the cache.
+        // Cloud Files is NTFS-only, including when MELDOW_HOME relocates the cache.
         let mut volume = vec![0u16; 32768];
         let mut filesystem = [0u16; 64];
         // SAFETY: both output buffers have the supplied UTF-16 capacities.
@@ -554,12 +583,13 @@ impl Service {
         prepare_upgrade(&root)?;
         std::fs::create_dir_all(&root)?;
         let journal = received::Journal::load(&root)?;
-        let provider = wide("Oink");
+        let provider = wide("Meldow");
         let version = wide("1");
         let registration = CF_SYNC_REGISTRATION {
             StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32,
             ProviderName: provider.as_ptr(),
             ProviderVersion: version.as_ptr(),
+            ProviderId: PROVIDER_ID,
             ..Default::default()
         };
         // FULL permits dehydrated placeholders and always completes the whole
@@ -1512,6 +1542,24 @@ mod tests {
     mod zip_drop;
     use super::*;
     include!("cloud/handle_leak_tests.rs");
+
+    #[test]
+    fn workspace_cloud_root_is_distinct_from_previous_app_caches() {
+        let local = tempfile::tempdir().unwrap();
+        let workspace = oink_foundation::paths::StoragePaths::windows(local.path());
+        std::fs::create_dir_all(&workspace.data).unwrap();
+        assert_eq!(
+            sync_root(&workspace.cache).unwrap(),
+            local.path().join(r"Meldow Workspace\Cache\CloudFiles")
+        );
+        for old in ["Oink", "oINK", "Meldow", "app.meldow.desktop"] {
+            let cache = local.path().join(old).join("cache");
+            assert_eq!(sync_root(&cache).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+            assert!(!cache.exists());
+        }
+        let isolated = local.path().join("sandbox.noindex").join("Cache");
+        assert_eq!(sync_root(&isolated).unwrap(), isolated.join("CloudFiles"));
+    }
 
     fn one_shot_delivery(service: &Arc<Service>) -> Arc<Delivery> {
         use crate::content::{

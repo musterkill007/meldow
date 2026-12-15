@@ -888,7 +888,7 @@ fn run_thread(jobs: mpsc::Receiver<Job>, shared: Arc<Shared>, ready: mpsc::Sende
                 return;
             }
         };
-        let class = w!("OinkDndWindow");
+        let class = w!("MeldowDndWindow");
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(wnd_proc),
@@ -920,7 +920,7 @@ fn run_thread(jobs: mpsc::Receiver<Job>, shared: Arc<Shared>, ready: mpsc::Sende
             SetLayeredWindowAttributes(h, COLORREF(0), 1, LWA_ALPHA)?;
             Ok::<HWND, windows::core::Error>(h)
         };
-        let (catcher, source) = match (make(w!("Oink drop catcher")), make(w!("Oink drag source"))) {
+        let (catcher, source) = match (make(w!("Meldow drop catcher")), make(w!("Meldow drag source"))) {
             (Ok(c), Ok(s)) => (c, s),
             (Err(e), _) | (_, Err(e)) => {
                 let _ = ready.send(Err(format!("CreateWindowExW: {e}")));
@@ -1128,7 +1128,7 @@ fn start_drag(hwnd: HWND) {
         st.cancel = false;
         shared.cv.notify_all();
     }
-    tracing::info!(hr = hr.0, effect = effect.0, dropped, "drag started by Oink ended");
+    tracing::info!(hr = hr.0, effect = effect.0, dropped, "drag started by Meldow ended");
     shared.emit(PlatformDndEvent::Ended { operation, dropped });
 }
 
@@ -1649,7 +1649,7 @@ impl IDropTarget_Impl for Catcher_Impl {
                 use crate::content::Provider;
                 let items = crate::content::items(&source.inventory());
                 if items.is_empty() {
-                    tracing::info!("system drag has no content Oink can carry: not handing it over");
+                    tracing::info!("system drag has no content Meldow can carry: not handing it over");
                     return;
                 }
                 let current = {

@@ -370,6 +370,7 @@ pub fn inventory(value: &domain::Inventory) -> v1::Result<wire::Inventory> {
                     V::Array(
                         item.representations
                             .iter()
+                            .filter(|rep| !crate::formats::private_format(&rep.format))
                             .map(|rep| representation(rep).map(|rep| rep.write()))
                             .collect::<v1::Result<_>>()?,
                     ),
@@ -454,6 +455,7 @@ pub fn local_inventory(value: &wire::Inventory) -> v1::Result<domain::Inventory>
                     .0
                     .into_iter()
                     .map(local_representation)
+                    .filter(|rep| !matches!(rep, Ok(r) if crate::formats::private_format(&r.format)))
                     .collect::<v1::Result<_>>()?,
             })
         })
@@ -1086,6 +1088,58 @@ mod tests {
             assert!(!format!("{:?}", content(&message).unwrap()).contains("42"));
         }
     }
+    #[test]
+    fn application_private_formats_never_cross_the_clipboard_or_drag_wire() {
+        for (platform, local, previous) in [
+            (
+                ClipPlatform::Mac,
+                "app.meldow.workspace.private",
+                "com.hachiwii.oink.private",
+            ),
+            (ClipPlatform::Windows, "Meldow.Native", "oINk.Native"),
+        ] {
+            let source = crate::content::url::tests::source(
+                platform,
+                &[
+                    (local, b"secret".to_vec()),
+                    ("example.share", vec![42]),
+                    (previous, vec![7]),
+                ],
+            );
+            let original = source.inventory();
+            let offered = &original.items[0].representations;
+            assert_eq!(original.wanted(platform).collect::<Vec<_>>(), [&offered[1]]);
+            assert!(crate::negotiation::selection(&original, offered[0].id, platform).is_none());
+            let encoded = inventory(&original).unwrap();
+            let bytes = encoded.encode(domain::INVENTORY_BYTES).unwrap();
+            for forbidden in [local, previous, "secret"] {
+                assert!(
+                    !bytes
+                        .windows(forbidden.len())
+                        .any(|bytes| bytes == forbidden.as_bytes())
+                );
+            }
+            let clean = local_inventory(&encoded).unwrap();
+            assert_eq!(clean.items[0].representations, offered[1..2]);
+
+            // Simulate an older peer which still includes internal formats.
+            let mut raw = encoded.into_raw();
+            let V::Array(items) = raw.get_mut(&3).unwrap() else {
+                panic!()
+            };
+            let V::Map(item) = &mut items[0] else { panic!() };
+            let V::Array(reps) = item.get_mut(&3).unwrap() else {
+                panic!()
+            };
+            reps.push(representation(&offered[0]).unwrap().write());
+            reps.push(representation(&offered[2]).unwrap().write());
+            assert_eq!(
+                local_inventory(&wire::Inventory::from_raw(raw).unwrap()).unwrap(),
+                clean
+            );
+        }
+    }
+
     #[test]
     fn url_descriptors_match_protocol_goldens_and_round_trip() {
         for (platform, name, bytes, golden) in [
