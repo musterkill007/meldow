@@ -3009,3 +3009,6 @@ fn offline_owner_without_cached_preferences_does_not_block_online_layout_edits()
 
 #[path = "join_order_tests.rs"]
 mod join_order_tests;
+
+#[path = "extension/integration.rs"]
+mod extension_access;

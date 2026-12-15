@@ -1,6 +1,6 @@
 //! Single-phase native owner transaction and exact-boot request deduplication.
 use super::{
-    model,
+    extension, model,
     state::{preference, unavailable},
     types::*,
     wire,
@@ -385,25 +385,21 @@ impl Node {
                 "Visibility references an unknown screen",
             ));
         }
+        let supplied = request.native_token().map_err(wire::invalid)?.map(|token| token.0);
+        if supplied.as_deref().is_some_and(extension::scoped) && (origins.is_empty() || !bits.is_empty()) {
+            return Err(fail(
+                ErrorCode::SettingDisabled,
+                "An extended display move cannot edit visibility",
+            ));
+        }
         let screen_revision = request.screen_revision().map_err(wire::invalid)?;
-        {
+        let sync_enabled = {
             let stored = lock(&self.inner.config);
             let owner = stored.owner();
             if request.preference_revision().map_err(wire::invalid)?
                 != owner.revision(d::LocalOption::SyncSystemArrangement)
             {
                 return Err(fail(ErrorCode::StaleState, "Owner preference changed"));
-            }
-            if !origins.is_empty() {
-                if !stored.settings.sync_system_arrangement {
-                    return Err(fail(ErrorCode::SettingDisabled, "System arrangement sync is off"));
-                }
-                if request.native_token().map_err(wire::invalid)?.map(|t| t.0) != Some(model::hash(&current)) {
-                    return Err(fail(ErrorCode::NativeChanged, "Native display configuration changed"));
-                }
-                current
-                    .with_origins(&origins)
-                    .map_err(|e| fail(ErrorCode::Disconnected, e.to_string()))?;
             }
             if !bits.is_empty() {
                 if screen_revision != owner.revision(d::LocalOption::ScreenPreferences) {
@@ -420,8 +416,43 @@ impl Node {
                 self.preflight_owner_preferences(candidate.preferences())
                     .map_err(|e| fail(ErrorCode::SizeLimit, format!("{e:?}")))?;
             }
-        }
+            stored.settings.sync_system_arrangement
+        };
         if !origins.is_empty() {
+            let token = model::hash(&current);
+            let bound_screen = if sync_enabled {
+                if supplied.as_ref() != Some(&token) {
+                    return Err(fail(ErrorCode::NativeChanged, "Native display configuration changed"));
+                }
+                None
+            } else {
+                // Never trust a viewer to choose the display. Resolve the live
+                // source binding again after dropping the preference lock.
+                let binding = self
+                    .active_extension(peer)
+                    .filter(|b| b.screen.device.0 == self.id())
+                    .ok_or_else(|| fail(ErrorCode::SettingDisabled, "System arrangement sync is off"))?;
+                if !bits.is_empty()
+                    || supplied.is_none()
+                    || supplied != binding.token(peer, &token)
+                    || current.displays.iter().any(|d| d.mirror_of.is_some())
+                {
+                    return Err(fail(ErrorCode::NativeChanged, "Extended display authorization changed"));
+                }
+                Some(binding.screen)
+            };
+            let target = current
+                .with_origins(&origins)
+                .map_err(|e| fail(ErrorCode::Disconnected, e.to_string()))?;
+            if let Some(screen) = bound_screen {
+                let applied = config.applied();
+                let snapshot = super::render::capture(&applied.layout, &applied.owners);
+                let baseline = native_state(screen.device, &current)?;
+                if !snapshot.native.iter().any(|n| model::same_native(n, &baseline)) {
+                    return Err(fail(ErrorCode::NativeChanged, "Extended display inventory changed"));
+                }
+                extension::move_one(&snapshot, &screen, &native_state(screen.device, &target)?)?;
+            }
             // The backend rechecks the complete snapshot immediately before one
             // session-scoped OS transaction, then re-enumerates the result.
             let result = backend.apply_native_origins(&current, &origins);
@@ -530,16 +561,18 @@ impl Node {
             raw.insert(6, p.revision().map_err(wire::invalid)?.write());
         }
         if let Some(native) = native {
-            raw.insert(
-                4,
-                V::Text(
-                    facts
-                        .native_arrangement_token()
-                        .map_err(wire::invalid)?
-                        .ok_or_else(|| unavailable("Native token unavailable"))?
-                        .0,
-                ),
-            );
+            // A session token belongs to the original preview. Recomputing it
+            // from a later session could authorize a stale, queued move.
+            let token = if extension::scoped(&native.token) {
+                native.token.clone()
+            } else {
+                facts
+                    .native_arrangement_token()
+                    .map_err(wire::invalid)?
+                    .ok_or_else(|| unavailable("Native token unavailable"))?
+                    .0
+            };
+            raw.insert(4, V::Text(token));
             raw.insert(
                 7,
                 V::Array(

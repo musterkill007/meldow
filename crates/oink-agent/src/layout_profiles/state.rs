@@ -28,6 +28,8 @@ pub struct State {
     #[cfg(test)]
     pub catalog_publish_ready: Mutex<Option<std::sync::Arc<std::sync::Barrier>>>,
     #[cfg(test)]
+    pub(super) extension_fixture: Mutex<Option<oink_foundation::window_share::WindowSession>>,
+    #[cfg(test)]
     pub unavailable_observation: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub defer_joins: std::sync::atomic::AtomicBool,
@@ -56,6 +58,55 @@ pub struct Data {
     pub replies: VecDeque<(String, String, serde_json::Value)>,
     pub previews: BTreeMap<String, (String, PreviewReply)>,
 }
+impl Data {
+    /// A restart may query an interrupted transaction, but must never recover
+    /// a live session's authority to perform another native display move.
+    pub(super) fn receipts(&self, operations: &VecDeque<LayoutOperation>) -> Result<store::Operations> {
+        let mut operations = operations.clone();
+        for operation in &mut operations {
+            let scrub = |snapshot: &mut ArrangementSnapshot| {
+                for desktop in &mut snapshot.native {
+                    if super::extension::scoped(&desktop.token) {
+                        desktop.token.clear();
+                    }
+                }
+            };
+            scrub(&mut operation.before);
+            if let Some(after) = &mut operation.after {
+                scrub(after);
+            }
+            if let Some(save) = &mut operation.manual_save {
+                scrub(&mut save.intended);
+            }
+        }
+        let mut unknown = Vec::new();
+        for (id, requests) in &self.unknown {
+            for (device, request) in requests {
+                let mut receipt = request.clone();
+                if receipt
+                    .native_token()
+                    .map_err(super::wire::invalid)?
+                    .is_some_and(|token| super::extension::scoped(&token.0))
+                {
+                    receipt
+                        .edit(|raw| {
+                            raw.retain(|key, _| *key <= 2);
+                            raw.insert(3, oink_protocol::v1::RawValue::Bool(true));
+                        })
+                        .map_err(super::wire::invalid)?;
+                }
+                let bytes = receipt.encode(model::MAX_BYTES).map_err(super::wire::invalid)?;
+                unknown.push((id.clone(), *device, bytes));
+            }
+        }
+        Ok(store::Operations {
+            operations,
+            digests: self.operation_digests.clone(),
+            unknown,
+        })
+    }
+}
+
 #[derive(Debug)]
 pub struct Observation {
     pub layout_version: dto::ConfigVersion,
@@ -152,6 +203,7 @@ impl Node {
                 availability,
                 can_edit_screens: effective_system_sync(enabled, availability != Availability::Offline)
                     && availability == Availability::Ready,
+                editable_extension: None,
             });
             let Some((origin, scale)) = layout.device_transform(member.device) else {
                 continue;
@@ -209,6 +261,18 @@ impl Node {
         }
         model::canonicalize(&mut snapshot);
         model::validate_snapshot(&snapshot)?;
+        if let Some(binding) = self.active_extension(self.id().into())
+            && let Some(device) = devices.iter_mut().find(|d| d.device == binding.screen.device)
+            && !device.sync_system_arrangement
+            && device.availability == Availability::Ready
+            && let Some(desktop) = snapshot.native.iter_mut().find(|n| n.device == device.device)
+            && desktop.primary != binding.screen
+            && desktop.screens.iter().any(|s| s.screen == binding.screen)
+            && let Some(token) = binding.token(self.id().into(), &desktop.token)
+        {
+            desktop.token = token;
+            device.editable_extension = Some(binding.screen);
+        }
         Ok(Observation {
             layout_version: applied.version.clone(),
             physical_topology: super::topology::from_facts(&table),
@@ -299,23 +363,7 @@ impl Node {
                         .saved_topology = observation.physical_topology.clone();
                 }
             }
-            let receipts = store::Operations {
-                operations: data.operations.clone(),
-                digests: data.operation_digests.clone(),
-                unknown: data
-                    .unknown
-                    .iter()
-                    .flat_map(|(id, requests)| {
-                        requests.iter().map(move |(device, request)| {
-                            Ok((
-                                id.clone(),
-                                *device,
-                                request.encode(model::MAX_BYTES).map_err(super::wire::invalid)?,
-                            ))
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?,
-            };
+            let receipts = data.receipts(&data.operations)?;
             if recovered.group == group {
                 store::save_with_operations(&self.inner.data_dir, &recovered, &receipts)?;
             }
@@ -398,28 +446,7 @@ impl Node {
             }
         }
         let Some(catalog) = &data.catalog else { return Ok(()) };
-        let unknown = data
-            .unknown
-            .iter()
-            .flat_map(|(id, requests)| {
-                requests.iter().map(move |(device, request)| {
-                    Ok((
-                        id.clone(),
-                        *device,
-                        request.encode(model::MAX_BYTES).map_err(super::wire::invalid)?,
-                    ))
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        store::save_operations(
-            &self.inner.data_dir,
-            catalog.group,
-            &store::Operations {
-                operations: data.operations.clone(),
-                digests: data.operation_digests.clone(),
-                unknown,
-            },
-        )
+        store::save_operations(&self.inner.data_dir, catalog.group, &data.receipts(&data.operations)?)
     }
     pub(super) fn persist_catalog(&self, catalog: Catalog) -> Result<()> {
         #[cfg(test)]

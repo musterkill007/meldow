@@ -765,6 +765,9 @@ pub fn replay(
 ) -> Result<RestorePlan> {
     validate_snapshot(from)?;
     validate_snapshot(target)?;
+    if let Some(plan) = super::extension::restricted_plan(current, target, devices, native_devices, Some(from))? {
+        return Ok(plan);
+    }
     let mut expected = from.clone();
     let mut actual = current.clone();
     expected
@@ -879,6 +882,30 @@ fn visible_rects(s: &ArrangementSnapshot, device: DeviceKey) -> Vec<Rect> {
             )
         })
         .collect()
+}
+pub(super) fn overlaps_other_device(snapshot: &ArrangementSnapshot, key: &ScreenKey) -> bool {
+    let Some(placement) = snapshot.placements.iter().find(|p| p.device == key.device) else {
+        return true;
+    };
+    let Some(screen) = snapshot
+        .native
+        .iter()
+        .flat_map(|n| &n.screens)
+        .find(|s| s.screen == *key)
+    else {
+        return true;
+    };
+    let rect = Rect::new(
+        placement.origin.x + screen.origin.x * placement.scale,
+        placement.origin.y + screen.origin.y * placement.scale,
+        screen.size.w * placement.scale,
+        screen.size.h * placement.scale,
+    );
+    snapshot.placements.iter().filter(|p| p.device != key.device).any(|p| {
+        visible_rects(snapshot, p.device)
+            .into_iter()
+            .any(|other| overlap(rect, other))
+    })
 }
 fn overlap(a: Rect, b: Rect) -> bool {
     let eps = EPS * a.w.max(a.h).max(b.w).max(b.h);

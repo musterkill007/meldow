@@ -42,6 +42,8 @@ export interface DeviceArrangementState {
   native_token: Token | null;
   availability: 'ready' | 'offline' | 'unsupported' | 'unavailable';
   can_edit_screens: boolean;
+  /** Allows only this session's virtual output when general editing is off. */
+  editable_extension?: ScreenKey | null;
 }
 /** Offline desktops always edit as rigid units, regardless of the retained setting. */
 export const effectiveSystemSync = (setting: boolean, online: boolean) => setting && online;

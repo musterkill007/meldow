@@ -1,7 +1,7 @@
 //! IPC commands. The gate serializes catalog edits and user operations; the
 //! owner gate separately fences platform transactions against device edits.
 use super::{
-    model, native,
+    extension, model, native,
     state::{preference_token, unavailable},
     types::*,
     wire,
@@ -536,16 +536,18 @@ impl Node {
                 {
                     return Err(stale());
                 }
+                let plan = extension::restricted_plan(&current, &target, &state.devices, &native_devices, None)?
+                    .unwrap_or(model::RestorePlan {
+                        snapshot: target,
+                        native_devices,
+                        adjustments,
+                    });
                 json(self.apply_profile_plan(
                     v.request_id,
                     digest.clone(),
                     OperationKind::Edit,
                     current,
-                    model::RestorePlan {
-                        snapshot: target,
-                        native_devices,
-                        adjustments,
-                    },
+                    plan,
                     true,
                 )?)?
             }
@@ -590,7 +592,7 @@ impl Node {
     fn preview_arrangement(&self, v: PreviewRequest, state: &LayoutProfilesState) -> Result<PreviewReply> {
         check(&v.expected_token, &state.token)?;
         let device = state.devices.iter().find(|d| d.device == v.device).ok_or_else(stale)?;
-        if !device.can_edit_screens {
+        if !device.can_edit_screens && device.editable_extension.as_ref() != Some(&v.moved_screen) {
             return Err(ProfileError::new(
                 if device.availability == Availability::Offline {
                     ErrorCode::OwnerOffline
@@ -692,24 +694,7 @@ impl Node {
                     data.unknown.remove(&old.id);
                 }
             }
-            let receipts = super::store::Operations {
-                operations: operations.clone(),
-                digests: data.operation_digests.clone(),
-                unknown: data
-                    .unknown
-                    .iter()
-                    .flat_map(|(id, requests)| {
-                        requests.iter().map(move |(device, request)| {
-                            use oink_protocol::v1::schema::WireDto;
-                            Ok((
-                                id.clone(),
-                                *device,
-                                request.encode(model::MAX_BYTES).map_err(wire::invalid)?,
-                            ))
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?,
-            };
+            let receipts = data.receipts(&operations)?;
             // One atomic envelope publishes the autosaved catalog and completed
             // receipt together. Running receipts retain intent for crash recovery.
             super::store::save_with_operations(&self.inner.data_dir, &catalog, &receipts)?;
@@ -811,7 +796,20 @@ impl Node {
         plan: model::RestorePlan,
         mut operation: LayoutOperation,
     ) -> Result<OperationReply> {
-        let observed = self.observe_profiles()?;
+        let mut observed = self.observe_profiles()?;
+        let scoped = extension::has_scoped_edit(&plan.snapshot, &plan.native_devices);
+        if scoped {
+            // Recheck the accepted preview against current session state after
+            // the asynchronous handoff, before any visibility or native write.
+            observed.snapshot.active_profile_id = before.active_profile_id.clone();
+            extension::restricted_plan(
+                &observed.snapshot,
+                &plan.snapshot,
+                &observed.devices,
+                &plan.native_devices,
+                None,
+            )?;
+        }
         for device in &observed.devices {
             let bits = plan
                 .snapshot
@@ -914,43 +912,47 @@ impl Node {
                 }
             }
         }
-        let target = plan.snapshot;
-        let online = observed.device_state.online_devices;
-        let result = self
-            .link_config()
-            .map_err(unavailable)?
-            .edit_layout(
-                Box::new(move |layout| {
-                    layout.settings = target.topology;
-                    // Offline geometry is retained drawing data. Online native geometry
-                    // comes exclusively from each owner's observed ConfigFacts/layout.
-                    for s in &mut layout.screens {
-                        if !online.contains(&DeviceKey(s.id.device))
-                            && let Some(n) = target
-                                .native
-                                .iter()
-                                .find(|n| n.device.0 == s.id.device)
-                                .and_then(|n| n.screens.iter().find(|n| n.screen.display == s.id.display))
-                        {
-                            s.local.x = n.origin.x;
-                            s.local.y = n.origin.y;
-                            s.local.w = n.size.w;
-                            s.local.h = n.size.h;
+        // A scoped move has no device-placement edit. Its owner's display
+        // readback alone updates layout, including after a rejected write.
+        if !scoped {
+            let target = plan.snapshot;
+            let online = observed.device_state.online_devices;
+            let result = self
+                .link_config()
+                .map_err(unavailable)?
+                .edit_layout(
+                    Box::new(move |layout| {
+                        layout.settings = target.topology;
+                        // Offline geometry is retained drawing data. Online native geometry
+                        // comes exclusively from each owner's observed ConfigFacts/layout.
+                        for s in &mut layout.screens {
+                            if !online.contains(&DeviceKey(s.id.device))
+                                && let Some(n) = target
+                                    .native
+                                    .iter()
+                                    .find(|n| n.device.0 == s.id.device)
+                                    .and_then(|n| n.screens.iter().find(|n| n.screen.display == s.id.display))
+                            {
+                                s.local.x = n.origin.x;
+                                s.local.y = n.origin.y;
+                                s.local.w = n.size.w;
+                                s.local.h = n.size.h;
+                            }
                         }
-                    }
-                    for p in target.placements {
-                        layout.place_device(p.device.0, p.origin, p.scale, true);
-                    }
-                }),
-                if kind == OperationKind::Reset {
-                    dto::LayoutSource::Default
-                } else {
-                    dto::LayoutSource::Manual
-                },
-            )
-            .map_err(unavailable);
-        if let Err(e) = result {
-            operation.error = Some(e);
+                        for p in target.placements {
+                            layout.place_device(p.device.0, p.origin, p.scale, true);
+                        }
+                    }),
+                    if kind == OperationKind::Reset {
+                        dto::LayoutSource::Default
+                    } else {
+                        dto::LayoutSource::Manual
+                    },
+                )
+                .map_err(unavailable);
+            if let Err(e) = result {
+                operation.error = Some(e);
+            }
         }
         operation.after = Some(snapshot(&self.profile_snapshot()?)?);
         finish(&mut operation);

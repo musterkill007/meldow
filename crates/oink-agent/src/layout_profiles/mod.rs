@@ -6,6 +6,7 @@ pub mod types;
 mod autosave;
 mod commands;
 mod composition;
+mod extension;
 #[cfg(all(test, debug_assertions))]
 mod integration_tests;
 mod join;

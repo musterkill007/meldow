@@ -100,6 +100,7 @@ fn devices(s: &ArrangementSnapshot) -> Vec<DeviceArrangementState> {
             native_token: Some("test".into()),
             availability: Availability::Ready,
             can_edit_screens: false,
+            editable_extension: None,
         })
         .collect()
 }
@@ -1135,4 +1136,130 @@ fn older_writer_cannot_rebind_retained_physical_topology() {
     let encoded = wire::catalog(&received).unwrap();
     assert!(!encoded.profiles().unwrap().0[0].raw().contains_key(&8));
     assert!(!encoded.profiles().unwrap().0[0].raw().contains_key(&9));
+}
+
+// This fixture is already past session binding. The token prefix is only
+// interpreted on live state; the owning node verifies the complete digest.
+fn extension_edit() -> (ArrangementSnapshot, ArrangementSnapshot, Vec<DeviceArrangementState>) {
+    let mut current = snapshot();
+    current.disabled[1].disabled = false;
+    current.native[0].token = "ext1.session.initial".into();
+    let mut owners = devices(&current);
+    owners[0].editable_extension = Some(screen(1, "b"));
+    let mut moved = current.clone();
+    moved.native[0].screens[1].origin = Point::new(0., 100.);
+    (current, moved, owners)
+}
+
+#[test]
+fn scoped_edit_rejects_other_native_and_canvas_edits_and_collisions() {
+    let (current, desired, owners) = extension_edit();
+    let plan =
+        |target: &ArrangementSnapshot| super::extension::restricted_plan(&current, target, &owners, &[device(1)], None);
+    assert_eq!(plan(&desired).unwrap().unwrap().snapshot, desired);
+    for change in 0..8 {
+        let mut changed = desired.clone();
+        match change {
+            0 => changed.native[0].screens[0].origin.x += 1.,
+            1 => changed.native[0].primary = screen(1, "b"),
+            2 => changed.native[0].screens[1].size.w += 1.,
+            3 => changed.disabled[0].disabled = true,
+            4 => changed.placements[1].origin.x -= 10.,
+            5 => changed.placements[0].scale = 2.,
+            6 => set_screen_shared(&mut changed, device(2), false),
+            _ => {
+                changed.native[0].screens.pop();
+            }
+        }
+        assert!(plan(&changed).is_err(), "unexpectedly accepted change {change}");
+    }
+    assert!(super::extension::restricted_plan(&current, &desired, &owners, &[device(1), device(2)], None).is_err());
+    let mut crowded = current.clone();
+    crowded.placements[1].origin = Point::new(0., 100.);
+    let result = super::extension::move_one(&crowded, &screen(1, "b"), &desired.native[0]);
+    assert_eq!(result.unwrap_err().code, ErrorCode::NoValidPlacement);
+}
+
+#[test]
+fn extension_history_never_grants_general_editing_or_crosses_sessions() {
+    let (before, mut after, mut owners) = extension_edit();
+    after.native[0].token = "ext1.session.next".into();
+    let undo = replay(&after, &before, &after, &owners, &[device(1)]).unwrap();
+    assert!(same_content(&undo.snapshot, &before));
+    assert_eq!(undo.snapshot.native[0].token, after.native[0].token);
+    let mut reopened = after.clone();
+    reopened.native[0].token = "ext1.other.next".into();
+    assert!(replay(&after, &before, &reopened, &owners, &[device(1)]).is_err());
+    assert!(replay(&reopened, &before, &reopened, &owners, &[device(1)]).is_err());
+    assert!(restore(&before, &after, &owners).unwrap().native_devices.is_empty());
+    owners[0].availability = Availability::Offline;
+    assert!(replay(&after, &before, &after, &owners, &[device(1)]).is_err());
+    owners[0].availability = Availability::Ready;
+    owners[0].editable_extension = None;
+    owners[0].sync_system_arrangement = true;
+    owners[0].can_edit_screens = true;
+    assert!(replay(&after, &before, &after, &owners, &[device(1)]).is_err());
+    let mut ordinary = before;
+    ordinary.native[0].token = "ordinary-before".into();
+    after.native[0].token = "ordinary-after".into();
+    let undo = replay(&after, &ordinary, &after, &owners, &[device(1)]).unwrap();
+    assert!(same_content(&undo.snapshot, &ordinary));
+    assert_eq!(undo.native_devices, vec![device(1)]);
+}
+
+#[test]
+fn extension_receipts_keep_geometry_and_only_a_status_query_after_restart() {
+    use oink_protocol::v1::{RawValue, dto::LayoutArrangementRequest, schema::WireValue};
+    let (before, after, _) = extension_edit();
+    let catalog = catalog(&after);
+    assert!(catalog.profiles[0].content.native.iter().all(|n| n.token.is_empty()));
+    let mut data = super::state::Data::default();
+    let boot = oink_foundation::session::Boot {
+        device_id: device(1).0,
+        nonce: [4; 16],
+    };
+    let request = LayoutArrangementRequest::from_raw(
+        [
+            (1, RawValue::Bytes(vec![8; 16])),
+            (2, oink_network::wire_identity::boot(boot).write()),
+            (4, RawValue::Text(before.native[0].token.clone())),
+        ]
+        .into(),
+    )
+    .unwrap();
+    data.unknown.insert("pending".into(), vec![(device(1), request)]);
+    let mut pending = std::collections::VecDeque::new();
+    pending.push_back(LayoutOperation {
+        id: "pending".into(),
+        kind: OperationKind::Edit,
+        status: OperationStatus::OutcomeUnknown,
+        before,
+        after: Some(after.clone()),
+        native_restore_devices: vec![device(1)],
+        adjustments: vec![],
+        owners: vec![],
+        history_required: true,
+        manual_save: Some(super::autosave::ManualSave {
+            profile_id: "active".into(),
+            intended: after.clone(),
+            applied: false,
+        }),
+        error: None,
+    });
+    let receipts = data.receipts(&pending).unwrap();
+    let scrubbed = &receipts.operations[0];
+    assert!(scrubbed.before.native[0].token.is_empty());
+    assert!(scrubbed.after.as_ref().unwrap().native[0].token.is_empty());
+    assert!(
+        scrubbed.manual_save.as_ref().unwrap().intended.native[0]
+            .token
+            .is_empty()
+    );
+    assert!(same_content(&scrubbed.manual_save.as_ref().unwrap().intended, &after));
+    let recovered = LayoutArrangementRequest::decode(&receipts.unknown[0].2, MAX_BYTES).unwrap();
+    assert_eq!(recovered.status_only(), Ok(true));
+    assert!(recovered.native_token().unwrap().is_none());
+    assert!(recovered.origins().unwrap().0.is_empty());
+    assert_eq!(recovered.request_id().unwrap().0, [8; 16]);
+    assert!(super::extension::scoped(&pending[0].before.native[0].token));
 }

@@ -73,6 +73,9 @@ pub struct DeviceArrangementState {
     pub native_token: Option<String>,
     pub availability: Availability,
     pub can_edit_screens: bool,
+    /// One live source screen can be positioned without general native editing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable_extension: Option<ScreenKey>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
