@@ -172,3 +172,16 @@ fn blocked_reader_is_terminated_and_reaped_before_return() {
     let err = invoke(test_command("stall"), b"{}", Duration::from_millis(100)).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::TimedOut);
 }
+
+#[test]
+fn child_entered_through_a_symbolic_link_accepts_its_real_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("meldow-launch");
+    std::os::unix::fs::symlink(executable().unwrap(), &link).unwrap();
+    let mut command = Command::new(link);
+    command
+        .env(TEST_MODE, "read")
+        .args(["--exact", "macos::origin_helper::tests::receive_fixture", "--nocapture"]);
+    let bytes = serde_json::to_vec(&fixture()).unwrap();
+    assert!(invoke(command, &bytes, TIMEOUT).unwrap().success());
+}

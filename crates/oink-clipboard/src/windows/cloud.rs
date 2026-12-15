@@ -219,25 +219,43 @@ static CURRENT: Mutex<Weak<Service>> = Mutex::new(Weak::new());
 // stable across releases and independent of the Explorer display name.
 const PROVIDER_ID: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x77d9f81a_972e_5507_a89e_c420efb319ca);
 
-fn sync_root(cache: &Path) -> io::Result<PathBuf> {
-    // Before upgrading a cache or updating an existing Cloud Files registration,
-    // reject an override pointing at a previous product or a redirected data root.
+// First launch may precede creation of the cache. Resolve junctions in the
+// existing prefix without creating a directory or opening any user content.
+fn resolved_path(absolute: &Path) -> io::Result<PathBuf> {
+    for ancestor in absolute.ancestors() {
+        match ancestor.canonicalize() {
+            Ok(real) => return Ok(real.join(absolute.strip_prefix(ancestor).unwrap())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::NotFound.into())
+}
+
+fn sync_root(cache: &Path, appdata: &[PathBuf]) -> io::Result<PathBuf> {
+    // An explicit MELDOW_HOME can legitimately end in "Meldow". Protect the
+    // previous products' actual local and roaming stores, including aliases.
+    let absolute = std::path::absolute(cache)?;
+    let resolved = resolved_path(&absolute)?;
+    for base in appdata {
+        let base = std::path::absolute(base)?;
+        for name in ["Oink", "Meldow", "app.meldow.desktop"] {
+            let old = base.join(name);
+            if received::relative_path(&old, &absolute).is_some()
+                || received::relative_path(&resolved_path(&old)?, &resolved).is_some()
+            {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+        }
+    }
     if cache
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.eq_ignore_ascii_case("Cache"))
         && let Some(data) = cache.parent()
+        && data.try_exists()?
     {
-        if data.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
-            ["Oink", "Meldow", "app.meldow.desktop"]
-                .iter()
-                .any(|old| name.eq_ignore_ascii_case(old))
-        }) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        if data.try_exists()? {
-            crate::upgrade::directory(data)?;
-        }
+        crate::upgrade::directory(data)?;
     }
     Ok(cache.join("CloudFiles"))
 }
@@ -280,7 +298,13 @@ impl Drop for Owner {
 }
 
 pub(super) fn initialize(cache: PathBuf) -> Option<Owner> {
-    let Ok(root) = sync_root(&cache) else {
+    let appdata: Vec<_> = ["LOCALAPPDATA", "APPDATA"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let Ok(root) = sync_root(&cache, &appdata) else {
         tracing::warn!(reason = "invalid_cache", "cloud file provider unavailable");
         return None;
     };
@@ -1545,20 +1569,50 @@ mod tests {
 
     #[test]
     fn workspace_cloud_root_is_distinct_from_previous_app_caches() {
-        let local = tempfile::tempdir().unwrap();
-        let workspace = oink_foundation::paths::StoragePaths::windows(local.path());
+        let home = tempfile::tempdir().unwrap();
+        let profiles = [home.path().join("Local"), home.path().join("Roaming")];
+        let workspace = oink_foundation::paths::StoragePaths::windows(&profiles[0]);
         std::fs::create_dir_all(&workspace.data).unwrap();
         assert_eq!(
-            sync_root(&workspace.cache).unwrap(),
-            local.path().join(r"Meldow Workspace\Cache\CloudFiles")
+            sync_root(&workspace.cache, &profiles).unwrap(),
+            profiles[0].join(r"Meldow Workspace\Cache\CloudFiles")
         );
-        for old in ["Oink", "oINK", "Meldow", "app.meldow.desktop"] {
-            let cache = local.path().join(old).join("cache");
-            assert_eq!(sync_root(&cache).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
-            assert!(!cache.exists());
+        for profile in &profiles {
+            for old in [
+                "Oink",
+                "oINK",
+                "Meldow",
+                "app.meldow.desktop",
+                r"elsewhere\..\Meldow\nested",
+            ] {
+                let cache = profile.join(old).join("cache");
+                assert_eq!(
+                    sync_root(&cache, &profiles).unwrap_err().kind(),
+                    io::ErrorKind::PermissionDenied
+                );
+                assert!(!cache.exists());
+            }
+            let old = profile.join("Meldow");
+            std::fs::create_dir_all(&old).unwrap();
+            let alias = old.canonicalize().unwrap().join("Cache");
+            assert_eq!(
+                sync_root(&alias, &profiles).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
         }
-        let isolated = local.path().join("sandbox.noindex").join("Cache");
-        assert_eq!(sync_root(&isolated).unwrap(), isolated.join("CloudFiles"));
+        for name in ["Meldow", "Oink", "app.meldow.desktop", "sandbox.noindex"] {
+            let isolated = oink_foundation::paths::StoragePaths::isolated(home.path().join("custom").join(name));
+            assert_eq!(
+                sync_root(&isolated.cache, &profiles).unwrap(),
+                isolated.cache.join("CloudFiles")
+            );
+            std::fs::create_dir_all(&isolated.data).unwrap();
+            assert_eq!(
+                sync_root(&isolated.cache, &profiles).unwrap(),
+                isolated.cache.join("CloudFiles")
+            );
+            assert!(!isolated.cache.exists());
+        }
     }
 
     fn one_shot_delivery(service: &Arc<Service>) -> Arc<Delivery> {

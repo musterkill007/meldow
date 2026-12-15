@@ -86,7 +86,16 @@ fn same_parent(socket: &UnixStream) -> bool {
     }
     let bytes = path.split(|b| *b == 0).next().unwrap_or_default();
     let parent = Path::new(OsStr::from_bytes(bytes));
-    env::current_exe().is_ok_and(|current| current == parent)
+    // Launch Services, shell symlinks and relative CLI invocations may spell
+    // the same executable differently. Compare resolved files, never basenames.
+    let Ok(parent) = parent.canonicalize() else {
+        return false;
+    };
+    executable().is_ok_and(|current| current == parent)
+}
+
+fn executable() -> io::Result<std::path::PathBuf> {
+    env::current_exe()?.canonicalize()
 }
 
 fn receive() -> io::Result<Request> {
@@ -148,7 +157,7 @@ fn invoke(mut command: Command, mut data: &[u8], timeout: Duration) -> io::Resul
 
 fn submit(request: &Request) -> Result<(), DisplayError> {
     let run = || -> io::Result<ExitStatus> {
-        let mut command = Command::new(env::current_exe()?);
+        let mut command = Command::new(executable()?);
         command.arg(ARG);
         invoke(command, &serde_json::to_vec(request)?, TIMEOUT)
     };
