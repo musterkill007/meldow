@@ -287,7 +287,7 @@ impl Node {
                 Ok(())
             }
             HotkeyAction::OpenWindow => {
-                tracing::info!("hotkey: open the Oink window");
+                tracing::info!("hotkey: open the Meldow window");
                 #[cfg(windows)]
                 {
                     crate::backend::foreground::open_from_hotkey().map_err(|error| crate::api::ApiError::Unavailable {

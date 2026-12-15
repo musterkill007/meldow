@@ -111,12 +111,34 @@ fn missing() -> Report {
         previous_instance: false,
     }
 }
+#[cfg(any(target_os = "macos", all(test, debug_assertions)))]
+fn owns_report(header: &Value) -> bool {
+    // Names overlap with the earlier app. Only a packaged bundle ID is evidence
+    // of ownership. Keep this list aligned with the file manager's uninstall scope.
+    matches!(
+        header.get("bundleID").and_then(Value::as_str),
+        Some(
+            "app.meldow.workspace"
+                | "app.meldow.workspace.ui"
+                | "app.meldow.workspace.fileprovider"
+                | "app.meldow.workspace.agent"
+                | "app.meldow.workspace.crash-collector"
+        )
+    )
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn latest() -> Report {
     let Some(home) = std::env::var_os("HOME") else {
         return missing();
     };
     let path = std::path::PathBuf::from(home).join("Library/Logs/DiagnosticReports");
+    latest_in(&path)
+}
+
+#[cfg(target_os = "macos")]
+fn latest_in(path: &std::path::Path) -> Report {
+    use std::io::BufRead;
     let Ok(entries) = std::fs::read_dir(path) else {
         return missing();
     };
@@ -134,10 +156,27 @@ pub(super) fn latest() -> Report {
         .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok().map(|t| (t, e.path()))))
         .collect::<Vec<_>>();
     entries.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
-    for (_, path) in entries.into_iter().take(8) {
+    let mut remaining = 8;
+    for (_, path) in entries {
+        if remaining == 0 {
+            break;
+        }
         let Ok(file) = std::fs::File::open(path) else { continue };
+        let mut reader = std::io::BufReader::new(file);
         let mut bytes = Vec::new();
-        if file.take(8 * 1024 * 1024 + 1).read_to_end(&mut bytes).is_err() || bytes.len() > 8 * 1024 * 1024 {
+        // Other products must not consume the full-report read budget.
+        if reader.by_ref().take(16 * 1024).read_until(b'\n', &mut bytes).is_err()
+            || !serde_json::from_slice::<Value>(&bytes).is_ok_and(|header| owns_report(&header))
+        {
+            continue;
+        }
+        remaining -= 1;
+        if reader
+            .take(8 * 1024 * 1024 + 1 - bytes.len() as u64)
+            .read_to_end(&mut bytes)
+            .is_err()
+            || bytes.len() > 8 * 1024 * 1024
+        {
             continue;
         }
         if let Some(report) = parse(&bytes) {
@@ -155,16 +194,7 @@ fn parse(bytes: &[u8]) -> Option<Report> {
     // Apple writes a one-line metadata JSON object followed by the report JSON object.
     let mut objects = serde_json::Deserializer::from_slice(bytes).into_iter::<Value>();
     let first = objects.next()?.ok()?;
-    // The earlier desktop app can have the same process and report file names.
-    // Align with the installer's report allowlist, never a name prefix alone.
-    if !matches!(
-        first.get("bundleID")?.as_str()?,
-        "app.meldow.workspace"
-            | "app.meldow.workspace.ui"
-            | "app.meldow.workspace.fileprovider"
-            | "app.meldow.workspace.agent"
-            | "app.meldow.workspace.crash-collector"
-    ) {
+    if !owns_report(&first) {
         return None;
     }
     let report = objects.next().and_then(Result::ok).unwrap_or_else(|| first.clone());
@@ -390,6 +420,32 @@ mod tests {
         assert!(exported["belongs_to_previous_instance"].is_null());
         assert!(normalized_time("secret-user").is_none());
     }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn same_name_app_cannot_push_our_latest_report_out_of_the_scan() {
+        use std::fs::File;
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let mut ours = File::create(dir.path().join("meldow-backend-1.ips")).unwrap();
+        writeln!(ours, "{}", serde_json::json!({"bundleID":"app.meldow.workspace"})).unwrap();
+        writeln!(
+            ours,
+            "{}",
+            serde_json::json!({"procName":"meldow-backend","faultingThread":7})
+        )
+        .unwrap();
+        ours.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(100))
+            .unwrap();
+        for i in 0..12 {
+            std::fs::write(
+                dir.path().join(format!("Meldow-{i}.ips")),
+                br#"{"app_name":"Meldow","bundleID":"app.meldow.desktop"}"#,
+            )
+            .unwrap();
+        }
+        assert_eq!(latest_in(dir.path()).faulting_thread, Some(7));
+    }
+
     #[test]
     fn report_requires_our_bundle_even_if_the_process_name_matches() {
         for id in [

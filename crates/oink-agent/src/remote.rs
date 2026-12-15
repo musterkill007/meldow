@@ -35,7 +35,7 @@ const POOL_MAX: usize = 4;
 pub enum EventsEnd {
     /// A different bundle build owns the endpoint. Exit; never reconnect to it.
     BuildMismatch,
-    /// 服务进程告知它正在按请求退出（`oink-agent stop`、界面「退出 Oink」、安装脚本）。
+    /// 服务进程告知它正在按请求退出（`oink-agent stop`、界面「退出 Meldow」、安装脚本）。
     Stopping,
     /// 服务进程仍在运行，但断开了这条订阅（界面积压太多）；界面仍按订阅结束退出。
     Lagged,
@@ -116,10 +116,10 @@ impl RemoteApi {
     }
 
     fn reject_build(&self) -> ApiError {
-        tracing::error!(client = ?BuildIdentity::current(), "local IPC build mismatch; exiting UI; reopen Oink from the current bundle");
+        tracing::error!(client = ?BuildIdentity::current(), "local IPC build mismatch; exiting UI; reopen Meldow from the current bundle");
         self.inner.build_mismatch.store(true, Ordering::Release);
         self.stop_following();
-        unavailable("local IPC build mismatch; reopen Oink from the current bundle")
+        unavailable("local IPC build mismatch; reopen Meldow from the current bundle")
     }
 
     fn service_info(&self, value: serde_json::Value) -> ApiResult<ServiceInfo> {
@@ -207,7 +207,7 @@ impl RemoteApi {
     ) -> Result<serde_json::Value, ApiError> {
         if self.build_mismatch() {
             return Err(unavailable(
-                "local IPC build mismatch; reopen Oink from the current bundle",
+                "local IPC build mismatch; reopen Meldow from the current bundle",
             ));
         }
         let pooled = lock(&self.inner.pool).pop();

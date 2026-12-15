@@ -1,137 +1,133 @@
-# Platform update feeds
+# Meldow platform update feeds
 
-Update trust is independent per platform in `packaging/update-trust.json`.
-A public key alone does not enable updates: `enabled` stays false until the
-release owner approves TEST-key N→N+1 and failure/rollback qualification (Mac
-also requires Developer ID signing and notarization). Missing trust on an
-enabled platform is an error. The first Mac-capable public release is intended
-to be v0.1.1; existing v0.1.0/manual-only installations need one manual upgrade.
-They cannot discover this capability retroactively.
+Meldow ships with network updates and reporting disabled by default. Release
+owners control the checked-in policy in `packaging/update-trust.json`. The
+product identifier is `app.meldow.workspace`. Each platform has an independent
+public key, epoch and enablement switch. A missing repository, origin or key
+blocks an enabled feed. A disabled build performs no automatic network checks.
+Meldow keeps its local package verification path for offline installation.
 
-The fixed host is `https://updates.oink.hachiwii.com`. Mac owns `mac/`; Windows
-owns `windows/`. Client feeds use `v1/mac-2026-01/{stable,beta}/appcast.xml` and
-`v1/win-2026-01/{stable,beta}/manifest.json` under those prefixes. Both clients
-return `NotConfigured`, `phase: disabled`, and no active checks until enabled.
-Preferences and CLI commands cannot bypass this release gate.
+Configure each platform in a reviewed change **after** real N→N+1 upgrade
+and recovery tests using dedicated TEST keys. Mac distribution also requires
+Developer ID signing and notarization. Existing manual-only installations
+require one manual installation of a feed-enabled Meldow build. Use Meldow's
+own account, domain, keys and signing identities. Keep the upstream project
+attribution in [NOTICE](../../NOTICE).
 
-## One-time user setup: GitHub Pages and Cloudflare DNS
+## Release and privacy settings
 
-Use **GitHub Pages**, preserving the existing full-snapshot/CAS/rollback code.
-No Cloudflare Worker, account, API token or website deployment is needed. The
-website and update host are independent exact hostnames.
+The repository field identifies the approved GitHub `owner/repository`.
+The `feed_origin` field contains only a canonical HTTPS origin, with a lowercase
+DNS name and no credentials, port, path, trailing slash, query or fragment.
+The distribution channels use these relative paths.
 
-1. In `oinkvm/oink` Settings → Pages, choose **GitHub Actions** as the source;
-   set the custom domain to **updates.oink.hachiwii.com**. A checked-in CNAME
-   does not configure an Actions Pages site's custom domain. Verify ownership
-   under the owner's Pages settings using the TXT record GitHub supplies.
-2. In the Cloudflare `hachiwii.com` zone add **CNAME** name **updates.oink**,
-   target **oinkvm.github.io**, **DNS only** (grey cloud), TTL Auto. No scheme,
-   repository path, wildcard or Worker route. Leave the existing website alone.
-   Once GitHub's DNS check/certificate completes, enable **Enforce HTTPS**.
-3. User creates a fine-grained PAT, resource owner `oinkvm`, selected repository
-   `oink` only, **Contents read/write** (Metadata read is implicit). Set it as
-   repository Actions secret **UPDATE_FEED_WRITER_TOKEN**. It is not a signing
-   key; it only persists the data snapshot through the trusted workflow. A PAT
-   cannot itself be scoped to one branch; branch rules and workflow isolation
-   provide that boundary. Set an expiry and renew it before expiration.
-4. User initializes the data-only branch once (commands below). Protect it from
-   force-push and deletion; permit normal fast-forward automation commits. Do
-   not require PRs or signed commits on this data branch. Never execute its files.
-5. Environments **release**, **macos-update-publishing** and **github-pages**
-   must allow the default branch AND **v*** tags: release events have tag refs.
-   A main-only environment rule would block publication. Keep any configured
-   reviewer approval; approve only after package/update qualification. Pages uses
-   `pages:write`/OIDC, while the PAT only commits the data branch.
+- `mac/v1/meldow-mac-1/{stable,beta}/appcast.xml`
+- `windows/v1/meldow-win-1/{stable,beta}/manifest.json`
 
-Run from a reviewed default-branch checkout, with GitHub CLI already authorized:
+GitHub Actions evaluates each publishing gate on the default branch. Configure
+the following repository variables only for the authorized Meldow repository.
+
+| Variable | Effect |
+| --- | --- |
+| `MELDOW_RELEASE_REPOSITORY` | Must match both the executing repository and the checked-in repository. |
+| `MELDOW_RELEASE_ENABLED` | Set to `true` to allow a manual package build and draft release. |
+| `MELDOW_UPDATE_FEEDS_ENABLED` | Set to `true` to allow site setup, manual feed publishing and renewal of enabled Windows catalogs. |
+| `MELDOW_UPLOAD_SYMBOLS` | Set to `true` for signed-off native debug symbol uploads. |
+| `MELDOW_APPLE_TEAM_ID` | Identifies the ten-character Apple developer team for Meldow distribution. |
+
+The release environment uses `MELDOW_MACOS_CERTIFICATE_P12`,
+`MELDOW_MACOS_CERTIFICATE_PASSWORD`, `MELDOW_APPLE_NOTARY_KEY_P8`,
+`MELDOW_APPLE_NOTARY_KEY_ID` and `MELDOW_APPLE_NOTARY_ISSUER` as secrets.
+Set `MELDOW_MACOS_SIGNING_FINGERPRINT` as a variable. For SignPath, provide
+the `MELDOW_SIGNPATH_API_TOKEN` secret together with the
+`MELDOW_SIGNPATH_ORGANIZATION_ID` and `MELDOW_SIGNPATH_PROJECT_SLUG` variables,
+or leave all three empty.
+
+Leave `MELDOW_REPORT_DSN` empty for an offline build. A reporting-enabled
+release requires a dedicated EU Sentry DSN and `MELDOW_REPORT_REGION=eu`.
+Both platform probes must observe the expected configuration, ungranted
+consent and empty queues without sending a report. Symbol upload requires
+the explicit upload switch, `MELDOW_SENTRY_ORG` and
+`MELDOW_SENTRY_AUTH_TOKEN` for the same project. Only manifest-verified PDB
+and dSYM DWARF files qualify. Keep raw dumps, sources and logs private.
+
+## GitHub Pages and DNS
+
+1. Verify ownership of the Meldow update domain. In the approved repository's
+   Pages settings, select GitHub Actions as the source and set the custom domain
+   to the hostname in `feed_origin`. Configure its DNS CNAME to point to the
+   owner's Pages hostname. Keep the DNS entry unproxied during verification.
+2. Create a fine-grained token limited to **Contents read/write** for the approved
+   repository. Store it as `MELDOW_UPDATE_FEED_WRITER_TOKEN` in Actions secrets.
+   Set an expiration and a renewal reminder. Restrict the writer to regular
+   fast-forward updates of `update-feed-state` using branch rules. Protect the
+   default branch and block force pushes and deletion on the state branch.
+3. Restrict the `release`, `macos-update-publishing` and `github-pages`
+   environments to the trusted default branch. Keep any required reviewer
+   approvals. Pages uses OIDC and the Pages write permission.
+4. The release owner initializes the data-only branch **once** from the reviewed
+   checkout. Verify the exported repository name against the trust file before
+   pushing. Never reinitialize or overwrite an existing state branch.
 
 ```sh
+set -eu
+repo=$(PYTHONPATH=build-support/update python3 -c 'import feed; print(feed.repository(feed.configuration()))')
 state_dir="$(mktemp -d)/feed-state"
 python3 build-support/update/feed_site.py init --output "$state_dir"
 git -C "$state_dir" init --initial-branch=update-feed-state
 git -C "$state_dir" add registry.json site
-git -C "$state_dir" commit -m "Initialize disabled update feed state"
-git -C "$state_dir" remote add origin https://github.com/oinkvm/oink.git
+git -C "$state_dir" commit -m "Initialize disabled Meldow update feed state"
+git -C "$state_dir" remote add origin "https://github.com/$repo.git"
 git -C "$state_dir" push origin HEAD:update-feed-state
 ```
 
-These are **user** provisioning commands; agents do not run them. Existing
-branches are never reset/reinitialized. Initial state contains only a landing
-page and CNAME; both feed prefixes return 404 until independently published.
-GitHub Pages serves this custom domain from its root, not `/oink/`.
-See [GitHub's custom-domain setup](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site)
+Only the release owner runs these provisioning commands. The data branch must
+never supply executable code. See GitHub's [custom-domain setup](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site)
 and [Actions publishing](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
 
 ### First deployment and HTTPS readiness
 
-A configured CNAME is not a deployment or a certificate. After the reviewed
-release code reaches the public default branch, the user runs **Bootstrap
-disabled update site** (`bootstrap-update-site.yml`) from that branch. It reads
-the existing initial `update-feed-state` snapshot and deploys only its landing
-page and CNAME, using `github-pages`/OIDC. It needs no signing keys or writer
-PAT, never advances the data branch and refuses any changed/enabled snapshot.
-Do not reinitialize an existing state branch. Normal feed deployment deliberately
-requires HTTPS readback and cannot be used to bootstrap an unavailable site.
-
-In Settings → Pages, check the DNS validation for `updates.oink.hachiwii.com`
-and wait for GitHub's Let's Encrypt certificate to be issued. Then enable
-**Enforce HTTPS**. If issuance is still stuck after an hour, the user removes
-and re-adds the same custom domain and saves it to restart certificate
-provisioning; verify the DNS-only CNAME and any CAA records first (CAA must
-permit `letsencrypt.org`). Do not add a second hosting service or disable client
-TLS verification. The first deployment does not itself guarantee certificate
-issuance; the domain/DNS checks must succeed too.
-
-Before publishing a release, require all of these read-only checks to pass:
+The owner dispatches **Bootstrap disabled update site** from the default branch.
+The job accepts only the original disabled snapshot and deploys its landing page
+and CNAME with no signing key, writer token or state mutation. Wait for DNS and
+certificate verification, enable **Enforce HTTPS**, and check the endpoints.
 
 ```sh
-gh api repos/oinkvm/oink/pages --jq '{status,https_enforced,https_certificate}'
-curl --fail --show-error https://updates.oink.hachiwii.com/
-curl --head https://updates.oink.hachiwii.com/mac/v1/mac-2026-01/stable/appcast.xml
-curl --head https://updates.oink.hachiwii.com/windows/v1/win-2026-01/stable/manifest.json
+base=$(PYTHONPATH=build-support/update python3 -c 'import feed; print(feed.base())')
+gh api "repos/$repo/pages" --jq '{status,https_enforced,https_certificate}'
+curl --fail --show-error "$base"
+curl --head "${base}mac/v1/meldow-mac-1/stable/appcast.xml"
+curl --head "${base}windows/v1/meldow-win-1/stable/manifest.json"
 ```
 
-The landing page must return 200 with a publicly trusted certificate;
-`https_enforced` must be true. Both feed URLs return 404 before the first feed
-publication. After the user publishes the v0.1.1 draft, the release controllers
-publish **v0.1.1 itself** to both stable feeds, verify the hosted bytes over HTTPS
-and commit the resulting snapshot. Existing v0.1.0 installations have updates
-disabled and need one manual install of v0.1.1; v0.1.1 then checks the same feed
-for later builds. Draft creation never changes the feeds.
+The landing page must return 200 with a publicly trusted certificate.
+Both feed URLs must return 404 before first publication. Subsequent publication
+requires HTTPS readback of the exact bytes. Resolve any DNS, CAA and certificate
+issues before proceeding. See [GitHub's HTTPS guidance](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https).
 
-See [GitHub's HTTPS provisioning and troubleshooting](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https).
+## Mac signing key
 
-## Mac signing key: user only
+Only the release owner may provision the production key. From a reviewed
+checkout on the owner's Mac, use `python3 build-support/update/setup-macos-key.py`.
+The helper checks the repository and origin, verifies pinned Sparkle 2.9.6 and
+uses `generate_keys --account Meldow-mac-1`. It retains the seed in the login
+Keychain and sends it through stdin to the approved repository's protected
+`release` environment as `MELDOW_SPARKLE_ED25519_PRIVATE_KEY`. Keep an encrypted
+backup of that Keychain. Reusing the dedicated account is supported. A different
+public root requires a separate reviewed rotation.
 
-On the user's Mac, from the reviewed repository root, run exactly:
-
-```sh
-python3 build-support/update/setup-macos-key.py
-```
-
-The command downloads/verifies pinned Sparkle 2.9.6, uses its official
-`generate_keys --account Oink-mac-2026-01`, retains the private seed in the login
-Keychain, and sends it directly in memory to `gh secret set
-SPARKLE_ED25519_PRIVATE_KEY --repo oinkvm/oink --env release` via stdin. No
-private argv, terminal output, files, logs or evidence. Re-running reuses the
-same account; a differing existing public root is refused. GitHub CLI must
-already be signed in and able to manage environment secrets. Review/commit only
-`packaging/update-trust.json`'s public key; enablement is unchanged. There is no
-`SPARKLE_PUBLIC_ED_KEY` secret/variable. The same committed public root goes into
-the app's `SUPublicEDKey` and the feed verifier.
-
-Keep a recoverable encrypted backup of the login Keychain. An agent must never
-run this command, read/export the resulting production key, or put it in a
-qualification build. CI receives the private seed only in the `release`
-environment's signing step, through the official signer's `--ed-key-file -`
-stdin interface. This replaces the earlier offline-only CI policy by explicit
-user decision. The offline `mac-appcast.py` Keychain hook remains available.
+Commit only the public key in `packaging/update-trust.json`. Verify that
+enablement is unchanged. Feed-enabled Mac bundles embed the key as
+`SUPublicEDKey` and use the same approved origin as the feed verifier.
+Disabled bundles omit the feed URL and key. Production signing material stays
+outside qualification builds. CI passes the seed to the official signer via
+`--ed-key-file -`. The offline `mac-appcast.py` hook also supports Keychain signing.
 
 ## State and transaction
 
 Protect `update-feed-state` against force-push and restrict writes to the feed
-writer identity (`UPDATE_FEED_WRITER_TOKEN`). The branch is data only. Initialize
-`registry.json` with explicit disabled platforms, revision 0 and Windows slots:
+writer identity (`MELDOW_UPDATE_FEED_WRITER_TOKEN`). The branch is data only. Initialize
+`registry.json` with explicit disabled platforms, revision 0 and Windows slots.
 
 ```json
 {
@@ -142,7 +138,7 @@ writer identity (`UPDATE_FEED_WRITER_TOKEN`). The branch is data only. Initializ
     "windows": {"enabled": false, "revision": 0, "files": {}}
   },
   "feeds": {
-    "win-2026-01": {
+    "meldow-win-1": {
       "stable": {"records": [], "last_allocated": 0, "manifest_sha256": null},
       "beta": {"records": [], "last_allocated": 0, "manifest_sha256": null}
     }
@@ -150,15 +146,15 @@ writer identity (`UPDATE_FEED_WRITER_TOKEN`). The branch is data only. Initializ
 }
 ```
 
-Start `site/` with `CNAME` containing `updates.oink.hachiwii.com` and a static
-`index.html` landing page; it has no platform feeds. `records/` holds public
+Start `site/` with `CNAME` containing the approved feed hostname and a static
+`index.html` landing page. It has no platform feeds. `records/` holds public
 content-addressed Windows release records. Configure the Pages custom domain,
-DNS and HTTPS separately; CNAME alone does not configure the service.
+DNS and HTTPS separately. CNAME alone does not configure the service.
 
 `publish-macos-feed.yml` and `publish-windows-feed.yml` are independent reusable
 workflows called from trusted default-branch release controllers. They consume
 artifacts from the same run. Build/signing/provenance verification and real
-qualification precede those calls; strings in a downloaded record are not proof
+qualification precede those calls. Strings in a downloaded record are not proof
 of qualification. Publishers have separate protected environments. The Mac job
 never accesses a Windows epoch or signing secret.
 
@@ -170,12 +166,12 @@ renewal at 21 days remaining. Daily successful readback refreshes the host
 heartbeat even when the signed Windows bytes do not need renewal. Mac has no
 Windows TTL or sequence dependency.
 
-Every state writer uses concurrency group `oink-update-feed-publish`. Windows
+Every state writer uses concurrency group `meldow-update-feed-publish`. Windows
 reserves sequences and commits metadata before signing, so a failed allocation
 is not reused. Signed candidates carry the platform revision they observed.
 `deploy-feed.yml` takes the lock, reads the latest complete snapshot, verifies
 signatures and packages, and replaces only the nominated prefix. The other
-platform's bytes survive exactly; absent prefixes remain absent. Deletion is not
+platform's bytes survive exactly. Absent prefixes remain absent. Deletion is not
 part of this API and requires a separate reviewed operation. Older candidates,
 changed reservations, and non-increasing builds/sequences are rejected.
 
@@ -184,154 +180,91 @@ for rollback, deploys the merged snapshot, reads back exact bytes on the public
 host (and checks absent platforms return 404), then commits state with a normal
 fast-forward Git push as CAS. Deployment, readback or state-CAS failures redeploy
 the frozen prior snapshot and verify its bytes. Rollback failure is reported as
-failure; it must be repaired from that prior snapshot before another publication.
+failure. It must be repaired from that prior snapshot before another publication.
 The pinned Pages action waits for the deployment API's `succeed` status before
 readback. Every publication and rollback readback sends `Cache-Control: no-cache`
-to revalidate canonical URLs. Pages caches responses for ten minutes; the shared
+to revalidate canonical URLs. Pages caches responses for ten minutes. The shared
 heartbeat from an immediately preceding platform publication must not be accepted
-as the current origin snapshot. Each path is requested once; no sleep or retry
+as the current origin snapshot. Each path is requested once. No sleep or retry
 loop substitutes for deployment status or exact byte comparison.
-A canceled runner or unavailable Pages service cannot guarantee remote rollback;
-the stored parent and previous-feed artifact remain recovery inputs.
+A canceled runner or unavailable Pages service cannot guarantee remote rollback.
+The stored parent and previous-feed artifact remain recovery inputs.
 
-## Mac release controller and candidate
+## Draft packages and publish approved release notes
 
-`release.yml` workflow_dispatch builds/verifies both platforms and creates a
-**draft** containing the notarized DMG, MSI, the ZIP of the already-stapled app,
-`release.json` and `SHA256SUMS`. Its initial body comes from
-`.github/release-notes.txt`, which is a starting draft. Final update notes must
-be approved and committed **before** building the draft. Both platforms embed
-the `.github/update-notes.json` language map (all four UI languages) in the
-packages. New releases have no
-`update.json` asset or notes binding in `release.json`/`SHA256SUMS`; installer
-hashes and provenance remain bound exactly as before.
-
-The release procedure is:
-
-1. K1 drafts the English and Simplified Chinese update notes in
-   `.github/update-notes.json`. Obtain user approval, translate Japanese and
-   Korean, validate and commit all four languages on the trusted default branch.
-   Use `channel: stable`, `severity: normal|critical`; each newline separates a
-   plain-text bullet. Include user-visible changes only. The unsigned-MSI
-   limitation belongs in the GitHub release's Known limitations.
+1. Finalize the localized language map in `.github/update-notes.json` on
+   the trusted default branch. Use `channel: stable` and `severity: normal`
+   or `critical`. Each line contains one plain-text user-visible change.
+   Validate with the release publisher before building.
 
    ```sh
    PYTHONPATH=build-support/update python3 -c 'import published_release; published_release.update_notes()'
-   git add .github/update-notes.json
-   git commit -m "docs(release): finalize update notes"
    ```
 
-2. Dispatch **Release packages** on the default branch (currently `main`), using
-   the reserved monotonically increasing build. For example, for 0.2.0/build 35:
+2. Reserve a monotonically increasing build shared by both platforms.
+   Dispatch **Release packages** on the default branch. The result is a
+   **draft** containing the notarized DMG, MSI, stapled app ZIP, `release.json`
+   and `SHA256SUMS`. The initial body comes from `.github/release-notes.txt`.
+   Record any unsigned installer in the release limitations.
+3. Review the installer hashes, product identity, signatures, notarization,
+   permissions, licensing and real upgrade results before approving publication.
+   Publishing the GitHub release leaves the signed update catalogs unchanged.
+4. Once a stable release is public, dispatch **Seed published stable release
+   feeds** with its exact tag and desired platform. Keep the approved notes
+   unchanged for every attempt at this build. The trusted default-branch
+   commit supplies the notes and release code. Tagged code and state branch
+   files are treated as data only.
 
-   ```sh
-   gh workflow run release.yml --repo oinkvm/oink --ref main -f build=35
-   ```
+The signer requires English and Simplified Chinese, with up to 32 unique
+case-insensitive tags matching `[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*`. Each
+translation is limited to 16 KiB and must pass the control-character checks.
+Clients try the UI language and its parent tags before falling back to English.
+Packages embed the approved language map. Windows signs it into the manifest
+and records, while Mac uses the signed appcast's `meldow:releaseNotes` field.
+The feed publisher ignores previous `update.json` assets. Manifest renewal
+retains existing notes. Installer hashes remain bound to the release record
+and checksums. Private symbols remain separate from release assets.
 
-3. The user may edit the draft's release body directly on GitHub, reviews the
-   draft and clicks **Publish**. Publishing the GitHub release triggers no
-   workflow and does not publish either update feed. GitHub body edits, including
-   later edits, do not change the embedded/committed in-app notes.
+The dispatcher and both publishers validate the live release and reject drafts
+and prereleases. To recover a partial publication, choose only the uncommitted
+platform using `platform=mac` or `windows`. Use `both` when both are pending.
+The platform-specific catalog and sequence guards reject already-committed
+builds. Disabled feeds skip before accessing signing keys.
 
-4. Keep the approved file unchanged for this build. After publication, explicitly
-   dispatch **Seed published stable release feeds** on the trusted default branch
-   carrying those same finalized notes, for the published tag:
+The Mac signer verifies the approved release tag is an ancestor of the default
+branch. It checks the version, build, approved repository and origin, source
+tree, public root, team, notarization, developer signature and signed ten-second
+launch test. Sparkle signs the exact ZIP and final appcast. Both signatures are
+checked against the committed public key. The stable feed retains historical
+entries, and beta subscribers receive stable builds unless a newer beta is
+already qualified. A same-run artifact carries only the signed candidate and
+qualified catalog to the deployment job.
 
-   ```sh
-   RELEASE_TAG=v0.2.0 # replace with the published release tag
-   gh workflow run seed-update-feeds.yml --repo oinkvm/oink --ref main \
-     -f release_tag="$RELEASE_TAG" -f platform=both
-   ```
+The candidate includes `site/mac/v1/meldow-mac-1/stable/appcast.xml` and
+`catalog.json` keyed by complete relative path. Catalogs bind the arm64
+architecture, build, version, URL, length, SHA-256, native identity, notarization
+and qualified build. If verification fails, inspect the rollback before retrying.
 
-The manual dispatcher and both reusable publishers check out the dispatch's
-exact default-branch SHA, so code and notes remain consistent even if the branch
-advances during the run. They validate notes with `feed.validate_notes` and the
-stable-channel/severity rules before signing. Windows reads notes from that
-trusted checkout at signing time; Mac embeds them in the signed appcast.
-Neither publisher downloads release-asset notes, including legacy `update.json`.
-Do not change the notes between retries for a build already registered in the
-Windows catalog: the immutable-build check still rejects changed records.
-
-Notes are an extensible language map on the existing feeds and signing schema.
-Clients require English; the publisher requires English and Simplified Chinese,
-at most 32 case-insensitively unique tags matching
-`[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*`, and existing 16 KiB/control-character limits
-per translation. Lookup uses exact UI language, progressively shorter parents,
-then English. 0.1.3 publishes only the approved `en` and `zh-Hans` entries so
-strict 0.1.1/0.1.2 clients can reach it. From 0.1.4 onward, adding languages is
-an accepted hard cut: those older clients reject the feed. No new URLs, v2
-schema, dual writing or compatibility projection is introduced. Notes are bound
-into signed appcasts/manifests and catalog records at manual feed publication;
-ZIP/DMG/MSI hashes remain bound into the release record and checksums. Existing
-signed feeds and catalog records remain valid. Windows manifest renewal uses
-those existing records and never reads the current `.github/update-notes.json`.
-Private symbols are never release assets.
-
-The manual dispatch is the single release feed publication path for both
-platforms. Pages can report success without serving a new artifact when several
-deployments run under a release event; see
-[actions/deploy-pages#383](https://github.com/actions/deploy-pages/issues/383).
-Using the supported dispatch event avoids that behavior without deployment-ID
-changes, delays or retries. No `release.published` trigger or automatic dispatch
-remains. Drafts and prereleases are rejected by the live-release gate.
-
-To recover a failed initial publication without rebuilding
-or retagging the release, dispatch **Seed published stable release feeds** on the
-default branch with `release_tag` and `platform=mac`, `windows` or `both` (default).
-Select only the platform that has not committed, preserving the other platform's
-catalog and sequence. The shared authorization
-checks the live GitHub API for a published, non-draft, non-prerelease stable
-release before either publisher proceeds. Both paths use the same native/source/
-hash/signature checks, monotonic catalog and transactional Pages publisher.
-An already-committed platform build remains protected against republication.
-Disabled trust skips before accessing secrets or the
-data branch. It runs trusted default-branch code, fetches the tag as data,
-requires it to be an ancestor of that branch, and binds the release version,
-build, built commit, source-tree digest, archive bytes and reviewed language-map notes.
-It never executes tag/data-branch code. Native Developer ID/team/ticket and the
-recorded 10-second signed smoke/notarization are checked before signing.
-The official pinned `sign_update` signs the exact ZIP and then the final appcast;
-both are independently verified with the committed public key. No delta builds.
-Old stable items are retained. Stable releases also reach beta subscribers;
-a newer beta prefix is retained byte-for-byte with its prior qualification. The signed
-candidate is a **same-run artifact** passed to the existing verifier/deployer;
-no artifact from a PR or unrelated run can select update bytes.
-
-The artifact contains `site/mac/v1/mac-2026-01/stable/appcast.xml` and
-`catalog.json`, keyed by the complete relative path. Catalogs bind arm64, build,
-version, URL, length, SHA-256, native identity/notarization and qualified build.
-Reviewed trust enablement records that the product's TEST-key qualification has
-passed; strings in an arbitrary download do not establish qualification. The
-publisher verifies public package bytes again and refuses non-increasing builds.
-A failed publication never silently replaces the prior feed; inspect the Pages
-rollback result before rerunning. Re-publishing an already committed build is
-rejected; no force-push or feed downgrade is a rollback mechanism.
-
-Signing keys stay in the **release** environment. Every reusable-workflow caller
-must explicitly forward `SPARKLE_ED25519_PRIVATE_KEY` or
-`WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01` by name, even though the key exists only
-in that environment. GitHub supplies the environment value to the sign job;
-an omitted name otherwise resolves empty. The reusable interfaces require the
-names, packaging tests check every caller, and signers reject empty values before
-invoking cryptographic tools. No private key belongs in repository secrets or
-source files for this purpose.
+The reusable workflow callers forward `MELDOW_SPARKLE_ED25519_PRIVATE_KEY`
+and `MELDOW_WINDOWS_UPDATE_ED25519_PEM` by name to their respective signing
+jobs. Keep private keys in the protected `release` environment. Signers reject
+empty values before invoking cryptographic tools.
 
 ## Settings and qualification
 
-Default policy is **stable / automatic checks / notify**. Notify is the only
-production behavior, not a persisted mode: preferences contain checks_enabled
-and channel only. Checking never downloads or installs a candidate. The user
+Enabled feeds default to **stable / automatic checks / notify**. Preferences
+contain only `checks_enabled` and `channel`. Checking never downloads or installs a candidate. The user
 explicitly downloads it, then clicks Install when its typed phase is Ready.
-Manual Check is never rate-limited: concurrent requests share the queued or
-active check and its status/events result; a completed check can be refreshed
+Manual Check is never rate-limited. Concurrent requests share the queued or
+active check and its status/events result. A completed check can be refreshed
 immediately. Only background checks use the daily scheduling interval.
 Install immediately interrupts input, audio (including silent open streams),
-drag/promises, clipboard/file transfer and other sharing work; it never waits
+drag/promises, clipboard/file transfer and other sharing work. It never waits
 for an idle interval, session unlock or activity completion. The backend closes
 new-work admission, releases held input through an injection fence, restores
 source mute while suspending audio, and temporarily suspends its provider before
 replacement/relaunch. Failed cleanup/integration or another installer produces
-a bounded explicit failure; no hidden retry or WaitingForIdle continuation.
+a bounded explicit failure. No hidden retry or WaitingForIdle continuation.
 Aborted preparation reopens admission and reconciles audio without changing the
 user's forwarding preferences or exit selection.
 
@@ -341,11 +274,11 @@ normal status and explicitly sends Check, Download and Install(expected_build)
 against the installed TEST build. It uses the same immediate Install path as a
 click, without synthetic input, an automatic-mode preference or a safety bypass.
 Stored policies with unknown fields (including a removed mode) are invalid under
-the existing strict parser; there is no migration for unreleased TEST state.
+the existing strict parser. There is no migration for unreleased TEST state.
 
-Check-for-updates uses native update IPC when enabled; disabled versions open
-Releases. Mac settings are per-user; Windows settings are machine-wide and normal
-users see why administrator permission is needed. The package pipeline rejects
+Enabled builds use native update IPC. Disabled builds perform no network
+update checks. Mac settings apply per user. Windows settings are machine-wide and
+require administrator permission. The package pipeline rejects
 the removed idle-install phase/policy in both executable and frontend content.
 
 Before enabling Mac trust, use **TEST** Ed25519 material and an external test
@@ -353,12 +286,12 @@ source export with a compiled loopback feed, never the production root or feed.
 Sparkle 2.9.6 permits EdDSA-signed HTTP on local networks (SPUUpdater's security
 check explicitly warns rather than rejects). Qualification alone may add
 `NSAllowsLocalNetworking` in its TEST plist. Production content checks forbid
-ATS exceptions; no runtime URL/key override is added. Get approval of the real
-Mac/path first. An install owner installs test N; K1 drives the actual custom
+ATS exceptions. No runtime URL/key override is added. Get approval of the real
+Mac/path first. The install owner installs test N. The tester drives the custom
 Sparkle bridge via IPC, verifies N→N+1 download/signature/interruption/fence/swap/relaunch,
 and verifies a rejected/corrupt update leaves the previous app usable, provider
 state connected, and input/admission restored. A rejection before replacement
-is distinct from post-install health rollback: Sparkle does not implement the
+is distinct from post-install health rollback. Sparkle does not implement the
 Windows health journal. Record exactly which failure stage was qualified.
 Only the install owner restores the user's accepted build. No input injection,
 CA/root-trust changes or production endpoint publication. Stop the test server,
@@ -373,22 +306,22 @@ source-tree digest using trusted default-branch code. The signing job reads
 validated notes from `.github/update-notes.json` in the dispatch's pinned
 default-branch checkout, independently of the package assets. Native MSI
 inspection checks the embedded inventory. Ed25519 metadata/package signatures
-are mandatory; Authenticode/SignPath pins are additionally enforced when
+are mandatory. Authenticode/SignPath pins are additionally enforced when
 configured. An empty reviewed pin list permits unsigned Windows packages.
 No arbitrary path/URL/key/command line can enter the SYSTEM updater through IPC.
 
 Windows package URLs in a verified manifest may use **any HTTPS host**, including
-R2 or another CDN; neither repository release paths nor redirect hosts are pinned
+R2 or another CDN. Neither repository release paths nor redirect hosts are pinned
 in installed clients. Every redirect hop must remain HTTPS, contain no userinfo
 or credentials, and stay within five redirects. Query strings, object paths and
 HTTPS ports are allowed. The manifest itself remains on the fixed update host.
 The authority to install comes from the pinned Ed25519-signed manifest and the
 downloaded package's exact SHA-256 and size (plus its Ed25519 signature), checked
-before staging/use; HTTPS or a package host is never an independent trust root.
+before staging or use. HTTPS or a package host is never an independent trust root.
 A compromised package host can deny service but cannot substitute accepted bytes
 without the signing key. Optional Authenticode pins still add their own check.
 The Mac controller likewise delegates enclosure downloads to Sparkle without a
-package-host allowlist; its signed feed/archive checks remain authoritative.
+package-host allowlist. Its signed feed/archive checks remain authoritative.
 
 Windows treats administrators and SYSTEM as trusted. Ordinary users cannot write
 the maintenance directory or its records. Package verification occurs once after
@@ -397,15 +330,15 @@ worker checks manifest freshness immediately before MSI, holds the staged MSI
 read-only during use, and uses one product/hash/removal authorization record with
 the effective SYSTEM caller and maintenance lock. There are no worker identity,
 journal-hash or ancestor-ACL bindings, duplicated lock handles or guardian leases.
-MSI owns native rollback; the worker owns post-install health, rollback and its
+MSI owns native rollback. The worker owns post-install health, rollback and its
 recovery task. See [the admission contract](../../docs/release/windows-msi-admission.md).
 
 The user-only command is `python3 build-support/update/setup-windows-key.py`.
-Its `WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01` secret belongs to the **release**
-environment; only the public root is committed and enablement remains off until
+Its `MELDOW_WINDOWS_UPDATE_ED25519_PEM` secret belongs to the **release**
+environment. Only the public root is committed and enablement remains off until
 qualification approval. The publisher uses the existing protected stage/worker,
 signed records and sequence CAS. Registration verifies public immutable asset
-bytes again. Receipts use `source_tree_sha256`; signed manifests use
+bytes again. Receipts use `source_tree_sha256`. Signed manifests use
 `sourceTreeSha256`. Both bind the same 64 lowercase hexadecimal digest.
 Authenticode roots, when configured, are SHA-256 of SubjectPublicKeyInfo, never
 certificate holder names. Production signing material is never used for tests.
@@ -418,21 +351,21 @@ Sparkle XML and the pinned native signer when `SPARKLE_TEST_SIGN_UPDATE` is set.
 All signing fixtures use public RFC 8032 test material, never production keys.
 
 `feed.py monitor` is the Windows expiry/sequence monitor. Run it independently
-of Actions with persistent seen-sequence state; 14/7-day expiry and 48-hour host
+of Actions with persistent seen-sequence state. The 14/7-day expiry and 48-hour host
 heartbeat thresholds alert the release owner. A disabled Windows platform is
 reported as skipped. `feed_site.py verify-public --state <snapshot>` verifies
 both enabled platforms and absent prefixes. Pass `--platform mac` or
 `--platform windows` for separate platform monitoring. A host heartbeat does not imply
 Windows availability, and Mac publication does not renew Windows metadata.
 Real signed upgrades, rollback, permissions and CDN readback remain release
-qualification; local pure tests do not claim those actions occurred.
+qualification. Local pure tests do not claim those actions occurred.
 
 ### Installer asset filenames
 
-New packages use `Oink-<version>-windows-x64.msi` and
-`Oink-<version>-macos-arm64.dmg` / `.zip`, without a separate build suffix.
+New packages use `Meldow-<version>-windows-x64.msi` and
+`Meldow-<version>-macos-arm64.dmg` / `.zip`, without a separate build suffix.
 In-house versions already include `-inhouse.<build>` and remain unique.
 Build ordering and embedded metadata are unchanged. Release assembly, checksums,
-Windows manifests and Sparkle enclosures use the asset name from `release.json`;
-retain support for historical names when publishing or retaining old releases.
+Windows manifests and Sparkle enclosures use the asset name from `release.json`.
+Retain support for historical names when publishing or retaining old releases.
 See `docs/design/auto-update.md` for legacy client capability/notes constraints.

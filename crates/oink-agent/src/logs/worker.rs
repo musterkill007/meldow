@@ -55,7 +55,7 @@ impl FileWriter {
                     if !batch.is_empty()
                         && let Err(error) = file.write_all(&batch)
                     {
-                        eprintln!("Oink log write failed: {error}");
+                        eprintln!("Meldow log write failed: {error}");
                     }
                     if let Some(done) = flush {
                         let _ = done.send(file.flush());

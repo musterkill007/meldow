@@ -44,10 +44,10 @@ pub(crate) fn verify_no_listener(data_dir: &Path, file: &str) -> anyhow::Result<
     let text = match std::fs::read(data_dir.join(file)) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => anyhow::bail!("cannot verify Oink has stopped: cannot read {file}: {error}"),
+        Err(error) => anyhow::bail!("cannot verify Meldow has stopped: cannot read {file}: {error}"),
     };
     let endpoint: Endpoint = serde_json::from_slice(&text)
-        .map_err(|error| anyhow::anyhow!("cannot verify Oink has stopped: invalid {file}: {error}"))?;
+        .map_err(|error| anyhow::anyhow!("cannot verify Meldow has stopped: invalid {file}: {error}"))?;
     match endpoint.address.probe() {
         Err(error)
             if matches!(
@@ -57,9 +57,9 @@ pub(crate) fn verify_no_listener(data_dir: &Path, file: &str) -> anyhow::Result<
         {
             Ok(())
         }
-        Err(error) => anyhow::bail!("cannot verify Oink has stopped: cannot query {file}: {error}"),
+        Err(error) => anyhow::bail!("cannot verify Meldow has stopped: cannot query {file}: {error}"),
         Ok(_) => anyhow::bail!(
-            "Oink process ownership unavailable: {file} is still reachable; cannot verify Oink has stopped"
+            "Meldow process ownership unavailable: {file} is still reachable; cannot verify Meldow has stopped"
         ),
     }
 }
@@ -313,7 +313,7 @@ async fn serve(
             }
             Ok(env) if env.build.as_ref() != Some(&BuildIdentity::current()) => {
                 let backend = BuildIdentity::current();
-                tracing::warn!(client = ?env.build, ?backend, "local IPC build mismatch; refusing client; exit and reopen Oink from the current bundle");
+                tracing::warn!(client = ?env.build, ?backend, "local IPC build mismatch; refusing client; exit and reopen Meldow from the current bundle");
                 write_line(
                     &mut w,
                     &serde_json::json!({
@@ -719,7 +719,7 @@ mod tests {
     fn package_hydration_has_no_response_deadline_and_next_call_restores_its_bound() {
         let package = Request::Update {
             command: api::UpdateCommand::OpenLocal {
-                path: "/received/Oink.dmg".into(),
+                path: "/received/Meldow.dmg".into(),
             },
         };
         let ordinary = Request::Update {
@@ -771,7 +771,7 @@ mod tests {
     fn bounded_stream_has_read_and_write_deadlines() {
         let listener = (47470..=47489)
             .find_map(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok())
-            .expect("no free Oink test TCP port");
+            .expect("no free Meldow test TCP port");
         let client = Client {
             client_id: [1; 16],
             endpoint: Endpoint {
