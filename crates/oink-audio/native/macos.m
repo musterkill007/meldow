@@ -826,7 +826,7 @@ void *oink_audio_capture_start(bool mute, uint32_t requested_frames, uint32_t ca
             atomic_init(&capture->wake_pending, false);
             atomic_init(&capture->trimmed_frames, 0);
             atomic_init(&capture->omitted_silent_frames, 0);
-            const char *stage = "Resolve Oink audio process";
+            const char *stage = "Resolve Meldow audio process";
             char detail[256] = {0};
             CATapDescription *description = nil;
             NSDictionary *aggregate = nil;
@@ -895,7 +895,7 @@ void *oink_audio_capture_start(bool mute, uint32_t requested_frames, uint32_t ca
                 description = [[CATapDescription alloc]
                     initStereoGlobalTapButExcludeProcesses:@[@(own_process)]];
             }
-            description.name = @"Oink system audio";
+            description.name = @"Meldow system audio";
             description.privateTap = tap_private;
             // A long-lived CATapMutedWhenTapped tap on macOS 14 can capture a
             // newly started output client without muting its original output.
@@ -923,7 +923,7 @@ void *oink_audio_capture_start(bool mute, uint32_t requested_frames, uint32_t ca
                 goto failed;
             }
             aggregate = @{
-                @kAudioAggregateDeviceNameKey: @"Oink private audio capture",
+                @kAudioAggregateDeviceNameKey: @"Meldow private audio capture",
                 @kAudioAggregateDeviceUIDKey: [[NSUUID UUID] UUIDString],
                 @kAudioAggregateDeviceIsPrivateKey: @YES,
                 @kAudioAggregateDeviceTapAutoStartKey: @YES,
@@ -934,7 +934,7 @@ void *oink_audio_capture_start(bool mute, uint32_t requested_frames, uint32_t ca
             };
             if (physical_master(capture_mode)) {
                 aggregate = @{
-                    @kAudioAggregateDeviceNameKey: @"Oink experimental device-clock capture",
+                    @kAudioAggregateDeviceNameKey: @"Meldow experimental device-clock capture",
                     @kAudioAggregateDeviceUIDKey: [[NSUUID UUID] UUIDString],
                     @kAudioAggregateDeviceIsPrivateKey: @YES,
                     @kAudioAggregateDeviceTapAutoStartKey: @YES,

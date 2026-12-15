@@ -144,8 +144,7 @@ pub fn input_candidates() -> Result<Vec<crate::microphone::InputCandidate>, Stri
                 },
                 physical,
                 built_in,
-                forwarding_loopback: d.uid == crate::microphone::MAC_INPUT_UID
-                    || d.uid == "com.across.microphone.input.v1",
+                forwarding_loopback: crate::microphone::is_forwarding_input(&d.uid),
             }
         })
         .collect())

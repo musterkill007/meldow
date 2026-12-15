@@ -54,7 +54,7 @@ pub fn virtual_output() -> Result<VirtualOutput, String> {
         Ok(match super::macos::device_id(MAC_FEED_UID)? {
             Some(_) => VirtualOutput::Ready {
                 render_id: format!("coreaudio:{MAC_FEED_UID}"),
-                recording_name: "Oink Microphone".into(),
+                recording_name: "Meldow Microphone".into(),
             },
             None => VirtualOutput::Missing,
         })
@@ -320,6 +320,10 @@ pub fn input_candidates() -> Result<Vec<InputCandidate>, String> {
 /// Changes only the system capture default after revalidating a follow-default
 /// loopback repair plan. No capture stream or TCC request is created here.
 pub fn switch_default_input(expected: &str, replacement: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if expected.strip_prefix("coreaudio:") != Some(MAC_INPUT_UID) {
+        return Err("Only the Meldow microphone default can be repaired".into());
+    }
     let candidates = input_candidates()?;
     if !candidates
         .iter()

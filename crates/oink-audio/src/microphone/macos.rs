@@ -95,7 +95,7 @@ unsafe extern "C" fn demand_changed(_: u32, _: u32, _: *const Address, context: 
 
 // Observe other applications, not this backend's own IOProc. On macOS 26.6.2
 // with the installed v1 driver, read-only probes saw goin=0 and gone=1 while
-// another app consumed Oink Microphone; using goin therefore never requested
+// another app consumed Meldow Microphone; using goin therefore never requested
 // remote capture. HAL documents gone as DeviceIsRunningSomewhere. Subscribe and
 // query the visible input with the same selector; the hidden feed never counts
 // as demand. This neither opens IO nor changes the user's default input.
@@ -177,9 +177,9 @@ impl DemandMonitor {
         let sample = (|| {
             let id = device_id(MAC_INPUT_UID)?;
             self.replace_input(id)?;
-            let id = id.ok_or("Oink Microphone is not loaded")?;
+            let id = id.ok_or("Meldow Microphone is not loaded")?;
             if device_id(MAC_FEED_UID)?.is_none() {
-                return Err("Oink Microphone Feed is not loaded".into());
+                return Err("Meldow Microphone Feed is not loaded".into());
             }
             running(id)
         })();

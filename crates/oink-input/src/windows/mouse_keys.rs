@@ -1,6 +1,6 @@
 //! Ordinary user-session worker. Never call SPI or filesystem I/O on the input owner.
 use crate::mouse_keys::{Action, Compensation, Marker, Reason, Settings, System};
-use oink_foundation::snapshot::Snapshot;
+use oink_foundation::{paths::StoragePaths, snapshot::Snapshot};
 use std::{
     path::PathBuf,
     sync::{
@@ -12,7 +12,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0},
+        Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0},
         System::{
             RemoteDesktop::ProcessIdToSessionId,
             Threading::{CreateMutexW, GetCurrentProcessId, ReleaseMutex, WaitForSingleObject},
@@ -26,7 +26,7 @@ use windows::{
             },
         },
     },
-    core::w,
+    core::HSTRING,
 };
 
 static WORKER: OnceLock<Snapshot<Option<thread::Thread>>> = OnceLock::new();
@@ -87,22 +87,42 @@ impl Drop for Worker {
     }
 }
 
-fn run(active: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
-    // One lease per interactive session, across backend/probe processes. A second
-    // backend must not restore the first backend's crash marker or original state.
-    // SAFETY: named kernel mutex, owned/released by this worker only.
-    let Ok(mutex) = (unsafe { CreateMutexW(None, false, w!("Local\\OinkMouseKeysCompensation")) }) else {
-        return;
-    };
-    // SAFETY: valid owned handle, zero-timeout acquire on this worker.
-    let wait = unsafe { WaitForSingleObject(mutex, 0) };
-    if wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED {
-        // SAFETY: close only our handle; we did not acquire the mutex.
+// Mouse Keys is shared by every program in this Windows session. Keep the
+// upstream lease name so an installed Oink cannot concurrently change the
+// setting. Each installation stores its own recovery markers.
+const SESSION_MUTEX: &str = r"Local\OinkMouseKeysCompensation";
+
+struct SessionLease(HANDLE);
+impl SessionLease {
+    fn try_acquire(name: &str) -> Option<Self> {
+        // SAFETY: CreateMutexW copies the name. This worker owns the returned handle.
+        let mutex = unsafe { CreateMutexW(None, false, &HSTRING::from(name)) }.ok()?;
+        // SAFETY: valid owned handle, zero-timeout acquire on this worker.
+        let wait = unsafe { WaitForSingleObject(mutex, 0) };
+        if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
+            return Some(Self(mutex));
+        }
+        // SAFETY: we did not acquire the mutex, so only our handle must be closed.
         unsafe {
             let _ = CloseHandle(mutex);
         }
-        return;
+        None
     }
+}
+impl Drop for SessionLease {
+    fn drop(&mut self) {
+        // SAFETY: the acquiring worker holds the lease through all marker I/O.
+        unsafe {
+            let _ = ReleaseMutex(self.0);
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+fn run(active: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
+    let Some(_lease) = SessionLease::try_acquire(SESSION_MUTEX) else {
+        return;
+    };
     let slot = WORKER.get_or_init(|| Snapshot::new(None));
     slot.publish(Some(thread::current()));
     let mut system = Native::new();
@@ -129,7 +149,7 @@ fn run(active: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
         // Device summaries can arrive ~17ms AFTER Destroy returns (Win11 26200).
         // A 250ms ordinary-thread check also covers third-party synthetic input;
         // inactive sharing with a retained lease still reconciles delayed summaries.
-        // Never show Oink's parked cursor here.
+        // Never show Meldow's parked cursor here.
         if enabled || policy.owned() {
             thread::park_timeout(Duration::from_millis(250));
         } else {
@@ -147,11 +167,10 @@ fn run(active: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
         policy.update(&mut system, false, Reason::Exit);
     }
     slot.publish(None);
-    // SAFETY: this thread acquired the mutex and has finished all setting/marker I/O.
-    unsafe {
-        let _ = ReleaseMutex(mutex);
-        let _ = CloseHandle(mutex);
-    }
+}
+
+fn marker_path(roots: &StoragePaths, session: u32) -> PathBuf {
+    roots.data.join(format!("mouse-keys-session-{session}.bin"))
 }
 
 struct Native {
@@ -162,13 +181,11 @@ impl Native {
         let mut session = 0;
         // SAFETY: writable session ID for the current process.
         let ok = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }.is_ok();
-        Self {
-            marker: std::env::var_os("LOCALAPPDATA").filter(|_| ok).map(|base| {
-                PathBuf::from(base)
-                    .join("Oink")
-                    .join(format!("mouse-keys-session-{session}.bin"))
-            }),
-        }
+        // Respect an explicit pre-login or test instance root. Without a user
+        // profile or explicit roots, skip persistence as before.
+        let has_root = StoragePaths::explicit().is_some() || std::env::var_os("LOCALAPPDATA").is_some();
+        let marker = (ok && has_root).then(|| marker_path(&StoragePaths::current(), session));
+        Self { marker }
     }
     fn load(&self) -> Option<Marker> {
         let path = self.marker.as_ref()?;
@@ -307,5 +324,43 @@ impl System for Native {
             success,
             "Mouse Keys cursor compensation (Retained keeps session setting until logoff)"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_markers_use_the_selected_store_and_session() {
+        let local = std::path::Path::new(r"C:\Users\tester\AppData\Local");
+        let roots = StoragePaths::windows(local);
+        let path = marker_path(&roots, 17);
+        assert_eq!(path, local.join(r"Meldow Workspace\mouse-keys-session-17.bin"));
+        assert_ne!(path, marker_path(&roots, 18));
+        let isolated = StoragePaths::isolated(local.join("isolated"));
+        assert_eq!(
+            marker_path(&isolated, 17),
+            local.join(r"isolated\mouse-keys-session-17.bin")
+        );
+        for foreign in ["Oink", "Meldow"] {
+            assert!(!path.starts_with(local.join(foreign)));
+        }
+    }
+
+    #[test]
+    fn competing_session_workers_cannot_hold_the_same_mouse_keys_lease() {
+        assert_eq!(SESSION_MUTEX, r"Local\OinkMouseKeysCompensation");
+        // Test a private kernel object only. Never claim the live input lease or change Mouse Keys.
+        let name = format!(r"Local\Meldow.Tests.MouseKeys.{}", std::process::id());
+        let owner = SessionLease::try_acquire(&name).unwrap();
+        let contender = |name: String| {
+            thread::spawn(move || SessionLease::try_acquire(&name).is_some())
+                .join()
+                .unwrap()
+        };
+        assert!(!contender(name.clone()));
+        drop(owner);
+        assert!(contender(name));
     }
 }

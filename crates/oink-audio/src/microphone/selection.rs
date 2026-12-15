@@ -41,8 +41,7 @@ impl DefaultInputHistory {
         let id = explicit
             .or_else(|| self.current.as_ref().map(|input| input.id.as_str()))
             .ok_or(SelectionError::Unavailable)?;
-        if explicit.is_some() && (id.ends_with(super::MAC_INPUT_UID) || id.ends_with("com.across.microphone.input.v1"))
-        {
+        if super::foreign_forwarding_input(id) || (explicit.is_some() && id.ends_with(super::MAC_INPUT_UID)) {
             return Err(SelectionError::Loopback);
         }
         let input = candidates
@@ -138,6 +137,24 @@ mod tests {
         );
         let explicit = history.select(Some("hardware"), &candidates).unwrap();
         assert!(explicit.switch_from.is_none());
+    }
+    #[test]
+    fn foreign_forwarding_defaults_are_never_repaired_or_captured() {
+        let hardware = candidate("hardware", true, true);
+        for id in [
+            "coreaudio:com.hachiwii.oink.microphone.input.v1",
+            "coreaudio:com.across.microphone.input.v1",
+        ] {
+            let foreign = candidate(id, false, false);
+            assert!(foreign.input.is_forwarding_loopback());
+            let candidates = [foreign.clone(), hardware.clone()];
+            let mut history = DefaultInputHistory::default();
+            history.observe(Some(foreign.input), &candidates);
+            assert_eq!(history.select(None, &candidates), Err(SelectionError::Loopback));
+            assert_eq!(history.select(Some(id), &candidates), Err(SelectionError::Loopback));
+            let explicit = history.select(Some("hardware"), &candidates).unwrap();
+            assert!(explicit.switch_from.is_none());
+        }
     }
     #[test]
     fn default_change_reselects_hardware_without_remembering_the_loopback() {

@@ -223,8 +223,8 @@ int oink_audio_endpoint_set_mute(void *opaque, bool muted, bool release_only, ch
     return status;
 }
 
-// Endpoint controls are machine-wide, including different OINK_HOME/user
-// sessions. The shared file contains no data and is opened read-only; flock
+// Keep the upstream lock name across Meldow and Oink so that only one
+// process owns system mute. The file contains no data and is read-only; flock
 // does not require write access on Darwin. No user can use this as a file write.
 // O_NOFOLLOW/regular-file checks reject symlinks or nonregular locks. Private journals remain
 // per-user, just as with Windows' Global mutex and private recovery directory.

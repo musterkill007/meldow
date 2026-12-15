@@ -25,7 +25,7 @@ impl InputDevice {
     /// Forwarding loopbacks cannot be captured as a microphone source, including
     /// when the OS default input points at our own virtual recording endpoint.
     pub fn is_forwarding_loopback(&self) -> bool {
-        self.id.ends_with(MAC_INPUT_UID) || self.id.ends_with("com.across.microphone.input.v1")
+        is_forwarding_input(&self.id)
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -47,8 +47,17 @@ pub use windows::{DemandMonitor, WorkerApartment};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const FRAMES_PER_BLOCK: usize = 240;
-pub const MAC_INPUT_UID: &str = "com.hachiwii.oink.microphone.input.v1";
-pub const MAC_FEED_UID: &str = "com.hachiwii.oink.microphone.feed.v1";
+pub const MAC_INPUT_UID: &str = "app.meldow.workspace.microphone.input.v1";
+pub const MAC_FEED_UID: &str = "app.meldow.workspace.microphone.feed.v1";
+
+// Reject known forwarding sources to prevent feedback, but never take over
+// another product's device or change a default pointing at it.
+fn foreign_forwarding_input(id: &str) -> bool {
+    id.ends_with("com.hachiwii.oink.microphone.input.v1") || id.ends_with("com.across.microphone.input.v1")
+}
+pub(crate) fn is_forwarding_input(id: &str) -> bool {
+    id.ends_with(MAC_INPUT_UID) || foreign_forwarding_input(id)
+}
 
 /// Read-only. In particular, this never requests AVFoundation authorization.
 pub fn permission() -> Permission {

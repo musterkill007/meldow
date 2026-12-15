@@ -710,8 +710,8 @@ pub fn recover(dir: &Path) -> Result<RecoveryReport, String> {
     .map_err(|_| "audio recovery worker panicked".to_string())?
 }
 
-/// Endpoint controls are machine-wide even when Oink instances use different
-/// OINK_HOME directories or Windows sessions. Never wait for a live owner.
+/// Keep the global mutex shared with Oink. Only one process may own a physical
+/// endpoint across products and Windows sessions. Never wait for a live owner.
 /// The journal file lock remains necessary for record integrity and tests.
 struct EndpointMuteLock(HANDLE);
 impl EndpointMuteLock {
