@@ -93,6 +93,7 @@ and CNAME with no signing key, writer token or state mutation. Wait for DNS and
 certificate verification, enable **Enforce HTTPS**, and check the endpoints.
 
 ```sh
+repo=$(PYTHONPATH=build-support/update python3 -c 'import feed; print(feed.repository(feed.configuration()))')
 base=$(PYTHONPATH=build-support/update python3 -c 'import feed; print(feed.base())')
 gh api "repos/$repo/pages" --jq '{status,https_enforced,https_certificate}'
 curl --fail --show-error "$base"

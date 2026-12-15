@@ -242,7 +242,10 @@ fn sync_root(cache: &Path, appdata: &[PathBuf]) -> io::Result<PathBuf> {
         for name in ["Oink", "Meldow", "app.meldow.desktop"] {
             let old = base.join(name);
             if received::relative_path(&old, &absolute).is_some()
-                || received::relative_path(&resolved_path(&old)?, &resolved).is_some()
+                // A disconnected roaming share or an ACL on an unrelated old
+                // folder must not disable this product's local file provider.
+                // The candidate itself still has to resolve successfully.
+                || resolved_path(&old).is_ok_and(|path| received::relative_path(&path, &resolved).is_some())
             {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
@@ -1600,6 +1603,9 @@ mod tests {
                 io::ErrorKind::PermissionDenied
             );
         }
+        let unavailable = home.path().join("unavailable");
+        std::fs::write(&unavailable, b"not a directory").unwrap();
+        assert!(sync_root(&workspace.cache, &[unavailable.join("remote-profile")]).is_ok());
         for name in ["Meldow", "Oink", "app.meldow.desktop", "sandbox.noindex"] {
             let isolated = oink_foundation::paths::StoragePaths::isolated(home.path().join("custom").join(name));
             assert_eq!(
