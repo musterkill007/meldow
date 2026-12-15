@@ -11,7 +11,7 @@ import {
 } from './groups';
 import { tr, useLanguage } from '../i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import type { CSSProperties, ReactNode, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { Icon, ICONS, Kbd, VisuallyHidden } from 'oink-ui';
 import { CORNERS, fitArrangement, bounds, clampMove, facingGap, cornerPoint, cornerClearance, pickRect, resizeAroundCenter, resizeFromCorner, sameRect, snap, } from './geometry';
 import type { Camera, Corner, Rect, Screen, SnapEdges } from './geometry';
@@ -45,6 +45,7 @@ export type ScreenMove =
     | { type: 'end'; id: string; cancelled: true }
     | { type: 'end'; id: string; cancelled: false; label: string; compact: boolean };
 export interface ArrangementProps {
+    emptyState?: ReactNode;
     screens: Screen[];
     platform?: 'mac' | 'win';
     /** Complete retained geometry, including hidden members used at release. */
@@ -104,7 +105,7 @@ interface Interaction {
 const fmt = (n: number) => String(Math.round(n)).replace('-', '−');
 /** Parenthesised notes after a log sentence, e.g. "(snapped to edge)". */
 const noteSuffix = (notes: string[]) => notes.length ? tr('（{0}）', notes.join(tr('；'))) : '';
-export function Arrangement({ screens, platform = 'mac', geometryScreens = screens, onScreensChange, selectedId, selectedGroup, onSelect, settings, onLog, keyScope, hintId, notice, contextFor, onProjection, screenEditable, screenPreview, onScreenMove }: ArrangementProps) {
+export function Arrangement({ screens, emptyState, platform = 'mac', geometryScreens = screens, onScreensChange, selectedId, selectedGroup, onSelect, settings, onLog, keyScope, hintId, notice, contextFor, onProjection, screenEditable, screenPreview, onScreenMove }: ArrangementProps) {
     const language = useLanguage();
     const root = useRef<HTMLDivElement>(null);
     const visible = useVisible(root);
@@ -821,7 +822,7 @@ export function Arrangement({ screens, platform = 'mac', geometryScreens = scree
           </span>
         </div>
       </div>}
-      {screens.length === 0 && <p className="arr__empty">{tr('没有可共享的屏幕')}</p>}
+      {screens.length === 0 && (emptyState ?? <p className="arr__empty">{tr('没有可共享的屏幕')}</p>)}
       <VisuallyHidden aria-live="polite">{announce}</VisuallyHidden>
     </div>);
 }

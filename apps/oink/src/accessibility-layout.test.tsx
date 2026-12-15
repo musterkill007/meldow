@@ -44,6 +44,7 @@ beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('PointerEvent', MouseEvent);
   HTMLElement.prototype.setPointerCapture = () => {};
+  HTMLElement.prototype.scrollTo = () => {};
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ left:0,top:0,x:0,y:0,width:900,height:600,right:900,bottom:600,toJSON(){} }));
   Object.defineProperty(window,'matchMedia',{value:()=>({matches:false,addEventListener(){},removeEventListener(){}})});
 });
@@ -108,4 +109,26 @@ it('keeps excluded placement and hidden flags intact during another computer edi
   expect(after.disabled).toEqual(before.disabled);
   expect(after.native.map(({token:_,...native})=>native)).toEqual(before.native.map(({token:_,...native})=>native));
   expect(after.active_profile_id).toEqual(before.active_profile_id);
+});
+
+it('keeps the detected screen count and offers a read-only settings path when Accessibility is missing', async () => {
+  const own = cards();
+  own.cards = own.cards.filter(c => c.isSelf);
+  const layout = structuredClone(threeComputers);
+  layout.geometry.screens = layout.geometry.screens.filter(s => s.key.device === C);
+  backend.harness!.stop();
+  backend.harness = profileHarness({ layout });
+  agent.adopt('layout', layout);
+  agent.adopt('cards', own);
+  backend.permissions=[{kind:'accessibility',state:'Denied',required:true}];
+  agent.adopt('permissions', backend.permissions);
+  const {container} = render(<App/>);
+  await backend.harness.settle();
+  expect(container.querySelectorAll('.scr:not(.scr--group)')).toHaveLength(0);
+  expect(screen.getByText('1 detected · 0 shown')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name:'Review permissions'}));
+  expect(screen.getByRole('searchbox')).toBeTruthy();
+  for (const method of ['request_permission','open_permission_settings','commit_arrangement','set_sync_system_arrangement']) {
+    expect(backend.harness.of(method)).toHaveLength(0);
+  }
 });

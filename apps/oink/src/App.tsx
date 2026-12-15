@@ -61,7 +61,7 @@ import { version } from './version';
 import { useDisplayWorkspace } from './window-share/useDisplayWorkspace';
 import './settings/settings.css';
 import { distinguishDevices } from './workspace/labels';
-import { DisplayAction, SharingMenu, WorkspaceHeading, WorkspaceInspector } from './workspace/Workspace';
+import { DisplayAction, SharingMenu, UnavailableDisplays, WorkspaceHeading, WorkspaceInspector } from './workspace/Workspace';
 async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close') {
     if (!inTauri)
         return;
@@ -732,7 +732,7 @@ export function App() {
         <div className="disp" data-hidden={navMode === 'settings' ? '' : undefined} aria-hidden={navMode === 'settings' || undefined} inert={navMode === 'settings'}>
           <VisuallyHidden id={hint}>{tr('方向键移动位置；Command 或 Ctrl 加方向键缩放；Shift 微调按键、拖动或缩放时按住可关闭吸附；Esc 取消选中')}</VisuallyHidden>
           <header className="mw-tools">
-            <WorkspaceHeading devices={devices} count={visible.length}/>
+            <WorkspaceHeading devices={devices} count={visible.length} total={screens.length}/>
             <div className="canvas-tools" role="toolbar" aria-label={tr('排列操作')}>
               <ProfileTools state={profiles} busy={savingLayout} onLoad={p => { void loadProfile(p); }} onCreate={() => setCreateOpen(true)} onManage={manageProfiles}/>
               <span className="canvas-tools__sep"/>
@@ -746,7 +746,11 @@ export function App() {
             <DisplayAction display={display} devices={devices}/>
           </header>
           <div className="disp__canvas" ref={canvas} aria-busy={savingLayout}>
-            <Arrangement platform={platform} screens={visible} geometryScreens={screens} onProjection={previewScreens} onScreensChange={(next, change) => { void saveScreens(next, change.label, change.merge); }} selectedId={selected} onSelect={selectScreen} settings={{ showHotZones: false, snapping: true, compact: compactLayout, padding: navOpen ? 24 : 48, step: 10 }} keyScope={canvas} hintId={hint} selectedGroup={selectedGroup} contextFor={s => `screen:${s.id}`} screenEditable={independent} screenPreview={screenPreview} onScreenMove={move => { void moveScreen(move); }}/>
+            <Arrangement platform={platform}
+              emptyState={<UnavailableDisplays devices={devices} screens={screens} layout={geometry}
+                  onPermissions={permissionPage} onResume={id => { void invoke(id, 'pause', false); }}
+                  onShow={id => menu.onScreensHidden(id, false)}/>}
+              screens={visible} geometryScreens={screens} onProjection={previewScreens} onScreensChange={(next, change) => { void saveScreens(next, change.label, change.merge); }} selectedId={selected} onSelect={selectScreen} settings={{ showHotZones: false, snapping: true, compact: compactLayout, padding: navOpen ? 24 : 48, step: 10 }} keyScope={canvas} hintId={hint} selectedGroup={selectedGroup} contextFor={s => `screen:${s.id}`} screenEditable={independent} screenPreview={screenPreview} onScreenMove={move => { void moveScreen(move); }}/>
           </div>
           <WorkspaceInspector devices={devices} visible={visible} selected={selected} profiles={profiles} layout={geometry}
             display={display} busy={savingLayout} onPick={selectDevice} onModeChange={() => setSelectionIntent('plain')}/>

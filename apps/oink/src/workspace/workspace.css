@@ -276,3 +276,16 @@
 @container workspace (max-width: 615px) {
   .mw-extend { font-size: 12px; gap: 5px; padding-inline: 9px; }
 }
+
+.win__titlebar .mw-led[data-limited] { background: var(--ok-warning); }
+.mw-empty {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; padding: 18px;
+  text-align: center; color: var(--mw-ink); font-family: var(--ok-font);
+}
+.mw-empty__icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px;
+  background: var(--mw-surface); color: var(--ok-accent-text); box-shadow: var(--mw-shadow); }
+.mw-empty__icon svg { width: 26px; height: 26px; }
+.mw-empty h2 { margin: 0; font-size: 16px; font-weight: 620; text-wrap: balance; }
+.mw-empty p { max-width: 35ch; margin: 0 0 4px; color: var(--mw-muted); font-size: 13px; line-height: 1.65; text-wrap: pretty; }
+.mw-empty .ok-btn { border-radius: 8px; }

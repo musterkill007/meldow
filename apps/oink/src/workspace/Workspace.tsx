@@ -104,7 +104,7 @@ export function SharingMenu({ devices, self, coverage, onPause }: {
   return <DropdownMenu placement="bottom-end" matchTriggerWidth={false}
     trigger={<button className="mw-presence" data-paused={self.paused || undefined} type="button"
       aria-label={copy.live} disabled={busy}>
-      <span className="mw-led" aria-hidden/>{self.paused ? copy.paused : copy.live}
+      <span className="mw-led" aria-hidden data-limited={self.accessibilityMissing || self.inputPermissionMissing || self.unknown || undefined}/>{self.paused ? copy.paused : copy.live}
       <Icon name="chevron-down"/>
     </button>}>
     <MenuLabel>{self.name}</MenuLabel>
@@ -116,12 +116,12 @@ export function SharingMenu({ devices, self, coverage, onPause }: {
   </DropdownMenu>;
 }
 
-export function WorkspaceHeading({ devices, count }: { devices: Device[]; count: number }) {
+export function WorkspaceHeading({ devices, count, total }: { devices: Device[]; count: number; total: number }) {
   const language = useLanguage();
   const copy = labels[language];
   return <div className="mw-heading">
     <h1>{copy.title}</h1>
-    <span className="mw-count">{inventory(language, devices.length, count)}</span>
+    <span className="mw-count">{count < total ? tr('已检测 {0} · 显示 {1}', total, count) : inventory(language, devices.length, count)}</span>
   </div>;
 }
 
@@ -130,6 +130,35 @@ function Monitor() {
     strokeLinecap="round" strokeLinejoin="round" width="17" height="17">
     <rect x="2" y="3.5" width="16" height="11" rx="2"/><path d="M6 17.5h8M10 15v2"/>
   </svg>;
+}
+
+/** Explain a filtered layout without making restricted displays interactive.
+ * Rechecking permissions and restoring visibility remain explicit user actions. */
+export function UnavailableDisplays({ devices, screens, layout, onPermissions, onResume, onShow }: {
+  devices: Device[]; screens: Screen[]; layout: Layout | null; onPermissions: () => void;
+  onResume: (device: string) => void; onShow: (device: string) => void;
+}) {
+  const copy = labels[useLanguage()];
+  const owner = devices.find(d => d.group === 'self' && screens.some(s => s.device === d.id))
+    ?? devices.find(d => d.group === 'online' && screens.some(s => s.device === d.id));
+  const hidden = owner && (owner.screenSharing === false || owner.screen === 'disabled'
+    || layout?.geometry.screens.some(s => s.key.device === owner.id && (s.hidden || s.device_disabled)));
+  const permission = owner?.accessibilityMissing;
+  const local = owner?.group === 'self';
+  const title = !layout ? tr('等待设备报告屏幕信息') : screens.length
+    ? tr('检测到 {0} 块屏幕，当前未参与共享', screens.length) : tr('没有可共享的屏幕');
+  return <section className="mw-empty" aria-label={title}>
+    <div className="mw-empty__icon"><Monitor/></div>
+    <h2>{title}</h2>
+    {layout && <p>{permission
+      ? local ? tr('允许辅助功能后，这台 Mac 的屏幕会出现在可操作的排列中。现有位置会保留。') : tr('请在「{0}」上检查辅助功能权限。', owner.name)
+      : owner?.paused ? tr('「{0}」已暂停共享', owner.name)
+      : hidden ? tr('「{0}」的屏幕已隐藏', owner.name)
+      : tr('检查设备连接或在设备菜单中显示屏幕。')}</p>}
+    {permission && local ? <Button size="sm" variant="accent" onClick={onPermissions}>{tr('查看本机权限')}</Button>
+      : !permission && owner?.paused && owner.canPause && local ? <Button size="sm" onClick={() => onResume(owner.id)}>{copy.resumeDevice}</Button>
+      : !permission && hidden && !owner.paused && <Button size="sm" onClick={() => onShow(owner.id)}>{tr('显示全部屏幕')}</Button>}
+  </section>;
 }
 
 export function WorkspaceInspector({ devices, visible, selected, layout, profiles, display, busy, onPick, onModeChange }: {
@@ -146,7 +175,8 @@ export function WorkspaceInspector({ devices, visible, selected, layout, profile
   const route = display.live.sessions[0];
   const extension = visible.find(s => s.extension?.sessionId === route?.id && s.extension);
   const owner = profiles?.devices.find(d => d.device === screen?.device);
-  const item = layout?.geometry.screens.find(s => s.key.device === screen?.device && s.key.display === screen.displayKey);
+  // The canvas identity is also available for an offline or unbound display.
+  const item = screen && layout?.geometry.screens.find(s => s.key.device + ':' + s.key.display === screen.id);
   const name = (device: Device) => deviceLabel(devices, device.id);
   const change = async () => {
     if (!owner || lock.current || busy || owner.availability !== 'ready') return;
@@ -162,7 +192,7 @@ export function WorkspaceInspector({ devices, visible, selected, layout, profile
         description: error instanceof LayoutProfileFailure ? profileErrorText(error.problem) : copy.unavailable });
     } finally { setPending(false); lock.current = false; }
   };
-  const footer = <span className="mw-tip">{busy ? copy.saving : route
+  const footer = <span className="mw-tip">{!visible.length ? '' : busy ? copy.saving : route
     ? extension ? copy.extensionHint : route.state === 'connecting' ? copy.waiting : copy.restricted
     : standalone ? copy.empty : copy.moveHint}</span>;
   if (screen && item) {
