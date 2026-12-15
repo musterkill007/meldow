@@ -62,6 +62,54 @@ def compile_provider_extension(common, generated, crash_object, output):
         ROOT / 'apps/file-provider/Extension.swift', crash_object, '-o', output)
 
 
+def assemble_base(app, binaries, version, build):
+    """Create a fresh common host and UI payload before adding distribution-specific policy."""
+    mac = app / 'Contents/MacOS'
+    resources = app / 'Contents/Resources'
+    app.mkdir(parents=True)
+    mac.mkdir(parents=True)
+    resources.mkdir()
+    b = I['binaries']
+    for role in ['backend', 'agent', 'crash_collector']:
+        shutil.copy2(binaries / b[role], mac / b[role])
+    shutil.copy2(ROOT / 'apps/oink/src-tauri/icons/icon.icns', resources / 'icon.icns')
+    # macOS treats a basename/display-name mismatch as a user rename and
+    # shows the basename in Dock/Finder (verified on macOS 26). Use matching names for both bundles;
+    # the helper's bundle identifier remains its distinct LaunchServices identity.
+    helper = app / 'Contents/Helpers' / I['macos']['app']
+    (helper / 'Contents/MacOS').mkdir(parents=True)
+    shutil.copy2(binaries / b['ui'], helper / 'Contents/MacOS' / b['ui'])
+    (helper / 'Contents/Resources').mkdir()
+    shutil.copy2(resources / 'icon.icns', helper / 'Contents/Resources/icon.icns')
+    helper_info = dict(
+        CFBundleExecutable=b['ui'], CFBundleIdentifier=I['macos']['ui_id'],
+        CFBundleName=I['name'], CFBundleDisplayName=I['name'], CFBundlePackageType='APPL',
+        **macos_version_fields(version, build),
+        CFBundleIconFile='icon.icns', LSMinimumSystemVersion=I['macos_minimum'], LSUIElement=True,
+        NSHighResolutionCapable=True, **DECLARATIONS)
+    write_localizations(helper)
+    info = dict(CFBundleExecutable=b['backend'], CFBundleIdentifier=I['bundle_id'],
+                CFBundleName=I['name'], CFBundleDisplayName=I['name'], CFBundlePackageType='APPL',
+                **macos_version_fields(version, build), CFBundleIconFile='icon.icns',
+                LSMinimumSystemVersion=I['macos_minimum'], LSUIElement=True, NSHighResolutionCapable=True,
+                NSBonjourServices=[I['bonjour_service']], **DECLARATIONS)
+    info.update(STRINGS['en'])
+    write_localizations(app, permissions=True)
+    copy_notices(resources)
+    return helper, info, helper_info
+
+
+def embed_sparkle(app, distribution):
+    framework = app / 'Contents/Frameworks/Sparkle.framework'
+    framework.parent.mkdir()
+    shutil.copytree(distribution / 'Sparkle.framework', framework, symlinks=True)
+    backend = app / 'Contents/MacOS' / I['binaries']['backend']
+    load_commands = run('otool', '-l', backend, capture_output=True, text=True).stdout
+    if '@executable_path/../Frameworks' not in load_commands:
+        raise RuntimeError('Sparkle backend is missing the required Frameworks rpath')
+    return framework
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--binaries', type=Path, required=True)
@@ -114,37 +162,12 @@ def main():
     app = a.output / 'staging.noindex' / I['macos']['app']
     if app.exists():
         p.error('output app already exists; choose a fresh output directory')
+    b = I['binaries']
+    helper, info, helper_info = assemble_base(app, a.binaries, a.version, a.build)
+    plist(helper / 'Contents/Info.plist', helper_info)
     mac = app / 'Contents/MacOS'
     resources = app / 'Contents/Resources'
-    mac.mkdir(parents=True)
-    resources.mkdir()
-    b = I['binaries']
-    for role in ['backend', 'agent', 'crash_collector']:
-        shutil.copy2(a.binaries / b[role], mac / b[role])
-    shutil.copy2(ROOT / 'apps/oink/src-tauri/icons/icon.icns', resources / 'icon.icns')
-    # macOS treats a basename/display-name mismatch as a user rename and
-    # shows the basename in Dock/Finder (verified on macOS 26). Use matching names for both bundles;
-    # the helper's bundle identifier remains its distinct LaunchServices identity.
-    helper = app / 'Contents/Helpers' / I['macos']['app']
-    (helper / 'Contents/MacOS').mkdir(parents=True)
-    shutil.copy2(a.binaries / b['ui'], helper / 'Contents/MacOS' / b['ui'])
-    (helper / 'Contents/Resources').mkdir()
-    shutil.copy2(resources / 'icon.icns', helper / 'Contents/Resources/icon.icns')
-    plist(helper / 'Contents/Info.plist', dict(
-        CFBundleExecutable=b['ui'], CFBundleIdentifier=I['macos']['ui_id'],
-        CFBundleName=I['name'], CFBundleDisplayName=I['name'], CFBundlePackageType='APPL',
-        **macos_version_fields(a.version, a.build),
-        CFBundleIconFile='icon.icns', LSMinimumSystemVersion=I['macos_minimum'], LSUIElement=True,
-        NSHighResolutionCapable=True, **DECLARATIONS))
-    write_localizations(helper)
     group = a.team + '.' + I['macos']['app_group_suffix']
-    info = dict(CFBundleExecutable=b['backend'], CFBundleIdentifier=I['bundle_id'],
-                CFBundleName=I['name'], CFBundleDisplayName=I['name'], CFBundlePackageType='APPL',
-                **macos_version_fields(a.version, a.build), CFBundleIconFile='icon.icns',
-                LSMinimumSystemVersion=I['macos_minimum'], LSUIElement=True, NSHighResolutionCapable=True,
-                NSBonjourServices=[I['bonjour_service']], **DECLARATIONS)
-    info.update(STRINGS['en'])
-    write_localizations(app, permissions=True)
     info[I['macos']['app_group_key']] = group
     if a.sparkle_cache:
         info.update(SUVerifyUpdateBeforeExtraction=True, SURequireSignedFeed=True, SUSignedFeedFailureExpirationInterval=0,
@@ -155,12 +178,7 @@ def main():
             info['SUFeedURL'] = feed
         else:
             print('Automatic updates are disabled; no Sparkle public key is configured.')
-        framework = app / 'Contents/Frameworks/Sparkle.framework'
-        framework.parent.mkdir()
-        shutil.copytree(prepare_sparkle(a.sparkle_cache) / 'Sparkle.framework', framework, symlinks=True)
-        load_commands = run('otool', '-l', mac / b['backend'], capture_output=True, text=True).stdout
-        if '@executable_path/../Frameworks' not in load_commands:
-            raise RuntimeError('Sparkle backend is missing the required Frameworks rpath')
+        framework = embed_sparkle(app, prepare_sparkle(a.sparkle_cache))
     notes_file = a.update_notes_file or a.output / 'embedded-update-notes.json'
     if a.update_notes_file:
         package_notes.read(notes_file, a.build, a.source_commit, ROOT)
@@ -180,7 +198,6 @@ def main():
         NSExtensionPrincipalClass=b['file_provider_class'], NSExtensionFileProviderDocumentGroup=group,
         NSExtensionFileProviderSupportsEnumeration=True, NSFileProviderUserInteractions=[])
     plist(ext / 'Contents/Info.plist', ext_info)
-    copy_notices(resources)
     with tempfile.TemporaryDirectory(prefix='release-package-') as tmp:
         tmp = Path(tmp)
         # Offline HAL tests load the bundle directly, without registering it

@@ -4,15 +4,15 @@
 //! 「输入监控」等授权仍然算在 `Meldow.app` 上。系统在「系统设置 → 通用 → 登录项」的「登录时打开」里列出它，
 //! 用户可以在那里关掉；[`status`] 每次都读系统的状态。
 
-use objc2_foundation::{NSAppleEventManager, NSBundle, NSError};
+use objc2_foundation::{NSAppleEventManager, NSBundle, NSError, NSString};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 use crate::{LaunchAtLoginProblem, LaunchAtLoginState, LaunchAtLoginStatus};
 
 /// 当前进程是不是从一个 `.app` 运行。`SMAppService.mainApp` 指的是「主程序包」，裸可执行文件
 /// （`cargo run`、`tauri build --no-bundle`、命令行工具）没有可登记的东西。
-fn bundle_problem_for(path: &str, identifier: Option<&str>) -> Option<LaunchAtLoginProblem> {
-    if !path.ends_with(".app") || identifier != Some("app.meldow.workspace") {
+fn bundle_problem_for(path: &str, identifier: Option<&str>, local_build: bool) -> Option<LaunchAtLoginProblem> {
+    if local_build || !path.ends_with(".app") || identifier != Some("app.meldow.workspace") {
         return Some(LaunchAtLoginProblem::MainAppRequired);
     }
     if path.contains("/AppTranslocation/") {
@@ -24,7 +24,12 @@ fn bundle_problem_for(path: &str, identifier: Option<&str>) -> Option<LaunchAtLo
 fn bundle_problem() -> Option<LaunchAtLoginProblem> {
     let bundle = NSBundle::mainBundle();
     let identifier = bundle.bundleIdentifier().map(|s| s.to_string());
-    bundle_problem_for(&bundle.bundlePath().to_string(), identifier.as_deref())
+    // Local packages share the product ID for pairing tests. Never let one
+    // inspect, register or unregister the installed application's login item.
+    let local_build = bundle
+        .objectForInfoDictionaryKey(&NSString::from_str("MeldowLocalBuild"))
+        .is_some();
+    bundle_problem_for(&bundle.bundlePath().to_string(), identifier.as_deref(), local_build)
 }
 
 pub(crate) fn status() -> LaunchAtLoginStatus {
@@ -132,7 +137,11 @@ mod tests {
     }
     #[test]
     fn only_the_main_installed_bundle_can_register() {
-        assert!(bundle_problem_for("/Applications/Meldow.app", Some("app.meldow.workspace")).is_none());
+        assert!(bundle_problem_for("/Applications/Meldow.app", Some("app.meldow.workspace"), false).is_none());
+        assert_eq!(
+            bundle_problem_for("/Applications/Meldow.app", Some("app.meldow.workspace"), true),
+            Some(LaunchAtLoginProblem::MainAppRequired)
+        );
         for (path, id) in [
             ("/test/bin", None),
             ("/Applications/Meldow.app", Some("app.meldow.desktop")),
@@ -143,7 +152,7 @@ mod tests {
                 Some("app.meldow.workspace"),
             ),
         ] {
-            assert!(bundle_problem_for(path, id).is_some());
+            assert!(bundle_problem_for(path, id, false).is_some());
         }
     }
 
