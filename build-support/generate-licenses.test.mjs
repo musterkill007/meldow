@@ -59,18 +59,58 @@ test('native menu SVGs are inventoried with their reviewed shape ownership', () 
   }
 });
 
-test('bundled sponsor marks retain project provenance, terms and brand notices', () => {
-  for (const name of ['kofi', 'wechat']) {
-    const path = `apps/oink/src/sponsor/${name}.svg`;
-    const asset = native.assets.find(asset => asset.path === path);
-    assert.ok(asset, path);
-    assert.equal(asset.ownership, 'first-party', path);
-    assert.equal(asset.licenseExpression, 'GPL-3.0-only', path);
-    assert.equal(asset.selectedLicense, 'GPL-3.0-only', path);
-    assert.deepEqual(asset.platforms, ['macos-arm64', 'windows-x64'], path);
-    assert.deepEqual(asset.scope, ['runtime'], path);
-    assert.deepEqual(asset.licenseFiles.map(file => file.path), ['LICENSE', 'LICENSE-ADDITIONAL-TERMS.md'], path);
-    assert.match(asset.provenance, /Project-authored.*Mark/, path);
-    assert.match(asset.trademarkNotice, /grants no trademark rights or endorsement/, path);
+test('Meldow assets replace upstream promotion and preserve attribution', () => {
+  assert.equal(inventory.product, 'Meldow');
+  const notice = read('NOTICE');
+  assert.match(notice, /modified version of Oink/);
+  assert.match(notice, /2026 Hachiwii/);
+  assert.ok(notice.includes('https://github.com/oinkvm/oink'));
+  assert.match(notice, /Modified by Meldow contributors on \d{4}-\d{2}-\d{2}/);
+  assert.match(notice, /GPL-3\.0-only.*LICENSE-ADDITIONAL-TERMS\.md/);
+  for (const name of ['kofi.svg', 'wechat.svg', 'wechat-qr.png']) {
+    assert.ok(!native.assets.some(asset => asset.path === 'apps/oink/src/sponsor/' + name));
   }
+  const mark = native.assets.find(asset => asset.path === 'apps/oink/src/brand/mark.svg');
+  assert.equal(mark.ownership, 'first-party');
+  assert.equal(mark.licenseExpression, 'GPL-3.0-only');
+  assert.deepEqual(mark.licenseFiles.map(file => file.path), ['LICENSE', 'LICENSE-ADDITIONAL-TERMS.md']);
+  const source = read(mark.path);
+  const glyphs = [...source.matchAll(/<path d="([^"]+)"/g)];
+  assert.equal(glyphs.length, 2);
+  for (const glyph of glyphs) {
+    assert.ok(read('apps/oink/src/brand/Brand.tsx').includes(glyph[1]));
+    for (const os of ['macos', 'windows']) {
+      assert.ok(read('apps/oink/src-tauri/icons/appicon-' + os + '.svg').includes(glyph[1]));
+    }
+  }
+});
+
+test('desktop icon bundles preserve the native size sets and full image payloads', () => {
+  const file = name => readFileSync(new URL(`../apps/oink/src-tauri/icons/${name}`, import.meta.url));
+  const ico = file('icon.ico');
+  const sizes = [16, 24, 32, 48, 64, 256];
+  assert.equal(ico.readUInt16LE(2), 1);
+  assert.equal(ico.readUInt16LE(4), sizes.length);
+  for (const [i, size] of sizes.entries()) {
+    const start = 6 + 16 * i;
+    const offset = ico.readUInt32LE(start + 12);
+    assert.equal(ico[start] || 256, size);
+    assert.equal(ico[start + 1] || 256, size);
+    assert.equal(ico.readUInt16LE(start + 6), 32);
+    assert.ok(offset + ico.readUInt32LE(start + 8) <= ico.length);
+    assert.equal(ico.toString('hex', offset, offset + 8), '89504e470d0a1a0a');
+    assert.equal(ico.readUInt32BE(offset + 16), size);
+    assert.equal(ico.readUInt32BE(offset + 20), size);
+  }
+  const icns = file('icon.icns');
+  assert.equal(icns.toString('ascii', 0, 4), 'icns');
+  assert.equal(icns.readUInt32BE(4), icns.length);
+  const elements = new Set();
+  for (let at = 8; at < icns.length;) {
+    const size = icns.readUInt32BE(at + 4);
+    assert.ok(size > 8 && at + size <= icns.length);
+    elements.add(icns.toString('ascii', at, at + 4));
+    at += size;
+  }
+  for (const key of ['ic07', 'ic08', 'ic09', 'ic10']) assert.ok(elements.has(key), key);
 });

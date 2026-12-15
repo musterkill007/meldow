@@ -1,12 +1,17 @@
-Oink — Oink Is Not only a KVM
-Project: https://github.com/oinkvm/oink
-Contact: builder@hachiwii.com
+Meldow — modified version of Oink
 
-Oink original material is licensed GPL-3.0-only. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+Original Oink copyright © 2026 Hachiwii and contributors.
+Upstream project at https://github.com/oinkvm/oink
+Upstream contact <builder@hachiwii.com>
+Meldow is independently maintained. No endorsement by the original project is claimed.
+Based on the extended-display branch at 928ee3e44b61001974d9a0f2b60db9086d9358b0.
+Modified by Meldow contributors on 2026-12-15. Changes include the product identity, interface, artwork and packaging.
+The original Oink material and the combined work are licensed under GPL-3.0-only with the additional terms in LICENSE-ADDITIONAL-TERMS.md.
+The software comes without warranty to the extent permitted by law. See LICENSE for the full terms.
 This license does not replace the licenses of third-party components.
-Matching Oink source and lockfiles accompany each GitHub Release. Exact dependency sources are linked in third-party-licenses.json.
-Reviewed Rust MPL-covered sources are available under MPL-2.0 and additionally GPL-3.0-only in this combined work under MPL section 3.3; their notices remain intact. Standalone build tools retain their own licenses.
-WiX firewall custom actions and installer UI remain separate MS-RL installer files. Their corresponding source is at the pinned upstream commit linked in the inventory; provide it with release source materials.
+Each Meldow distribution must include access to its corresponding source, lockfiles, build and installation scripts. Exact dependency sources are linked in third-party-licenses.json.
+Reviewed Rust MPL-covered sources are available under MPL-2.0 and additionally GPL-3.0-only in this combined work under MPL section 3.3. Their notices remain intact. Standalone build tools retain their own licenses.
+WiX firewall custom actions and installer UI remain separate MS-RL installer files. Their corresponding source is at the pinned upstream commit linked in the inventory. Provide it with release source materials.
 See THIRD_PARTY_LICENSES.md and licenses/ for the complete upstream terms, notices and patent declarations.
 
 Lucide fold-horizontal icon (adapted) 1.31.0 (ISC)

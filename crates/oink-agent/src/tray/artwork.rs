@@ -1,4 +1,4 @@
-//! The 16×16 pointer, tail and badge paths used by the designer tray artwork.
+//! Windows tray and Mac template versions of the two linked Meldow strokes.
 use super::{TrayLook, TrayState};
 
 #[derive(Clone, Copy, Debug)]
@@ -8,8 +8,8 @@ pub enum TrayPaint {
 }
 
 pub fn svg(look: TrayLook, paint: TrayPaint) -> String {
-    let (mac, pointer, tail, badge): (bool, String, String, String) = match paint {
-        TrayPaint::MacTemplate => (true, "#000000".into(), "#000000".into(), "#000000".into()),
+    let (upper, lower, badge): (String, String, String) = match paint {
+        TrayPaint::MacTemplate => ("#000000".into(), "#000000".into(), "#000000".into()),
         TrayPaint::Windows {
             dark,
             accent: [r, g, b],
@@ -20,34 +20,24 @@ pub fn svg(look: TrayLook, paint: TrayPaint) -> String {
             } else {
                 accent.clone()
             };
-            (false, if dark { "#F2F3F5" } else { "#1B1E28" }.into(), accent, badge)
+            (accent, if dark { "#F2F3F5" } else { "#23252C" }.into(), badge)
         }
     };
-    let (area, tail_path, pointer_path) = if mac {
-        (
-            r#"<path d="M1 1L1 10.4L8.4 7.6Z"/>"#.to_owned(),
-            format!(
-                r#"<path d="M4.5 9C4.5 12.3 7.8 14 12 14A2 2 0 1 0 10 12" fill="none" stroke="{tail}" stroke-width="2" stroke-linecap="round"/>"#
-            ),
-            format!(
-                r#"<path d="M1 1L1 10.4L8.4 7.6Z" fill="{}" stroke="{pointer}" stroke-width="{}" stroke-linejoin="round"/>"#,
-                if look.solid { &pointer } else { "none" },
-                if look.solid { "1" } else { "1.3" }
-            ),
-        )
+    // Center on half pixels at standard DPI. The transparent center of
+    // the outline variant is visible on arbitrary menu bar backgrounds.
+    let top = "M1.6 6.4 4.8 3 8 6.4 11.2 3 14.4 6.4";
+    let bottom = "M1.6 9.6 4.8 13 8 9.6 11.2 13 14.4 9.6";
+    let outline = if look.solid {
+        String::new()
     } else {
-        let path = "M9 6V39L33.5 29.5Q23.5 15.5 9 6Z";
-        (
-            format!(r#"<path transform="scale(.25) translate(0 1.5)" d="{path}"/>"#),
-            format!(
-                r#"<path transform="scale(.25) translate(0 1.5)" d="M20.5 32C20.5 46 31 54.5 45 54.5A9.5 9.5 0 1 0 36.3 41.2" fill="none" stroke="{tail}" stroke-width="5.5" stroke-linecap="round"/>"#
-            ),
-            format!(
-                r#"<path transform="scale(.25) translate(0 1.5)" d="{path}" fill="{}" stroke="{pointer}" stroke-width="5" stroke-linejoin="round"/>"#,
-                if look.solid { &pointer } else { "none" }
-            ),
+        format!(
+            r##"<defs><mask id="outline" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><path d="{top} {bottom}" stroke="#000" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/></mask></defs>"##
         )
     };
+    let mask = if look.solid { "" } else { r##" mask="url(#outline)""## };
+    let mark = format!(
+        r#"{outline}<g fill="none" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round"{mask}><path d="{top}" stroke="{upper}"/><path d="{bottom}" stroke="{lower}"/></g>"#
+    );
     let badge_mask = match look.state {
         TrayState::Locked => {
             r##"<g transform="translate(8.75 -0.45) scale(.55)" fill="#fff"><path d="M4.3 6.6V4.6a2.7 2.7 0 0 1 5.4 0v2" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/><rect x="2.4" y="6.2" width="9.2" height="7" rx="1.8"/><circle cx="7" cy="9.7" r="1.15" fill="#000"/></g>"##
@@ -62,13 +52,6 @@ pub fn svg(look: TrayLook, paint: TrayPaint) -> String {
             r##"<g fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"><circle cx="12.6" cy="3.6" r="3.1"/><path d="M10.4 1.4l4.4 4.4"/></g>"##
         }
         TrayState::Default | TrayState::Cursor => "",
-    };
-    let mark = if look.solid {
-        format!("{tail_path}{pointer_path}")
-    } else {
-        format!(
-            r##"<defs><mask id="tail" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><g fill="#000">{area}</g></mask></defs><g mask="url(#tail)">{tail_path}</g>{pointer_path}"##
-        )
     };
     let content = if badge_mask.is_empty() {
         mark

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "product": "Oink",
+  "product": "Meldow",
   "tools": {
     "cargoAbout": "0.9.2",
     "npmScanner": "lockfile-v1",

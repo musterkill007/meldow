@@ -65,7 +65,7 @@ fn tray_pixel_snapshots_cover_states_fills_themes_and_dpi_sizes() {
                         TrayLook { state, solid },
                         TrayPaint::Windows {
                             dark,
-                            accent: [255, 107, 142],
+                            accent: [237, 90, 52],
                         },
                         size,
                     );
@@ -93,7 +93,7 @@ fn tray_holes_and_outline_interiors_remain_transparent() {
         TrayPaint::MacTemplate,
         TrayPaint::Windows {
             dark: true,
-            accent: [255, 107, 142],
+            accent: [237, 90, 52],
         },
     ] {
         let solid = render(
@@ -112,8 +112,8 @@ fn tray_holes_and_outline_interiors_remain_transparent() {
             paint,
             160,
         );
-        assert_eq!(solid.pixel(30, 50).unwrap().alpha(), 255);
-        assert_eq!(outline.pixel(30, 50).unwrap().alpha(), 0);
+        assert_eq!(solid.pixel(48, 30).unwrap().alpha(), 255);
+        assert_eq!(outline.pixel(48, 30).unwrap().alpha(), 0);
         for (state, x, y) in [
             (TrayState::Locked, 126, 49),
             (TrayState::Game, 139, 29),

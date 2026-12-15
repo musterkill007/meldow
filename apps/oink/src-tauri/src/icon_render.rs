@@ -1,4 +1,4 @@
-//! B2 artwork, with only the tile, cursor and tail paints changed.
+//! Shared Meldow lockup with an adaptive tile and independently tinted strokes.
 use oink_agent::config::{ThemeAccent, ThemeMode};
 use resvg::{tiny_skia, usvg};
 
@@ -34,16 +34,17 @@ pub(crate) fn render(artwork: Artwork, appearance: Appearance, size: u32) -> Res
     };
     let [r, g, b] = appearance.accent;
     let svg = source
-        .replace("#1B1E28", if appearance.dark { "#000000" } else { "#FFFFFF" })
+        .replace("#F8F8F6", if appearance.dark { "#23252C" } else { "#F8F8F6" })
+        .replace("#DFDFDD", if appearance.dark { "#43464D" } else { "#DFDFDD" })
         .replace(
-            "#FFFFFF\" stroke=\"#FFFFFF",
+            "stroke=\"#23252C\"",
             if appearance.dark {
-                "#FFFFFF\" stroke=\"#FFFFFF"
+                "stroke=\"#FFFFFF\""
             } else {
-                "#000000\" stroke=\"#000000"
+                "stroke=\"#23252C\""
             },
         )
-        .replace("#2E7BFF", &format!("#{r:02X}{g:02X}{b:02X}"));
+        .replace("#F05D36", &format!("#{r:02X}{g:02X}{b:02X}"));
     render_svg(&svg, size)
 }
 
@@ -90,7 +91,7 @@ mod tests {
             },
             Appearance {
                 dark: false,
-                accent: [255, 107, 142],
+                accent: [237, 90, 52],
             },
             32,
         )
@@ -99,7 +100,7 @@ mod tests {
             TrayLook::default(),
             Appearance {
                 dark: false,
-                accent: [255, 107, 142],
+                accent: [237, 90, 52],
             },
             32,
         )
@@ -112,7 +113,7 @@ mod tests {
             },
             Appearance {
                 dark: false,
-                accent: [255, 107, 142],
+                accent: [237, 90, 52],
             },
             32,
         )
@@ -121,25 +122,24 @@ mod tests {
     }
 
     #[test]
-    fn recolours_only_the_three_paints_in_both_platform_artworks() {
+    fn uses_the_tinted_upper_and_neutral_lower_strokes_on_both_platforms() {
         for artwork in [Artwork::Mac, Artwork::Windows] {
             for dark in [false, true] {
                 for accent in [[0xE7, 0x36, 0x81], [0x12, 0xAB, 0xCD]] {
                     let image = render(artwork, Appearance { dark, accent }, 1024).unwrap();
-                    let (tail, cursor) = match artwork {
-                        // Interior points in the tail's horizontal curl and cursor.
-                        Artwork::Mac => ((632, 734), (330, 430)),
-                        Artwork::Windows => ((684, 829), (250, 390)),
+                    let (upper, lower) = match artwork {
+                        Artwork::Mac => ((512, 437), (512, 587)),
+                        Artwork::Windows => ((512, 424), (512, 600)),
                     };
                     let pixel = |(x, y)| {
                         let p = image.pixel(x, y).unwrap().demultiply();
                         [p.red(), p.green(), p.blue(), p.alpha()]
                     };
-                    assert_eq!(pixel(tail), [accent[0], accent[1], accent[2], 255]);
-                    let bg = if dark { 0 } else { 255 };
-                    assert_eq!(pixel((512, 180)), [bg, bg, bg, 255]);
-                    let fg = 255 - bg;
-                    assert_eq!(pixel(cursor), [fg, fg, fg, 255]);
+                    assert_eq!(pixel(upper), [accent[0], accent[1], accent[2], 255]);
+                    let bg = if dark { [35, 37, 44, 255] } else { [248, 248, 246, 255] };
+                    assert_eq!(pixel((512, 180)), bg);
+                    let fg = if dark { [255; 4] } else { [35, 37, 44, 255] };
+                    assert_eq!(pixel(lower), fg);
                     assert_eq!(pixel((0, 0))[3], 0);
                 }
             }
@@ -177,20 +177,20 @@ mod tests {
     }
 
     #[test]
-    fn fresh_native_icons_use_pink_in_both_appearances() {
+    fn fresh_native_icons_follow_the_default_accent_in_both_appearances() {
         for dark in [false, true] {
             let appearance = Appearance::resolve(ThemeMode::System, &ThemeAccent::default(), dark);
-            assert_eq!(appearance.accent, [255, 107, 142]);
+            let [r, g, b] = appearance.accent;
             for artwork in [Artwork::Mac, Artwork::Windows] {
                 let image = render(artwork, appearance, 1024).unwrap();
                 let (x, y) = match artwork {
-                    Artwork::Mac => (632, 734),
-                    Artwork::Windows => (684, 829),
+                    Artwork::Mac => (512, 437),
+                    Artwork::Windows => (512, 424),
                 };
-                let tail = image.pixel(x, y).unwrap().demultiply();
+                let upper = image.pixel(x, y).unwrap().demultiply();
                 assert_eq!(
-                    [tail.red(), tail.green(), tail.blue(), tail.alpha()],
-                    [255, 107, 142, 255]
+                    [upper.red(), upper.green(), upper.blue(), upper.alpha()],
+                    [r, g, b, 255]
                 );
             }
         }
