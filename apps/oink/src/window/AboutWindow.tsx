@@ -13,6 +13,13 @@ const sourceNotice = {
   ko: 'Meldow는 Oink를 바탕으로 작업 공간과 확장 화면을 새로 설계한 독립 유지 관리 수정 버전입니다.',
 } satisfies Record<Language, string>;
 
+const sourceFiles = {
+  'zh-Hans': ['Meldow 源码与声明', '请在本版本安装包旁获取同一构建的 Meldow 源码包、依赖锁文件和构建脚本。'],
+  en: ['Meldow source and notices', 'The source archive for this build, dependency lockfiles and build scripts accompany the Meldow installer.'],
+  ja: ['Meldow のソースと表示事項', 'このビルドのソース、依存関係のロックファイル、ビルドスクリプトは Meldow のインストーラーに付属します。'],
+  ko: ['Meldow 소스 및 고지', '이 빌드의 소스, 종속성 잠금 파일, 빌드 스크립트는 Meldow 설치 프로그램과 함께 제공됩니다.'],
+} satisfies Record<Language, [string, string]>;
+
 const REPO = 'https://github.com/oinkvm/oink';
 interface LicenseComponent {
     id: string;
@@ -111,12 +118,27 @@ export function AboutWindow({ platform, open, front, version, build, stage, onFr
             if (termsGeneration.current === generation) setError(true);
         }
     };
+    const showDocuments = async (id: 'product' | 'source', files: string[]) => {
+        const generation = ++termsGeneration.current;
+        setPage('licenses');
+        setSelected(id);
+        setError(false);
+        setTerms('');
+        try {
+            const texts = await Promise.all(files.map(path => shell.attribution(path)));
+            if (termsGeneration.current === generation) setTerms(texts.join('\n\n'));
+        } catch {
+            if (termsGeneration.current === generation) setError(true);
+        }
+    };
     void stage;
     return <div className="win about" data-platform={platform} data-active={front ? '' : undefined} data-front="" role="dialog" aria-label={tr('关于 Meldow')} style={{ left: 0, top: 0, width: '100%', height: '100%' }} onPointerDownCapture={onFront} onKeyDown={e => { if (e.key === 'Escape')
         onClose(); }}>
     <div className="win__titlebar about__bar" data-tauri-drag-region>
       <span hidden={inTauri && platform === 'win'} style={inTauri && platform === 'mac' ? {visibility:'hidden',pointerEvents:'none'} : undefined}>{close}</span>
-      {page === 'licenses' && <span className="about__crumb"><Button variant="ghost" size="sm" iconOnly aria-label={tr('返回')} onClick={() => { termsGeneration.current++; if (selected)
+      {page === 'licenses' && <span className="about__crumb"><Button variant="ghost" size="sm" iconOnly aria-label={tr('返回')} onClick={() => { termsGeneration.current++; if (selected === 'source' || selected === 'product') {
+            setSelected(null); setPage('main'); setError(false);
+        } else if (selected)
         setSelected(null);
     else
         setPage('main'); }}><Icon name="arrow-left"/></Button><span>{tr('开源软件引用')}</span></span>}
@@ -128,9 +150,11 @@ export function AboutWindow({ platform, open, front, version, build, stage, onFr
       <p className="about__copy">Meldow contributors · 2026-12-15</p>
       <Button className="about__repo" variant="ghost" size="sm" onClick={() => { void shell.openUrl(REPO); }} leading={<svg className="about__gh" viewBox="0 0 16 16" aria-hidden><path d={GITHUB}/></svg>}>oinkvm/oink</Button>
       <Button className="about__oss" variant="ghost" size="sm" trailing={<Icon name="chevron-right"/>} onClick={() => setPage('licenses')}>{tr('开源软件引用')}</Button>
-      <Button variant="ghost" size="sm" onClick={() => { const generation=++termsGeneration.current; setPage('licenses'); setSelected('product'); setTerms(''); setError(false); void Promise.all(['LICENSE', 'LICENSE-ADDITIONAL-TERMS.md'].map(p => shell.attribution(p))).then(texts => {if(termsGeneration.current===generation)setTerms(texts.join('\n\n'));}).catch(() => {if(termsGeneration.current===generation)setError(true);}); }}>GPL-3.0-only · {tr('附加条款')}</Button>
+      <Button variant="ghost" size="sm" onClick={() => void showDocuments('source', ['NOTICE'])}>{sourceFiles[language][0]}</Button>
+      <Button variant="ghost" size="sm" onClick={() => void showDocuments('product', ['LICENSE', 'LICENSE-ADDITIONAL-TERMS.md'])}>GPL-3.0-only · {tr('附加条款')}</Button>
       <Doodle />
     </div> : <div className="about__licenses ok-scroll">
+      {selected === 'source' && <p className="about__lead">{sourceFiles[language][1]}</p>}
       {error && <p role="alert">{tr('无法读取许可文件')}</p>}
       {selected ? <pre className="license-text">{terms || tr('正在读取…')}</pre> : <><p className="about__lead">{tr('Meldow 使用了以下开源软件，感谢它们的作者。')}</p>
         {!inventory && <p role="status">{tr('正在读取…')}</p>}

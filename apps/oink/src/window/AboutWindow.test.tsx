@@ -22,6 +22,15 @@ function about(platform: 'mac' | 'win' = 'mac') {
   return render(<OinkProvider><div className="oink-app" data-view="about"><AboutWindow platform={platform} open front version="0.1.0-beta.0123abcd" build="17" stage={{ w: 360, h: 500 }} onFront={() => {}} onClose={() => {}} /></div></OinkProvider>);
 }
 describe('About native content', () => {
+  it('identifies the corresponding modified source separately from the upstream page', async () => {
+    about();
+    fireEvent.click(screen.getByRole('button', { name: /Meldow source and notices|Meldow 源码与声明/ }));
+    expect(await screen.findByText(/source archive for this build|同一构建的 Meldow 源码包/)).toBeTruthy();
+    expect(attribution).toHaveBeenCalledWith('NOTICE');
+    expect(await screen.findByText('License text')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Back|返回/ }));
+    expect(screen.getByText(/Oink © 2026 Hachiwii/)).toBeTruthy();
+  });
   it('shows the entire commit-labelled version and numeric build', () => {
     about();
     expect(screen.getByText(/Oink © 2026 Hachiwii/)).toBeTruthy();
