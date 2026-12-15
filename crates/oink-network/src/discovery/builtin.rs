@@ -21,7 +21,7 @@ pub(crate) struct Builtin {
 
 fn service_info(a: &Advert, ty: &str) -> Option<ServiceInfo> {
     let props: HashMap<String, String> = txt_pairs(a).into_iter().collect();
-    let host = format!("oink-{}.local.", a.id.short().to_lowercase());
+    let host = format!("meldow-{}.local.", a.id.short().to_lowercase());
     ServiceInfo::new(ty, &instance_name(a), &host, "", a.port, props)
         .map(ServiceInfo::enable_addr_auto)
         .map_err(|e| tracing::warn!("mDNS 服务信息无效：{e}"))
@@ -38,7 +38,7 @@ fn mdns_publishes_all_interface_addresses_automatically() {
         47480,
         "windows".into(),
     );
-    assert!(service_info(&advert, "_oink._udp.local.").unwrap().is_addr_auto());
+    assert!(service_info(&advert, "_meldow._udp.local.").unwrap().is_addr_auto());
 }
 
 impl Builtin {

@@ -1,4 +1,4 @@
-//! macOS：通过系统的 DNS-SD（`dns_sd.h`，由 mDNSResponder 提供）注册与浏览 `_oink._udp`。
+//! macOS：通过系统的 DNS-SD（`dns_sd.h`，由 mDNSResponder 提供）注册与浏览 `_meldow._udp`。
 //!
 //! 为什么不用纯 Rust 的 mDNS 实现：
 //! - 纯 Rust 实现要自己绑定 UDP 5353、收发组播，与系统的 mDNSResponder 抢同一个端口；应用防火墙开启

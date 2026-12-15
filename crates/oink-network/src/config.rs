@@ -6,7 +6,7 @@ use std::path::PathBuf;
 pub use crate::discovery::MdnsMode;
 
 /// Preferred QUIC UDP / Low TCP port. Actual ports are announced independently.
-pub const DEFAULT_PORT: u16 = 47470;
+pub const DEFAULT_PORT: u16 = 47570;
 
 /// 组网配置。
 #[derive(Clone, Debug)]
@@ -30,7 +30,7 @@ pub struct NetworkConfig {
     pub mdns: MdnsMode,
     /// UDP 广播信标。
     pub beacon: bool,
-    /// 信标广播到哪些端口（除了本机的发现端口）。默认 47471；同机多实例时可列出其他实例的发现端口。
+    /// 信标广播到哪些端口（除了本机的发现端口）。默认 47571；同机多实例时可列出其他实例的发现端口。
     pub beacon_ports: Vec<u16>,
 }
 
@@ -63,7 +63,7 @@ impl NetworkConfig {
 pub fn default_device_name() -> String {
     let h = gethostname::gethostname().to_string_lossy().into_owned();
     let h = h.strip_suffix(".local").unwrap_or(&h).to_string();
-    if h.is_empty() { "Oink device".into() } else { h }
+    if h.is_empty() { "Meldow device".into() } else { h }
 }
 
 #[cfg(test)]

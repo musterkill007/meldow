@@ -3,7 +3,8 @@ import { api } from '../api/client';
 import { toFailure } from '../api/transport';
 import { problemText } from '../i18n';
 import type { Device } from './types';
-import { DEFAULT_PORT } from '../pairing/data';
+import { pairingPort } from '../pairing/data';
+import { agent } from '../api/store';
 
 export function useAddressEditor() {
   const [device, setDevice] = useState<Device | null>(null);
@@ -14,7 +15,7 @@ export function useAddressEditor() {
   const cancel = () => { generation.current++; setDevice(null); };
   const open = async (target: Device) => {
     const current = ++generation.current;
-    setDevice({...target,port:target.port || DEFAULT_PORT}); setAddresses([]); setProblem(null); setPending(true);
+    setDevice({...target,port:target.port || pairingPort(agent.get().network?.port)}); setAddresses([]); setProblem(null); setPending(true);
     try {
       const stored = await api.memberAddresses(target.id);
       if (generation.current !== current) return;

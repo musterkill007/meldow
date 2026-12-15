@@ -463,7 +463,7 @@ pub enum LinkKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LinkInfo {
     pub kind: LinkKind,
-    /// 实际直连地址，如 `192.0.2.10:47470`；中转链路没有端到端地址。
+    /// 实际直连地址，如 `192.0.2.10:47570`；中转链路没有端到端地址。
     pub remote_address: Option<String>,
     /// 往返延迟（毫秒）。
     pub rtt_ms: Option<f64>,
@@ -564,7 +564,7 @@ pub struct LocalAddress {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NetworkInfo {
     pub addresses: Vec<LocalAddress>,
-    /// QUIC 端口，默认 47470。
+    /// QUIC 端口，默认 47570。
     pub port: u16,
     /// Actual Low TCP port, announced independently by the frozen Low::Info.
     pub low_port: Option<u16>,

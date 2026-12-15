@@ -1,5 +1,8 @@
 import type { DeviceOS } from '../devices/types';
-export const DEFAULT_PORT = 47470;
+const DEFAULT_PORT = 47570;
+export function pairingPort(port?: number): number {
+    return port !== undefined && Number.isInteger(port) && port >= 1 && port <= 65535 ? port : DEFAULT_PORT;
+}
 export interface Peer {
     id: string;
     device: string;

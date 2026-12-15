@@ -6,6 +6,7 @@ const {memberAddresses,setMemberAddress}=vi.hoisted(()=>({memberAddresses:vi.fn(
 vi.mock('../api/client',()=>({api:{memberAddresses,setMemberAddress}}));
 import { ApiFailure, toFailure } from '../api/transport';
 import { useAddressEditor } from './useAddressEditor';
+import { agent } from '../api/store';
 import { AddressDialog } from './AddressDialog';
 import { setLanguage } from '../i18n';
 import type { Device } from './types';
@@ -17,6 +18,20 @@ beforeAll(()=>{
 beforeEach(()=>{vi.resetAllMocks();setLanguage('en');});
 afterEach(cleanup);
 describe('offline address editing',()=>{
+  it('prefers stored addresses over the advertised port and falls back to the Meldow port',async()=>{
+    const {result}=renderHook(useAddressEditor);
+    memberAddresses.mockResolvedValue([]);
+    try {
+      await act(()=>result.current.open({...device,port:0}));
+      expect(result.current.device?.port).toBe(47570);
+      agent.adopt('network',{addresses:[],port:52123});
+      await act(()=>result.current.open({...device,port:0}));
+      expect(result.current.device?.port).toBe(52123);
+      memberAddresses.mockResolvedValue(['192.0.2.5:55555']);
+      await act(()=>result.current.open({...device,port:0}));
+      expect(result.current.device?.port).toBe(55555);
+    } finally { agent.adopt('network',null); }
+  });
   it('reads and saves retained addresses without requiring the peer to be online',async()=>{
     memberAddresses.mockResolvedValue(['192.0.2.4:47470','192.0.2.5:47470']);
     setMemberAddress.mockResolvedValue(null);
@@ -40,7 +55,7 @@ describe('offline address editing',()=>{
     ['not_member','Device is not in this group'],
     ['persistence_failed','Could not save settings'],
     ['network_stopped','Network service stopped'],
-    ['local_service_unavailable','Cannot reach the Oink backend'],
+    ['local_service_unavailable','Cannot reach the Meldow backend'],
   ] as const)('preserves %s on load and save and keeps editing available',async(code,message)=>{
     const failure=new ApiFailure({code:code==='local_service_unavailable'?'unavailable':code,problem:{code,unknownCode:null,nativeCode:null,retryAfterMs:null}});
     memberAddresses.mockRejectedValue(failure);setMemberAddress.mockRejectedValue(failure);
