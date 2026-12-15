@@ -176,7 +176,7 @@ impl Hold {
         ] {
             if on && slot.is_none() {
                 let kind = string(kind);
-                let name = string("Oink mirroring group devices");
+                let name = string("Meldow is keeping devices in your group awake");
                 let mut id = 0;
                 // SAFETY: owned CFStrings and a writable assertion ID slot.
                 let code = unsafe { IOPMAssertionCreateWithName(kind.0, 255, name.0, &mut id) };

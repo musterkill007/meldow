@@ -43,7 +43,10 @@ impl Hold {
             (&mut self.system, state.system, PowerRequestSystemRequired),
         ] {
             if on && slot.is_none() {
-                let mut reason: Vec<u16> = "Oink mirroring group devices".encode_utf16().chain(Some(0)).collect();
+                let mut reason: Vec<u16> = "Meldow is keeping devices in your group awake"
+                    .encode_utf16()
+                    .chain(Some(0))
+                    .collect();
                 let context = REASON_CONTEXT {
                     Version: 0,
                     Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,

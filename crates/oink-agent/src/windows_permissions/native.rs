@@ -35,7 +35,7 @@ pub(super) fn service_state() -> PermissionState {
         SERVICE_QUERIES.set(SERVICE_QUERIES.get() + 1);
     }
     // Protected installed backends already register NotifyServiceStatusChangeW
-    // for OinkInput STOP_PENDING/STOPPED before starting their platform owners.
+    // for MeldowInput STOP_PENDING/STOPPED before starting their platform owners.
     // That read-only SCM notification shuts the backend down; its next startup
     // samples the new service state. No duplicate watcher or periodic query is
     // needed for this per-backend observation. Development sessions retain the
@@ -98,8 +98,8 @@ fn firewall(exe: &Path) -> Result<PermissionState> {
         }
         let rules = policy.Rules()?;
         for (name, protocol) in [
-            ("Oink - Discovery and QUIC (UDP)", 17),
-            ("Oink - Bulk transfer (TCP)", 6),
+            ("Meldow - Discovery and QUIC (UDP)", 17),
+            ("Meldow - Bulk transfer (TCP)", 6),
         ] {
             let rule = match rules.Item(&BSTR::from(name)) {
                 Ok(rule) => rule,
@@ -161,7 +161,7 @@ fn service() -> Result<PermissionState> {
     // SAFETY: local SCM, fixed name, valid handles and writable status buffer.
     unsafe {
         let manager = Service(OpenSCManagerW(None, None, SC_MANAGER_CONNECT)?);
-        let service = match OpenServiceW(manager.0, w!("OinkInput"), SERVICE_QUERY_STATUS) {
+        let service = match OpenServiceW(manager.0, w!("MeldowInput"), SERVICE_QUERY_STATUS) {
             Ok(handle) => Service(handle),
             Err(error) if error.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult() => {
                 return Ok(PermissionState::NotGranted);
@@ -203,9 +203,9 @@ mod tests {
 
     #[test]
     fn installer_rule_must_cover_this_executable_protocol_and_profiles() {
-        let exe = Path::new(r"C:\Program Files\Oink\oink.exe");
+        let exe = Path::new(r"C:\Program Files\Meldow Workspace\meldow.exe");
         let mut rule = Rule {
-            app: r"c:\program files\oink\OINK.EXE".into(),
+            app: r"c:\program files\meldow workspace\MELDOW.EXE".into(),
             protocol: 17,
             profiles: i32::MAX,
             enabled: true,
@@ -213,7 +213,13 @@ mod tests {
             unrestricted: true,
         };
         assert!(rule.permits(exe, 17, 4));
-        assert!(!rule.permits(Path::new(r"C:\Development\oink.exe"), 17, 4));
+        for other in [
+            r"C:\Development\meldow.exe",
+            r"C:\Program Files\Oink\oink.exe",
+            r"C:\Users\tester\AppData\Local\Programs\Meldow\Meldow.exe",
+        ] {
+            assert!(!rule.permits(Path::new(other), 17, 4));
+        }
         assert!(!rule.permits(exe, 6, 4));
         rule.profiles = 2;
         assert!(!rule.permits(exe, 17, 4));

@@ -19,7 +19,7 @@
 //!   标记交给系统提交位置；普通 Remote 模式标记仍吞掉，等待后续 hide ACK 的停车输入。
 //!   调用方在 `SendInput` 返回后通知钩子线程完成对应停车或撤罩。
 //! - Windows 11 实测：即使在标记回调里，`SetCursorPos` 成功、立即读到落点之后，同一回调内再次读取
-//!   也可能已回到停靠点，其间没有 Oink 的重新停靠调用。因此不能假定标记回调阻止所有系统输入更新。
+//!   也可能已回到停靠点，其间没有 Meldow 的重新停靠调用。因此不能假定标记回调阻止所有系统输入更新。
 //!   用标记本身提交位置，避免这次回调中的独立 warp；只放行标记却在回调里发撤罩消息也不够，会在系统
 //!   提交位置之前露出停靠点。撤罩由调用方完成通知驱动，不重复定位、不加延时。
 //!   The underlying Windows input update that restores the parked position is not identified.
@@ -741,7 +741,7 @@ fn run(
                 return;
             }
         };
-        let class = w!("OinkInputWindow");
+        let class = w!("MeldowInputWindow");
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(wnd_proc),
@@ -756,7 +756,7 @@ fn run(
         let hwnd = match CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("Oink input"),
+            w!("Meldow input"),
             WINDOW_STYLE(0),
             0,
             0,

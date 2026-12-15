@@ -28,7 +28,13 @@ pub fn oink_image(path: &str) -> bool {
     let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
     matches!(
         file.to_ascii_lowercase().as_str(),
-        "oink" | "oink.exe" | "oink-agent" | "oink-agent.exe" | "oink-service" | "oink-service.exe"
+        "meldow"
+            | "meldow.exe"
+            | "meldow-backend"
+            | "meldow-agent"
+            | "meldow-agent.exe"
+            | "meldow-service"
+            | "meldow-service.exe"
     )
 }
 #[derive(Debug)]
@@ -82,6 +88,22 @@ pub fn mac_assertion(row: Assertion<'_>, own_pid: u32, image: impl Fn(u32) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn power_ownership_includes_the_meldow_backend_and_session_roles() {
+        for path in [
+            "/Applications/Meldow.app/Contents/MacOS/meldow-backend",
+            "/Applications/Meldow.app/Contents/MacOS/meldow",
+            "/app/meldow-agent",
+            r"C:\Program Files\Meldow Workspace\MELDOW.EXE",
+            r"C:\Program Files\Meldow Workspace\meldow-service.exe",
+            r"C:\Program Files\Meldow Workspace\meldow-agent.exe",
+        ] {
+            assert!(oink_image(path), "{path}");
+        }
+        assert!(!oink_image(r"C:\Program Files\Oink\oink.exe"));
+        assert!(!oink_image("/app/meldow-player"));
+    }
+
     fn sample(kind: &str, pid: u32, behalf: Option<u32>) -> State {
         mac_assertion(
             Assertion {
@@ -94,7 +116,7 @@ mod tests {
             |pid| {
                 Some(
                     match pid {
-                        1 | 2 => "/app/Oink",
+                        1 | 2 => "/app/Meldow.app/Contents/MacOS/meldow-backend",
                         3 => "/system/WindowServer",
                         4 => "/system/coreaudiod",
                         _ => "/app/Player",

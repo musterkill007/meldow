@@ -32,7 +32,7 @@ fn progress_path() -> Result<PathBuf, String> {
     let directory = unsafe { OsString::from_wide(raw.as_wide()) };
     // SAFETY: release exactly the allocation returned by the shell API.
     unsafe { CoTaskMemFree(Some(raw.0.cast())) };
-    Ok(PathBuf::from(directory).join("OinkMicrophoneProgress/status.json"))
+    Ok(PathBuf::from(directory).join("MeldowMicrophoneProgress/status.json"))
 }
 fn progress(path: &Path, token: &str) -> Option<progress::Receipt> {
     // This is display-only input: bounded size, matching random token and enum

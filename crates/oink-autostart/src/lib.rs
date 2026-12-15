@@ -3,13 +3,13 @@
 //! - **状态以系统为准**：不另存开关。[`status`] 每次都问系统（macOS 的 `SMAppService.mainApp`、Windows 的
 //!   `HKCU\…\Run` 注册表项），用户在系统设置里关掉它时界面能看到。
 //! - Registration follows a Settings edit, an onboarding confirmation, or an MSI choice.
-//!   Merely starting Oink or reading preferences never registers a login item.
+//!   Merely starting Meldow or reading preferences never registers a login item.
 //! - [`launched_at_login`] / [`handle_autostart_arg`]：本次是否由登录项启动（是的话界面不弹主窗口）。
 //! - 没有含 C 代码的依赖，Windows 部分可以在 Mac 上交叉检查。
 //! - **两层**：用户级登记（上面两种系统登录项）之外，[`set_enabled`] 还负责机器级的
 //!   「登录前可用」（Windows 的登录前后台，见 `docs/design/winsvc.md`）。机器级只有一份身份，
 //!   属于最近一次打开开机自启的用户；具体操作由调用方通过 [`MachineLayer`] 提供（Windows 上经
-//!   `OinkInput` 服务），本 crate 只决定两层的先后与状态合成。macOS 目前没有机器级（[`NoMachineLayer`]）。
+//!   `MeldowInput` 服务），本 crate 只决定两层的先后与状态合成。macOS 目前没有机器级（[`NoMachineLayer`]）。
 
 use std::process::ExitCode;
 
@@ -281,7 +281,7 @@ pub const AUTOSTART_ARG: &str = "--autostart";
 
 /// Windows entry-to-resident handoff only. macOS uses its current launch Apple
 /// event; an inherited environment value cannot describe a later manual launch.
-pub const LOGIN_LAUNCH_ENV: &str = "OINK_LAUNCHED_AT_LOGIN";
+pub const LOGIN_LAUNCH_ENV: &str = "MELDOW_LAUNCHED_AT_LOGIN";
 
 /// 本次是否由系统的登录项启动。**macOS 上必须在应用完成启动的回调里调用**（Tauri 的 `setup`），
 /// 原因见 `macos::launched_as_login_item`。
@@ -304,7 +304,7 @@ pub fn handle_autostart_arg() -> Option<ExitCode> {
     match spawned {
         Ok(_) => Some(ExitCode::SUCCESS),
         Err(error) => {
-            eprintln!("Oink login UI launch failed: {error}");
+            eprintln!("Meldow login UI launch failed: {error}");
             Some(ExitCode::FAILURE)
         }
     }
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn login_respawn_has_no_arguments_and_carries_the_hidden_start_marker() {
-        let exe = std::path::Path::new("installed/Oink/oink.exe");
+        let exe = std::path::Path::new("installed/Meldow Workspace/meldow.exe");
         let command = login_command(exe);
         assert_eq!(command.get_program(), exe);
         assert_eq!(command.get_args().count(), 0);

@@ -283,7 +283,7 @@ fn start() -> Option<Worker> {
                 let Ok(module) = GetModuleHandleW(None) else {
                     return;
                 };
-                let class = w!("OinkSourceForegroundCapture");
+                let class = w!("MeldowSourceForegroundCapture");
                 let wc = WNDCLASSW {
                     lpfnWndProc: Some(procedure),
                     hInstance: module.into(),
@@ -294,7 +294,7 @@ fn start() -> Option<Worker> {
                 let Ok(window) = CreateWindowExW(
                     WS_EX_TOOLWINDOW,
                     class,
-                    w!("Oink input capture"),
+                    w!("Meldow input capture"),
                     WS_POPUP,
                     0,
                     0,

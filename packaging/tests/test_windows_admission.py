@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -65,3 +66,36 @@ class WindowsAdmission(unittest.TestCase):
             binary = identity['binaries'][role] + '.exe'
             self.assertIn(binary, receipt['components'])
             self.assertIn('"' + binary + '"', installer)
+
+    def test_permission_checks_match_the_installed_service_and_firewall_rules(self):
+        identity = json.loads((ROOT / 'packaging/identity.json').read_text())
+        package = ET.parse(ROOT / 'packaging/windows/Package.wxs')
+        native = (ROOT / 'crates/oink-agent/src/windows_permissions/native.rs').read_text()
+        self.assertIn(f'w!("{identity["windows"]["service_name"]}")', native)
+        self.assertEqual(package.find('.//{*}ServiceInstall').get('Name'), '$(var.ServiceName)')
+        numbers = {'tcp': 6, 'udp': 17}
+        rules = package.findall('.//{*}FirewallException')
+        self.assertEqual({rule.attrib['Protocol'] for rule in rules}, set(numbers))
+        for rule in rules:
+            name = rule.attrib['Name'].replace('$(var.ProductName)', identity['name'])
+            self.assertIn(f'("{name}", {numbers[rule.attrib["Protocol"]]})', native)
+
+    def test_microphone_progress_and_ownership_are_shared_only_by_this_installer_and_agent(self):
+        identity = json.loads((ROOT / 'packaging/identity.json').read_text())
+        win = identity['windows']
+        plugin = ROOT / 'crates/oink-agent/src/microphone_plugin'
+        query = (plugin / 'windows_query.rs').read_text().casefold()
+        progress = (plugin / 'windows.rs').read_text()
+        script = (ROOT / 'packaging/windows/Microphone.ps1').read_text()
+        bootstrap = (ROOT / 'packaging/windows/MicrophoneBootstrap.ps1').read_text()
+        key = win['registry_key'].casefold()
+        self.assertIn(rf"'hklm:\{key}\microphone'", script.casefold())
+        self.assertIn(f"createsubkey('{key}'", script.casefold())
+        for leaf in ('Microphone', 'MicrophoneRestartRequired'):
+            self.assertIn(f'r"{key}\\{leaf}"'.casefold(), query)
+        progress_dir = identity['name'] + 'MicrophoneProgress'
+        for writer in (script, bootstrap):
+            self.assertIn("'" + progress_dir + "'", writer)
+        self.assertIn('"' + progress_dir + '/status.json"', progress)
+        self.assertIn(win['install_directory'] + r'\AudioPlugin\VBCABLE_Driver_Pack45.zip', script)
+        self.assertIn(win['install_directory'] + '\\' + identity['binaries']['agent'] + '.exe', bootstrap)

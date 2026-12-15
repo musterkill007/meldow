@@ -9,7 +9,7 @@
 //! - 注入：见 [`inject`]。键码：HID ↔ Set 1 扫描码，见 [`keymap`]。
 //! - 手感设置：见 [`settings`]。
 //! - 坐标：物理像素（进程 PMv2；做不到时在本模块的线程与调用里临时切换线程 DPI 上下文）。
-//! - 权限：产品后台由 OinkInput 复制交互用户 token 并设置 UIAccess；无需签名。
+//! - 权限：产品后台由 MeldowInput 复制交互用户 token 并设置 UIAccess；无需签名。
 //!   普通 token 的低级 hook 无法稳定采集高完整性窗口。UIAccess 后台只在 Default 采集，
 //!   安全桌面立即收回本机来源并释放已转发按压；现有 SYSTEM helper 的注入职责不变。
 
@@ -244,7 +244,7 @@ impl InputBackend for WinInput {
     fn reset_user_idle(&self) -> Result<bool, InputError> {
         use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_MOVE;
         self.declare_user_activity()?;
-        // Use the same protected-install OinkInput service path as routed input.
+        // Use the same protected-install MeldowInput service path as routed input.
         // Tagged zero displacement; idle/lock behavior awaits Windows hardware verification.
         send(&[inject::mouse(0, 0, 0, MOUSEEVENTF_MOVE)]).map(|()| true)
     }
