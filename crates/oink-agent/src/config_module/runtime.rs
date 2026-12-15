@@ -372,6 +372,7 @@ impl Owner {
             members: state.roster().members().map(|m| m.device).collect(),
             layout: layout.clone(),
             owners: owners.clone(),
+            live_owners: owners.clone(),
             layout_source: value.source().map_err(|e| fail(&e))?,
             version: version.clone(),
             paused: false,

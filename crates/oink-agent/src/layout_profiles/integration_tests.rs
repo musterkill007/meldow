@@ -1689,6 +1689,21 @@ async fn pairing_visibility_matrix(source_count: usize, target_count: usize) {
         }
         let before_source: crate::api::Layout = call(&nodes[0], Request::Layout).await;
         let before_target: crate::api::Layout = call(&nodes[source_count], Request::Layout).await;
+        for (before, idx, custom) in [
+            (&before_source, 0, selection & 1 != 0),
+            (&before_target, source_count, selection & 2 != 0),
+        ] {
+            let second = before
+                .geometry
+                .screens
+                .iter()
+                .find(|screen| screen.key.device.0 == nodes[idx].id() && screen.key.display == "second")
+                .unwrap();
+            assert_eq!(
+                second.hidden, custom,
+                "the owner must have applied the selected visibility before pairing"
+            );
+        }
         let completed_joins = lock(&nodes[source_count].inner.profiles.data)
             .catalog
             .as_ref()
@@ -1726,6 +1741,7 @@ async fn pairing_visibility_matrix(source_count: usize, target_count: usize) {
                 .chain(&before_target.geometry.screens)
             {
                 let screen = after.geometry.screens.iter().find(|s| s.key == before.key).unwrap();
+                assert!(!screen.visibility_pending);
                 assert_eq!(screen.hidden, before.hidden, "pairing changed per-screen visibility");
                 assert_eq!(screen.device_disabled, before.device_disabled);
                 assert!(screen.online);

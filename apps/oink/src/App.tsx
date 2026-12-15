@@ -20,7 +20,7 @@ import { Arrangement, type ScreenMove } from './arrange/Arrangement';
 import type { DeviceKey, Rect } from './api/types';
 import { bounds, overlaps, type Screen } from './arrange/geometry';
 import { useHistory } from './arrange/useHistory';
-import { RENDER_SCALE, renderLayout, layoutPlacements, presentScreens, visibleScreens } from './arrange/adapter';
+import { RENDER_SCALE, renderLayout, layoutPlacements, presentScreens, visibleScreens, hasScreenVisibility } from './arrange/adapter';
 import { effectiveSystemSync, LayoutProfileFailure, type ArrangementSnapshot, type CommitRequest, type LayoutOperation, type OperationReply, type PreviewReply, type ProfileSummary } from './api/layoutProfiles';
 import { nativeLayout, profileErrorText, profileName, sameArrangement } from './arrange/snapshot';
 import { runOperation } from './arrange/operations';
@@ -625,20 +625,24 @@ export function App() {
     };
     const accessibilityGrant = useGrant(grant, openPermissionSettings);
     // A screen is hidden by its own bit or by its device's screen sharing being off.
-    const menuScreens = (geometry?.geometry.screens ?? []).map(s => {
-        const sharing = history.value?.screen_shared?.find(d => d.device === s.key.device);
-        const own = history.value?.disabled.find(d => d.screen.device === s.key.device && d.screen.display === s.key.display)?.disabled ?? s.hidden;
-        return { id: `${s.key.device}:${s.key.display}`, key: s.key, device: s.key.device, name: s.display.name, hidden: own || (sharing ? !sharing.shared : s.device_disabled) };
-    });
+    const menuScreens = (geometry?.geometry.screens ?? [])
+        .filter(s => hasScreenVisibility(s, devices.find(d => d.id === s.key.device)?.group))
+        .map(s => {
+            const sharing = history.value?.screen_shared?.find(d => d.device === s.key.device);
+            const own = history.value?.disabled.find(d => d.screen.device === s.key.device && d.screen.display === s.key.display)?.disabled ?? s.hidden;
+            return { id: `${s.key.device}:${s.key.display}`, key: s.key, device: s.key.device, name: s.display.name, hidden: own || (sharing ? !sharing.shared : s.device_disabled) };
+        });
     const hiddenScreens = new Map<string, number>();
     for (const s of menuScreens) if (s.hidden) hiddenScreens.set(s.device, (hiddenScreens.get(s.device) ?? 0) + 1);
+    const screenEditPending = (id: string) => savingLayout
+        || !!geometry?.geometry.screens.some(s => s.key.device === id && s.visibility_pending);
     const menu: Omit<SideContextMenuProps, 'children'> = {
         devices, screens: menuScreens,
-        screenEditPending: savingLayout,
+        screenEditPending,
         onHideScreen: id => {
             const present = history.value;
             const key = menuScreens.find(s => s.id === id)?.key;
-            if (!present || !key || savingLayout) return;
+            if (!present || !key || screenEditPending(key.device)) return;
             const patch = { screen: key, disabled: true };
             const disabled = [...present.disabled.filter(d => d.screen.device !== key.device || d.screen.display !== key.display), patch];
             void commitEdit({ ...present, disabled }, tr('隐藏此屏幕'), undefined,
@@ -647,9 +651,10 @@ export function App() {
         // Hiding all turns the device's screen sharing off; showing all turns it back on and
         // clears every per-screen hidden bit of the device, as one undoable edit.
         onScreensHidden: (id, hidden) => {
+            if (screenEditPending(id)) return;
             if (hidden) { changeShare(id, 'screen', 'disabled'); return; }
             const present = history.value;
-            if (!present || savingLayout) return;
+            if (!present) return;
             const patches = present.disabled.filter(d => d.screen.device === id && d.disabled).map(d => ({ screen: d.screen, disabled: false }));
             const sharedNow = present.screen_shared?.find(d => d.device === id)?.shared;
             const off = sharedNow === false || (sharedNow === undefined && devices.find(d => d.id === id)?.screen === 'disabled');

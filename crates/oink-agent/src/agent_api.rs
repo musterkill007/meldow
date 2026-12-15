@@ -646,7 +646,12 @@ pub(crate) fn display_fact(f: &dto::DisplayFact) -> Option<oink_foundation::disp
     })
 }
 
-pub(crate) fn geometry(node: &Node, layout: &dl::Layout) -> LayoutGeometry {
+fn geometry(node: &Node, layout: &dl::Layout, applied: Option<&crate::config_module::AppliedState>) -> LayoutGeometry {
+    // Input can attach before the owner sends its screen preferences. Read
+    // reachability only once so every display of a computer agrees.
+    let online = node.online_set();
+    let empty = Default::default();
+    let (owners, live) = applied.map_or((&empty, &empty), |a| (a.owners.as_ref(), a.live_owners.as_ref()));
     let os: std::collections::HashMap<DeviceId, String> = node
         .known_facts()
         .into_iter()
@@ -659,8 +664,9 @@ pub(crate) fn geometry(node: &Node, layout: &dl::Layout) -> LayoutGeometry {
         .collect();
     layout_geometry(
         layout,
-        &node.layout_owners(),
-        |d| node.online_set().contains(d),
+        owners,
+        live,
+        |d| online.contains(d),
         |id| {
             let display = node.device_facts(id.device).and_then(|f| {
                 f.displays()
@@ -680,14 +686,14 @@ pub(crate) fn geometry(node: &Node, layout: &dl::Layout) -> LayoutGeometry {
 }
 
 pub(crate) fn layout_api(node: &Node) -> ApiResult<Layout> {
-    let (layout, v, _) = node.layout();
+    let (layout, v, applied) = node.layout_snapshot();
     Ok(Layout {
         revision: v.revision,
         source: match v.source {
             Source::Default => LayoutSource::Default,
             Source::Manual => LayoutSource::Manual,
         },
-        geometry: geometry(node, &layout),
+        geometry: geometry(node, &layout, applied.as_deref()),
     })
 }
 
@@ -1348,20 +1354,21 @@ impl AgentApi for Node {
 
     fn preview_move_screen(&self, screen: ScreenKey, origin: Point) -> ApiResult<Option<LayoutGeometry>> {
         check_point(origin)?;
-        let l = Node::layout(self).0;
+        let (l, _, applied) = self.layout_snapshot();
         let id = screen_id(&screen);
         if l.screen(&id).is_none() {
             return Err(not_found("没有这块屏幕"));
         }
-        Ok(l.preview_move(&id, origin).map(|l| geometry(self, &l)))
+        Ok(l.preview_move(&id, origin)
+            .map(|l| geometry(self, &l, applied.as_deref())))
     }
 
     fn preview_move_device(&self, device: DeviceKey, delta: Point) -> ApiResult<Option<LayoutGeometry>> {
         check_point(delta)?;
-        Ok(Node::layout(self)
-            .0
+        let (layout, _, applied) = self.layout_snapshot();
+        Ok(layout
             .preview_move_device(device.0, delta)
-            .map(|l| geometry(self, &l)))
+            .map(|l| geometry(self, &l, applied.as_deref())))
     }
 
     fn move_screen(&self, screen: ScreenKey, origin: Point) -> ApiResult<Layout> {

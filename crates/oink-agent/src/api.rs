@@ -611,6 +611,10 @@ pub struct Screen {
     pub hidden: bool,
     /// Visible/editable placement whose device cannot be a focus target.
     pub device_disabled: bool,
+    /// Cached geometry is still usable offline. On reconnect the owner must
+    /// report visibility before the canvas presents these screens as live.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub visibility_pending: bool,
     /// 所属设备当前是否已连接：`true` 画成亮屏，`false` 画成熄屏（传送门计算时视为不存在）。
     pub online: bool,
 }
@@ -702,10 +706,11 @@ impl From<dl::SizeSource> for SizeSource {
 pub fn layout_geometry(
     layout: &dl::Layout,
     owners: &std::collections::BTreeMap<DeviceId, dl::OwnerLayoutPreferences>,
+    live_owners: &std::collections::BTreeMap<DeviceId, dl::OwnerLayoutPreferences>,
     online: impl Fn(&DeviceId) -> bool,
     meta: impl Fn(&dl::ScreenId) -> Option<ScreenMeta>,
 ) -> LayoutGeometry {
-    let view = layout.view(owners, online);
+    let view = layout.view(owners, |id| online(id) && live_owners.contains_key(id));
     let screens: Vec<Screen> = view
         .screens
         .iter()
@@ -754,6 +759,7 @@ pub fn layout_geometry(
                     .remote_gain,
                 hidden: !v.enabled,
                 device_disabled: owners.get(&v.id.device).is_some_and(|owner| !owner.screen_shared),
+                visibility_pending: !live_owners.contains_key(&v.id.device),
                 online: v.online,
             })
         })

@@ -135,7 +135,7 @@ export interface SideContextMenuProps {
     onHideScreen: (id: string) => void;
     /** Device menu: hide all of its screens, or show them all again when any is hidden. */
     onScreensHidden: (deviceId: string, hidden: boolean) => void;
-    screenEditPending?: boolean;
+    screenEditPending?: (deviceId: string) => boolean;
     requests: IncomingRequest[];
     nearby: Peer[];
     onShare: (id: string, kind: ShareKind, value: ShareValue) => void;
@@ -165,7 +165,7 @@ export interface SideContextMenuProps {
     children: ReactNode;
     standalone?: boolean;
 }
-export function SideContextMenu({ devices, screens = [], onHideScreen, onScreensHidden, screenEditPending = false, requests, nearby, onShare, onMicrophone, onGrantPermission, onGameMode, onPause, onLeave, onEditAddress, onExtendScreen, onStopExtendScreen, activeExtendedScreens, extendScreenStatus, displayRole, displayAccess, displayAccessSaving, onDisplayAccess, onShowWindow, onAbout, onQuit, onAccept, onReject, onPair, onBlock, onOpenChange, children, standalone = false }: SideContextMenuProps) {
+export function SideContextMenu({ devices, screens = [], onHideScreen, onScreensHidden, screenEditPending, requests, nearby, onShare, onMicrophone, onGrantPermission, onGameMode, onPause, onLeave, onEditAddress, onExtendScreen, onStopExtendScreen, activeExtendedScreens, extendScreenStatus, displayRole, displayAccess, displayAccessSaving, onDisplayAccess, onShowWindow, onAbout, onQuit, onAccept, onReject, onPair, onBlock, onOpenChange, children, standalone = false }: SideContextMenuProps) {
     const [ctx, setCtx] = useState<Ctx | null>(null);
     const [open, setOpenState] = useState(false);
     const ctxRef = useRef<Ctx | null>(null);
@@ -228,7 +228,7 @@ export function SideContextMenu({ devices, screens = [], onHideScreen, onScreens
         body = <Fragment key={`${tray ? 'tray' : 'device'}:${d.id}`}>
           {ro ? <><MenuItem icon="edit" onSelect={() => onEditAddress(d.id)}>{tr('编辑 IP')}</MenuItem>{displayPermission}<MenuSeparator/>{leaveItem}</> : <>
             <MenuItem icon={locked ? UnlockIcon : 'lock'} disabled={unavailable('screen')} onSelect={() => onShare(d.id, 'screen', locked ? 'shared' : 'locked')}>{locked ? tr('解锁指针') : tr('锁定指针')}</MenuItem>
-            <MenuItem icon={anyHidden ? 'eye' : EyeOffIcon} disabled={unavailable('screen') || screenEditPending} onSelect={() => onScreensHidden(d.id, !anyHidden)}>{anyHidden ? tr('显示全部屏幕') : tr('隐藏全部屏幕')}</MenuItem>
+            <MenuItem icon={anyHidden ? 'eye' : EyeOffIcon} disabled={unavailable('screen') || screenEditPending?.(d.id)} onSelect={() => onScreensHidden(d.id, !anyHidden)}>{anyHidden ? tr('显示全部屏幕') : tr('隐藏全部屏幕')}</MenuItem>
             {!self && activeExtendedScreens?.has(d.id) && onStopExtendScreen
               ? <MenuItem icon={glyph('screen')} onSelect={() => onStopExtendScreen(d.id)}>{tr('停止扩展屏')}</MenuItem>
               : !self && participant && onExtendScreen && <MenuItem icon={glyph('screen')}
@@ -274,7 +274,7 @@ export function SideContextMenu({ devices, screens = [], onHideScreen, onScreens
     }
     else if (screen) {
         body = <Fragment key={`screen:${screen.id}`}>
-          <MenuItem icon={EyeOffIcon} disabled={screenEditPending} onSelect={() => onHideScreen(screen.id)}>{tr('隐藏此屏幕')}</MenuItem>
+          <MenuItem icon={EyeOffIcon} disabled={screenEditPending?.(screen.device)} onSelect={() => onHideScreen(screen.id)}>{tr('隐藏此屏幕')}</MenuItem>
         </Fragment>;
     }
     else if (request) {

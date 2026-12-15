@@ -887,16 +887,12 @@ impl Node {
             is_local: focus.holder == self.id(),
         })
     }
-    pub(crate) fn layout_owners(
-        &self,
-    ) -> std::sync::Arc<std::collections::BTreeMap<DeviceId, oink_display::layout::OwnerLayoutPreferences>> {
-        self.inner
-            .group
-            .get()
-            .map(|group| group.applied().owners.clone())
-            .unwrap_or_default()
-    }
     pub fn layout(&self) -> (Layout, Version, bool) {
+        let (layout, version, _) = self.layout_snapshot();
+        (layout, version, false)
+    }
+    /// Keep geometry and the owner preferences that produced it on the same publication.
+    pub(crate) fn layout_snapshot(&self) -> (Layout, Version, Option<Arc<crate::config_module::AppliedState>>) {
         let applied = self.inner.group.get().map(|g| g.applied());
         let version = Version {
             revision: applied
@@ -907,9 +903,9 @@ impl Node {
             }),
         };
         (
-            applied.map_or_else(Layout::default, |a| (*a.layout).clone()),
+            applied.as_ref().map_or_else(Layout::default, |a| (*a.layout).clone()),
             version,
-            false,
+            applied,
         )
     }
     pub fn online_set(&self) -> std::collections::BTreeSet<DeviceId> {

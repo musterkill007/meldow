@@ -83,17 +83,23 @@ export function layoutPlacements(layout: Layout, screens: Screen[]): Placement[]
   });
 }
 
+// Keep offline placements available, but never present default visibility as a live owner decision.
+export function hasScreenVisibility(screen: { visibility_pending?: boolean }, group?: Device['group']): boolean {
+  return !screen.visibility_pending || group === 'offline';
+}
+
 /** View-time exclusion only: keep native geometry, profiles and hidden bits intact.
  * Missing AX also excludes a computer from edit/compaction targets. Permission
  * changes never compact or save; native controllability already gates routing. */
 export function visibleScreens(
   screens: Screen[],
   layout: Layout | null,
-  devices: ReadonlyArray<Pick<Device, 'id' | 'screenSharing' | 'screen' | 'paused' | 'accessibilityMissing'>>,
+  devices: ReadonlyArray<Pick<Device, 'id' | 'screenSharing' | 'screen' | 'paused' | 'accessibilityMissing'> & Partial<Pick<Device, 'group'>>>,
 ): Screen[] {
   return screens.filter(screen => {
     const owner = devices.find(device => device.id === screen.device);
     const backend = layout?.geometry.screens.find(item => `${item.key.device}:${item.key.display}` === screen.id);
+    if (backend && !hasScreenVisibility(backend, owner?.group)) return false;
     return !owner?.accessibilityMissing && !owner?.paused && owner?.screenSharing !== false && owner?.screen !== 'disabled' && !backend?.hidden && !backend?.device_disabled;
   });
 }

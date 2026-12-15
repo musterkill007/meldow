@@ -1617,6 +1617,49 @@ async fn offline_presence_records_local_disconnect_time_and_survives_reload() {
     }
 }
 
+#[test]
+fn online_input_does_not_make_unconfirmed_screens_live() {
+    use oink_display::layout::{OwnerLayoutPreferences, ScreenPreference};
+    let peer = identities(1)[0].id();
+    let layout = Layout::auto(&[(peer, vec![display("second")])]);
+    let missing = BTreeMap::new();
+    let mut prefs = OwnerLayoutPreferences::default();
+    prefs.screens.insert(
+        "second".into(),
+        ScreenPreference {
+            enabled: false,
+            ..Default::default()
+        },
+    );
+    let confirmed = BTreeMap::from([(peer, prefs)]);
+    let project = |drawing: &BTreeMap<_, _>, live: &BTreeMap<_, _>, attached: bool| {
+        let result = crate::api::layout_geometry(
+            &layout,
+            drawing,
+            live,
+            |_| attached,
+            |_| {
+                Some(crate::api::ScreenMeta {
+                    device_name: "peer".into(),
+                    os: crate::api::Os::Windows,
+                    display: None,
+                })
+            },
+        );
+        assert_eq!(result.screens.len(), 1);
+        result.screens.into_iter().next().unwrap()
+    };
+    let pending = project(&missing, &missing, true);
+    assert!(!pending.online, "input arrived before the owner's screen settings");
+    assert!(pending.visibility_pending);
+    let cached = project(&confirmed, &missing, true);
+    assert!(cached.hidden && !cached.online && cached.visibility_pending);
+    let arrived = project(&confirmed, &confirmed, true);
+    assert!(arrived.hidden && arrived.online && !arrived.visibility_pending);
+    let detached = project(&confirmed, &confirmed, false);
+    assert!(detached.hidden && !detached.online && !detached.visibility_pending);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn offline_layout_retains_cached_visibility_without_routing_authority() {
     let nodes = start(same_group(2)).await;
@@ -1701,7 +1744,8 @@ async fn offline_layout_retains_cached_visibility_without_routing_authority() {
             let geometry = crate::api::layout_geometry(
                 &applied.layout,
                 &applied.owners,
-                |_| false,
+                &applied.live_owners,
+                |_| true,
                 |_| {
                     Some(crate::api::ScreenMeta {
                         device_name: "Remote".into(),
@@ -1711,7 +1755,7 @@ async fn offline_layout_retains_cached_visibility_without_routing_authority() {
                 },
             );
             let screen = geometry.screens.iter().find(|s| s.key.device == peer.into()).unwrap();
-            assert!(screen.hidden && screen.device_disabled && !screen.online);
+            assert!(screen.hidden && screen.device_disabled && !screen.online && screen.visibility_pending);
             let retained = applied.owners.get(&peer);
             let hidden = retained
                 .and_then(|o| o.screens.get("retained"))

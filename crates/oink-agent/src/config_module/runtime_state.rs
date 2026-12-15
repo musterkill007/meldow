@@ -410,6 +410,7 @@ impl Owner {
             members: members.clone(),
             layout: layout.clone(),
             owners: drawing_owners.clone(),
+            live_owners: owners,
             layout_source: value.source().map_err(internal)?,
             version: version.clone(),
             paused,

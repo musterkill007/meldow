@@ -254,3 +254,15 @@ it('excludes missing AX at view time and restores all geometry without changing 
     expect(restored[0]).toEqual(shown[0]);
     expect(value).toEqual(before);
 });
+
+it('keeps a joining display out of the live canvas until its owner publishes visibility', () => {
+    const peer = { id: 'computer', group: 'online' as const, screen: 'shared' as const };
+    const pending = layout([{ ...screen('b', { x: 1000, y: -200, w: 800, h: 500 }), online: false, visibility_pending: true }]);
+    const geometry = renderLayout(pending, {}, [placement]);
+    expect(visibleScreens(geometry, pending, [peer])).toEqual([]);
+    expect(visibleScreens(geometry, pending, [{ ...peer, group: 'offline' }])).toEqual(geometry);
+    expect(pending.geometry.screens[0].hidden).toBe(false);
+    const received = { ...pending.geometry.screens[0], online: true, visibility_pending: false };
+    expect(visibleScreens(geometry, layout([{ ...received, hidden: true }]), [peer])).toEqual([]);
+    expect(visibleScreens(geometry, layout([received]), [peer])).toEqual(geometry);
+});

@@ -108,6 +108,17 @@ it('hides all screens while none is hidden', async () => {
   expect(handlers.onScreensHidden).toHaveBeenCalledWith('remote', true);
 });
 
+it.each(['remote', 'other'])('only blocks visibility commands for the owner still syncing (%s)', async syncing => {
+  const handlers = menu({
+    target: 'device:remote', screenEditPending: id => id === syncing,
+    screens: [{ id: 'remote:1', device: 'remote', name: 'Display 1', hidden: false }],
+  });
+  const item = await screen.findByRole('menuitem', { name: 'Hide all screens' });
+  expect(item.getAttribute('aria-disabled') === 'true').toBe(syncing === 'remote');
+  fireEvent.click(item);
+  expect(handlers.onScreensHidden).toHaveBeenCalledTimes(syncing === 'remote' ? 0 : 1);
+});
+
 it('offers only hiding on a screen', async () => {
   const handlers = menu({ target: 'screen:remote:1', screens: [{ id: 'remote:1', device: 'remote', name: 'Display 1', hidden: false }] });
   expect(await items()).toEqual(['Hide this screen']);

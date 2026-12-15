@@ -83,6 +83,8 @@ pub struct AppliedState {
     pub layout: Arc<Layout>,
     /// Drawing preferences include retained offline owners; routing uses RouterLayout.
     pub owners: Arc<BTreeMap<DeviceId, OwnerLayoutPreferences>>,
+    /// The same live preferences as RouterLayout, before adding offline drawing data.
+    pub live_owners: Arc<BTreeMap<DeviceId, OwnerLayoutPreferences>>,
     pub layout_source: dto::LayoutSource,
     pub version: dto::ConfigVersion,
     pub paused: bool,

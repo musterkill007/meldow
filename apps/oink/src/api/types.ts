@@ -157,6 +157,7 @@ export interface Screen {
   remote_gain?: number;
   hidden: boolean;
   device_disabled: boolean;
+  visibility_pending?: boolean;
 
   online: boolean;
 }
