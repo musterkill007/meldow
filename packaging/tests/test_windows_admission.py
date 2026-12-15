@@ -1,4 +1,5 @@
 """Cross-language contract for the protected MSI authorization record."""
+import json
 from pathlib import Path
 import re
 import unittest
@@ -25,15 +26,42 @@ class WindowsAdmission(unittest.TestCase):
         self.assertIn('admission::matches(record, code, hash, remove, remove_hash)', maintenance)
 
     def test_worker_and_post_stop_ca_cover_the_same_product_roles(self):
-        identity = __import__('json').loads((ROOT / 'packaging/identity.json').read_text())
+        identity = json.loads((ROOT / 'packaging/identity.json').read_text())
         worker = (ROOT / 'crates/oink-winsvc/src/platform/update/worker.rs').read_text()
         ca = (ROOT / 'packaging/windows/InstallerCA.cpp').read_text()
         scan = worker[worker.index('fn product_processes('):worker.index('fn inherited_lock(')]
         binaries = {identity['binaries'][r] + '.exe' for r in ('ui', 'agent', 'service', 'crash_collector')}
-        self.assertEqual(set(re.findall(r'"(oink[\w.-]*\.exe)"', scan)), binaries)
+        self.assertEqual(set(re.findall(r'"([\w.-]+\.exe)"', scan)), binaries)
         self.assertIn('{ID_UI, ID_AGENT, ID_SERVICE_EXE, ID_CRASH_COLLECTOR}', ca)
         preflight = ca[ca.index('UINT __stdcall CheckProtectedState('):ca.index('UINT __stdcall CleanupMaintenance(')]
         self.assertNotIn('clients_quiescent', preflight)
         package = (ROOT / 'packaging/windows/Package.wxs').read_text()
         self.assertIn('Action="CheckQuiescence" After="StopServices"', package)
         self.assertNotIn('MaintenanceGuard', package)
+
+    def test_installation_owner_matches_the_service_and_update_receipt(self):
+        identity = json.loads((ROOT / 'packaging/identity.json').read_text())
+        win = identity['windows']
+        svc = ROOT / 'crates/oink-winsvc/src/platform'
+        native = (svc / 'mod.rs').read_text()
+        prelogin = (svc / 'prelogin.rs').read_text()
+        installer = (svc / 'update/msi.rs').read_text()
+        receipt = json.loads((ROOT / 'packaging/tests/fixtures/windows-receipt.json').read_text())
+        autostart = (ROOT / 'crates/oink-autostart/src/windows.rs').read_text()
+        self.assertEqual(receipt['product'], identity['name'])
+        self.assertEqual(receipt['upgrade_code'], win['upgrade_code'])
+        self.assertIn(f'const UPGRADE: &str = "{win["upgrade_code"]}"', installer)
+        self.assertIn(f'const PRODUCT_NAME: &str = "{identity["name"]}"', installer)
+        self.assertIn(f'const SERVICE_NAME: &str = "{win["service_name"]}"', native)
+        self.assertIn((win['registry_key'] + r'\Prelogin').lower(), native.lower())
+        self.assertIn(f'path.join("{win["install_directory"]}")', (svc / 'security.rs').read_text())
+        self.assertIn(f'const MACHINE_DIRECTORY: &str = "{identity["data_directory"]}"', prelogin)
+        self.assertIn(f'const RUN_VALUE: &str = "{win["run_value"]}"', prelogin)
+        self.assertIn(f'w!("{win["run_value"]}")', autostart)
+        self.assertIn(f'"{identity["binaries"]["ui"]}.exe"', autostart)
+        self.assertNotIn(identity['data_directory'].lower(), ('oink', 'meldow'))
+        self.assertNotEqual(win['upgrade_code'].upper(), '4D39E4BE-6792-4CD6-B344-A5E95A270EA6')
+        for role in ('ui', 'agent', 'service', 'update_worker', 'crash_collector'):
+            binary = identity['binaries'][role] + '.exe'
+            self.assertIn(binary, receipt['components'])
+            self.assertIn('"' + binary + '"', installer)

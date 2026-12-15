@@ -13,14 +13,15 @@ use std::{
     ptr,
 };
 use windows_sys::Win32::{Foundation::ERROR_NO_MORE_ITEMS, System::ApplicationInstallationAndServicing::*};
-const UPGRADE: &str = "4D39E4BE-6792-4CD6-B344-A5E95A270EA6";
+const PRODUCT_NAME: &str = "Meldow";
+const UPGRADE: &str = "1ED60DD6-576F-4C76-BEEF-8AFB22B71F7A";
 const FILES: &[&str] = &[
-    "oink.exe",
-    "oink-agent.exe",
-    "oink-service.exe",
-    "oink-update-worker.exe",
+    "meldow.exe",
+    "meldow-agent.exe",
+    "meldow-service.exe",
+    "meldow-update-worker.exe",
     "installed.json",
-    "oink-build.json",
+    "meldow-build.json",
     "report-manifest.json",
 ];
 const AUDIO_DRIVER_ARCHIVE: &str = "AudioPlugin/VBCABLE_Driver_Pack45.zip";
@@ -88,6 +89,11 @@ pub(super) struct Receipt {
     pub components: Vec<String>,
     pub signature: String,
 }
+impl Receipt {
+    pub(super) fn belongs_to_product(&self) -> bool {
+        self.schema == 1 && self.product == PRODUCT_NAME && self.upgrade_code == UPGRADE
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Inventory {
@@ -106,7 +112,10 @@ pub(super) fn installed_inventory(receipt: &Receipt, product_code: String) -> Re
         .map(|name| (name.to_string(), root.join(name)))
         .collect();
     if receipt.collector_included {
-        paths.insert("oink-crash-collector.exe".into(), root.join("oink-crash-collector.exe"));
+        paths.insert(
+            "meldow-crash-collector.exe".into(),
+            root.join("meldow-crash-collector.exe"),
+        );
     }
     // Older installations may predate the bundled optional driver. Capture its
     // installed hash when present for this first-install rollback baseline.
@@ -287,7 +296,7 @@ pub(super) fn local_metadata(path: &Path, length: u64, sha256: String) -> Result
         .into_iter()
         .map(|row| Ok((string(&row, 1)?, string(&row, 2)?)))
         .collect::<Result<_, Error>>()?;
-    if properties.get("ProductName").map(String::as_str) != Some("Oink")
+    if properties.get("ProductName").map(String::as_str) != Some(PRODUCT_NAME)
         || properties.get("UpgradeCode").map(|v| v.trim_matches(['{', '}'])) != Some(UPGRADE)
     {
         return Err(Error::WrongProduct);
@@ -370,7 +379,7 @@ pub(super) fn inspect(
         .map(|row| Ok((string(&row, 1)?, string(&row, 2)?)))
         .collect::<Result<_, Error>>()?;
     let product_code = properties.get("ProductCode").ok_or(Error::Metadata)?.clone();
-    if properties.get("ProductName").map(String::as_str) != Some("Oink")
+    if properties.get("ProductName").map(String::as_str) != Some(PRODUCT_NAME)
         || properties.get("UpgradeCode").map(|s| s.trim_matches(['{', '}'])) != Some(UPGRADE)
         || properties.get("ProductVersion")
             != Some(&format!(
@@ -430,14 +439,13 @@ pub(super) fn inspect(
                 signature::verify(&output, pins)?;
             } else if name == "installed.json" {
                 let receipt: Receipt = oink_update::feed::strict_json(&bytes)?;
-                if receipt.schema != 1
-                    || receipt.product != "Oink"
+                if !receipt.belongs_to_product()
                     || receipt.build != expected_build
                     || receipt.source_tree_sha256 != release.source_tree_sha256
                     || receipt.version != release.version
                     || receipt.minimum_windows_build != release.minimum_windows_build
                     || !receipt.updater_included
-                    || receipt.collector_included != names.contains("oink-crash-collector.exe")
+                    || receipt.collector_included != names.contains("meldow-crash-collector.exe")
                     || receipt
                         .components
                         .iter()
@@ -450,7 +458,6 @@ pub(super) fn inspect(
                             .collect()
                     || receipt.architecture != "x64"
                     || receipt.protocol_baseline != 1
-                    || receipt.upgrade_code != UPGRADE
                 {
                     return Err(Error::Metadata);
                 }
@@ -493,6 +500,20 @@ fn valid_product_code(code: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn installed_receipts_are_bound_to_their_product_and_upgrade_family() {
+        let original: Receipt = serde_json::from_str(include_str!(
+            "../../../../../packaging/tests/fixtures/windows-receipt.json"
+        ))
+        .unwrap();
+        assert!(original.belongs_to_product());
+        let mut foreign = original.clone();
+        foreign.product = "Oink".into();
+        assert!(!foreign.belongs_to_product());
+        foreign = original;
+        foreign.upgrade_code = "4D39E4BE-6792-4CD6-B344-A5E95A270EA6".into();
+        assert!(!foreign.belongs_to_product());
+    }
     fn local_fixture(path: &Path, name: &str, template: &str) {
         let mut database = 0;
         // SAFETY: isolated test MSI, CREATE mode; never an installed product.
@@ -533,7 +554,7 @@ mod tests {
     fn local_preflight_extracts_optional_binary_notes_without_installing() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("notes.msi");
-        local_fixture(&path, "Oink", "x64;1033");
+        local_fixture(&path, PRODUCT_NAME, "x64;1033");
         assert!(local_metadata(&path, 123, "b".repeat(64)).unwrap().notes.is_none());
         let notes = root.path().join("notes.json");
         std::fs::write(
@@ -574,9 +595,10 @@ mod tests {
     fn local_msi_preflight_reads_real_database_and_rejects_other_product_architecture_or_damage() {
         let root = tempfile::tempdir().unwrap();
         for (name, template, error) in [
-            ("Oink", "x64;1033", None),
+            (PRODUCT_NAME, "x64;1033", None),
+            ("Oink", "x64;1033", Some(Error::WrongProduct)),
             ("Other", "x64;1033", Some(Error::WrongProduct)),
-            ("Oink", "Arm64;1033", Some(Error::WrongArchitecture)),
+            (PRODUCT_NAME, "Arm64;1033", Some(Error::WrongArchitecture)),
         ] {
             let path = root.path().join(format!("{name}-{template}.msi"));
             local_fixture(&path, name, template);
@@ -793,11 +815,11 @@ mod tests {
             ("Cycle".into(), ("Cycle".into(), "cycle".into())),
         ]);
         for name in [
-            "oink-build.json",
+            "meldow-build.json",
             "report-manifest.json",
             "installed.json",
             "THIRD_PARTY_LICENSES.md",
-            "oink.exe",
+            "meldow.exe",
         ] {
             assert_eq!(relative_file("INSTALLFOLDER", name, &directories).unwrap(), name);
         }

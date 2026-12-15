@@ -34,7 +34,7 @@ pub(super) fn pin(source: &Source) -> io::Result<Handle> {
     };
     let protected = path
         .as_os_str()
-        .eq_ignore_ascii_case(security::install_dir()?.join("oink.exe").as_os_str());
+        .eq_ignore_ascii_case(security::install_dir()?.join("meldow.exe").as_os_str());
     let authorized = if let Some(owner) = &source.user_sid {
         let origin = console::user_token(expected.session)?;
         crate::console_policy::user_source(

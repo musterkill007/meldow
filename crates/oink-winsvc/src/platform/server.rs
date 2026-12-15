@@ -397,7 +397,7 @@ pub(super) fn run(parent_pid: u32, route: Option<crate::prelogin_route::Source>)
         },
         std::sync::Arc::new(move || notify.notify()),
     )?;
-    let stop_name = wide(&format!(r"Global\Oink.Input.Stop.{id}"));
+    let stop_name = wide(&format!(r"Global\Meldow.Input.Stop.{id}"));
     // SAFETY: existing broker-owned SYSTEM-only event; ACL/identity unchanged.
     let stop = Handle::new(unsafe { OpenEventW(SYNCHRONIZE, 0, stop_name.as_ptr()) })?;
     // SAFETY: initially unarmed private lease timer. The service alone owns

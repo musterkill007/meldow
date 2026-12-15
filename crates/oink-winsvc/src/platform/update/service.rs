@@ -498,7 +498,7 @@ pub(super) fn serve() {
                 if let Some(mut worker) = workers.remove(&id)
                     && let Err(error) = worker.join()
                 {
-                    eprintln!("Oink update session endpoint: {error}");
+                    eprintln!("Meldow update session endpoint: {error}");
                     retries.insert(id, now + Duration::from_millis(500));
                 }
                 if retries.get(&id).is_some_and(|at| *at > now) {
@@ -510,7 +510,7 @@ pub(super) fn serve() {
                         retries.remove(&id);
                     }
                     Err(error) => {
-                        eprintln!("Oink update session endpoint: {error}");
+                        eprintln!("Meldow update session endpoint: {error}");
                         retries.insert(id, Instant::now() + Duration::from_millis(500));
                     }
                 }
@@ -590,7 +590,7 @@ pub(super) fn http(url: &str, length: u64, package: bool) -> Result<Vec<u8>, Err
         .redirect(policy)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(60))
-        .user_agent("Oink-updater/1")
+        .user_agent("Meldow-updater/1")
         .build()
         .map_err(|_| Error::Network)?;
     let response = client.get(url).send().map_err(|_| Error::Network)?;
@@ -620,7 +620,7 @@ fn check_feed(state: &Arc<Mutex<State>>, roots: &Roots) -> Result<Option<Selecte
         state.last_check = Some(Instant::now());
         (state.policy.clone(), state.status.current_build, state.revision)
     };
-    let envelope = http(&feed::manifest_url(), feed::MAX_FEED as u64, false)?;
+    let envelope = http(&feed::manifest_url()?, feed::MAX_FEED as u64, false)?;
     let seen = policy.watermarks.get("stable").cloned().unwrap_or_default();
     let manifest = feed::verify_manifest(&envelope, &roots.feed(), &seen, now())?;
     let os_build = worker::windows_build()?;
@@ -1336,7 +1336,10 @@ fn loopback_check_verifies_the_signed_map_and_selects_ui_language() {
         stream.write_all(body).unwrap();
     });
     let bytes = http(
-        &format!("http://{address}/windows/v1/win-2026-01/stable/manifest.json"),
+        &format!(
+            "http://{address}/windows/v1/{}/stable/manifest.json",
+            oink_update::WINDOWS_EPOCH
+        ),
         feed::MAX_FEED as u64,
         false,
     )

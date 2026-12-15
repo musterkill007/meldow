@@ -48,7 +48,6 @@ mod event_tests {
         ));
     }
 }
-const NAME: &str = "OinkInput";
 // SAFETY: SCM invokes this callback with the documented ABI; no pointers are dereferenced.
 unsafe extern "system" fn control(
     code: u32,
@@ -104,7 +103,7 @@ fn status(handle: SERVICE_STATUS_HANDLE, state: u32, error: u32) {
 // SAFETY: SCM supplies the expected ABI; arguments unused.
 unsafe extern "system" fn main(_argc: u32, _argv: *mut *mut u16) {
     // SAFETY: static service name and callback; no context needed.
-    let handle = unsafe { RegisterServiceCtrlHandlerExW(wide(NAME).as_ptr(), Some(control), ptr::null_mut()) };
+    let handle = unsafe { RegisterServiceCtrlHandlerExW(wide(SERVICE_NAME).as_ptr(), Some(control), ptr::null_mut()) };
     if handle.is_null() {
         return;
     }
@@ -119,7 +118,7 @@ unsafe extern "system" fn main(_argc: u32, _argv: *mut *mut u16) {
             .map_err(|_| io::Error::other("service wake sources already initialized"))
     });
     if let Err(error) = initialized {
-        eprintln!("Oink event sources unavailable: {error}");
+        eprintln!("Meldow event sources unavailable: {error}");
         status(handle, SERVICE_STOPPED, ERROR_GEN_FAILURE);
         return;
     }
@@ -132,13 +131,13 @@ unsafe extern "system" fn main(_argc: u32, _argv: *mut *mut u16) {
     let updater = thread::spawn(super::update::serve);
     let result = supervise(events().unwrap());
     if let Err(error) = &result {
-        eprintln!("Oink supervision event source failed: {error}");
+        eprintln!("Meldow supervision event source failed: {error}");
     }
     STOP.store(true, Ordering::Release);
     events().unwrap().stop();
     status(handle, SERVICE_STOP_PENDING, 0);
     if let Err(error) = super::prelogin::stop() {
-        eprintln!("Oink pre-login stop failed: {error}");
+        eprintln!("Meldow pre-login stop failed: {error}");
     }
     let _ = launcher.join();
     let _ = updater.join();
@@ -158,10 +157,7 @@ fn supervise(events: &super::wake::Hub) -> io::Result<()> {
     let mut maintenance = super::update::maintenance_notifications()?;
     // Register before the first observation so an installer change cannot land
     // between the initial read and the first subscription.
-    registry.push(super::wake::Registry::new(
-        HKEY_LOCAL_MACHINE,
-        r"SOFTWARE\Oink\Prelogin",
-    )?);
+    registry.push(super::wake::Registry::new(HKEY_LOCAL_MACHINE, PRELOGIN_KEY)?);
     // SAFETY: read-only physical console query, used only as a startup hint.
     if unsafe { WTSGetActiveConsoleSessionId() } == u32::MAX
         && let Some(candidate) = initial_console_candidate()?
@@ -202,7 +198,7 @@ fn supervise(events: &super::wake::Hub) -> io::Result<()> {
             helpers.update(desired, spawn)
         })();
         if let Err(error) = &result {
-            eprintln!("Oink input helper transition failed: {error}");
+            eprintln!("Meldow input helper transition failed: {error}");
         }
         let complete = std::time::Instant::now();
         schedule.helper_result(complete, result.is_err());
@@ -217,10 +213,7 @@ fn supervise(events: &super::wake::Hub) -> io::Result<()> {
         if configuration.as_ref() != Some(&next) {
             let mut replacement = Vec::new();
             if !next.0 {
-                replacement.push(super::wake::Registry::new(
-                    HKEY_LOCAL_MACHINE,
-                    r"SOFTWARE\Oink\Prelogin",
-                )?);
+                replacement.push(super::wake::Registry::new(HKEY_LOCAL_MACHINE, PRELOGIN_KEY)?);
             }
             if let Some(owner) = &next.1 {
                 for key in [
@@ -341,7 +334,7 @@ fn initial_console_candidate() -> io::Result<Option<u32>> {
     Ok(candidate)
 }
 pub(super) fn run() -> io::Result<()> {
-    let mut name = wide(NAME);
+    let mut name = wide(SERVICE_NAME);
     let table = [
         SERVICE_TABLE_ENTRYW {
             lpServiceName: name.as_mut_ptr(),
@@ -386,7 +379,7 @@ impl crate::prelogin_route::Helper for Child {
                         check(TerminateProcess(self.process.0, 1))?;
                         let exited = WaitForSingleObject(self.process.0, 500) == WAIT_OBJECT_0;
                         eprintln!(
-                            "Oink helper stop timed out: session={} process_exit_confirmed={exited}",
+                            "Meldow helper stop timed out: session={} process_exit_confirmed={exited}",
                             self.target.session
                         );
                         if !exited {
@@ -401,7 +394,7 @@ impl crate::prelogin_route::Helper for Child {
             }
             let mut exit = 1;
             if GetExitCodeProcess(self.process.0, &mut exit) == 0 {
-                eprintln!("Oink helper exit code unavailable: {}", io::Error::last_os_error());
+                eprintln!("Meldow helper exit code unavailable: {}", io::Error::last_os_error());
             } else if exit != 0 {
                 eprintln!(
                     "Oink helper exited during handoff: session={} code={exit:#010x}",
@@ -485,7 +478,7 @@ pub(super) fn session_system_token(id: u32) -> io::Result<Handle> {
 fn spawn(target: crate::prelogin_route::Target) -> io::Result<Child> {
     let id = target.session;
     let route = target.source.as_ref();
-    let path = security::install_dir()?.join("oink-service.exe");
+    let path = security::install_dir()?.join("meldow-service.exe");
     security::protected_file(&path)?;
     let primary = session_system_token(id)?;
     // Client may query the helper token and process for reverse authentication, but cannot
@@ -504,8 +497,14 @@ fn spawn(target: crate::prelogin_route::Target) -> io::Result<Child> {
     let event_sd = security::system_security()?;
     let event_sa = event_sd.attrs();
     // SAFETY: named SYSTEM-only manual reset event, never inherit handles.
-    let stop =
-        Handle::new(unsafe { CreateEventW(&event_sa, 1, 0, wide(&format!(r"Global\Oink.Input.Stop.{id}")).as_ptr()) })?;
+    let stop = Handle::new(unsafe {
+        CreateEventW(
+            &event_sa,
+            1,
+            0,
+            wide(&format!(r"Global\Meldow.Input.Stop.{id}")).as_ptr(),
+        )
+    })?;
     // SAFETY: immediately after CreateEvent; fail closed on pre-existing name rather than trust it.
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         return Err(denied());

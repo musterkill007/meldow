@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     System::{Pipes::*, RemoteDesktop::*, Threading::*},
 };
 fn name(id: u32) -> Vec<u16> {
-    wide(&format!(r"\\.\pipe\Oink.Update.v1.{id}"))
+    wide(&format!(r"\\.\pipe\Meldow.Update.v1.{id}"))
 }
 fn send(pipe: &Handle, value: &impl serde::Serialize) -> io::Result<()> {
     let bytes = ipc::encode(value).map_err(io::Error::other)?;
@@ -190,7 +190,7 @@ fn peer(pipe: HANDLE, id: u32) -> io::Result<Handle> {
     let process = Handle::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, pid) })?;
     let path = security::image(process.0)?;
     let root = protected::root()?;
-    if !["oink.exe", "oink-agent.exe"]
+    if !["meldow.exe", "meldow-agent.exe"]
         .iter()
         .any(|n| root.join(n).as_os_str().eq_ignore_ascii_case(path.as_os_str()))
     {
@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn back_to_back_connections_wait_for_the_previous_pipe_instance() {
         let name = wide(&format!(
-            r"\\.\pipe\Oink.Update.Test.{}.{}",
+            r"\\.\pipe\Meldow.Update.Test.{}.{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

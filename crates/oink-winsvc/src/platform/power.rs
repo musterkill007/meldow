@@ -66,5 +66,5 @@ fn exclude(pid: u32) -> bool {
         .unwrap_or_default()
         .to_string_lossy()
         .to_ascii_lowercase();
-    matches!(name.as_str(), "oink.exe" | "oink-agent.exe" | "oink-service.exe")
+    matches!(name.as_str(), "meldow.exe" | "meldow-agent.exe" | "meldow-service.exe")
 }

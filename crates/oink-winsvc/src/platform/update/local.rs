@@ -92,7 +92,7 @@ pub fn elevate(path: &Path, hash: &str) -> Result<(), Error> {
     if name.contains(['"', '\0']) {
         return Err(Error::Storage);
     }
-    let agent = protected::root().map_err(|_| Error::Storage)?.join("oink-agent.exe");
+    let agent = protected::root().map_err(|_| Error::Storage)?.join("meldow-agent.exe");
     let _pin = protected::pin(&agent).map_err(|_| Error::Storage)?;
     let executable = super::super::wide(agent.to_str().ok_or(Error::Storage)?);
     let arguments = super::super::wide(&format!("approve-local-update \"{}\" {}", name, hash));

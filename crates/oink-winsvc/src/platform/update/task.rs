@@ -46,7 +46,7 @@ pub(super) fn register(tx: &str, xml: &str) -> Result<(), Error> {
         return Err(Error::Policy);
     }
     with_folder(|folder| {
-        let name = BSTR::from(format!("OinkUpdate-{tx}"));
+        let name = BSTR::from(format!("MeldowUpdate-{tx}"));
         let user = VARIANT::from("S-1-5-18");
         let security = VARIANT::from("O:SYG:SYD:P(A;;GA;;;SY)");
         // SAFETY: XML is generated only from fixed worker action + validated hex tx;
@@ -74,7 +74,7 @@ pub(super) fn remove(tx: &str) -> Result<(), Error> {
     }
     with_folder(|folder| {
         // SAFETY: only this fixed transaction's task may be deleted.
-        match unsafe { folder.DeleteTask(&BSTR::from(format!("OinkUpdate-{tx}")), 0) } {
+        match unsafe { folder.DeleteTask(&BSTR::from(format!("MeldowUpdate-{tx}")), 0) } {
             Ok(()) => Ok(()),
             Err(error) if error.code().0 == 0x80070002u32 as i32 => Ok(()),
             Err(_) => Err(Error::Storage),

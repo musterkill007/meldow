@@ -23,7 +23,7 @@ pub(super) fn install_dir() -> io::Result<PathBuf> {
         }
         let path = PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(raw, n)));
         CoTaskMemFree(raw.cast());
-        Ok(path.join("Oink"))
+        Ok(path.join("Meldow Workspace"))
     }
 }
 pub(super) fn sid_bytes(token: HANDLE) -> io::Result<Vec<u8>> {
@@ -170,7 +170,7 @@ pub(super) fn image(process: HANDLE) -> io::Result<PathBuf> {
 fn client_installation_at(path: &Path, dir: &Path, verify: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<bool> {
     // Location selects the installation mode; a damaged protected installation must
     // return an error, never masquerade as the ordinary per-user installation.
-    let matches = ["oink.exe", "oink-agent.exe"].iter().any(|name| {
+    let matches = ["meldow.exe", "meldow-agent.exe"].iter().any(|name| {
         path.as_os_str()
             .to_string_lossy()
             .eq_ignore_ascii_case(&dir.join(name).as_os_str().to_string_lossy())
@@ -191,7 +191,7 @@ pub(super) fn verify_self() -> io::Result<()> {
     // SAFETY: pseudo process handle valid for this process lifetime.
     let me = unsafe { GetCurrentProcess() };
     let path = image(me)?;
-    if path.file_name().and_then(|n| n.to_str()) != Some("oink-service.exe") {
+    if path.file_name().and_then(|n| n.to_str()) != Some("meldow-service.exe") {
         return Err(denied());
     }
     protected_file(&path)?;
@@ -363,11 +363,11 @@ fn peer_with_access(pipe: HANDLE, process_session: u32, id: u32, server: bool, a
     let t = token(process.0)?;
     let actual = sid_bytes(t.0)?;
     if server {
-        if name != "oink-service.exe" || !system_sid(actual.as_ptr().cast_mut().cast()) {
+        if name != "meldow-service.exe" || !system_sid(actual.as_ptr().cast_mut().cast()) {
             return Err(denied());
         }
     } else {
-        if !matches!(name, "oink.exe" | "oink-agent.exe") || actual != user_sid(id)? {
+        if !matches!(name, "meldow.exe" | "meldow-agent.exe") || actual != user_sid(id)? {
             return Err(denied());
         }
         // Bind the pipe impersonation identity to the process identity too, detecting a
@@ -503,8 +503,13 @@ mod installation_tests {
 
     #[test]
     fn ordinary_installations_skip_protected_verification() {
-        let dir = Path::new(r"C:\Program Files\Oink");
-        for path in [r"C:\Users\tester\Oink\oink.exe", r"C:\build\oink-agent.exe"] {
+        let dir = Path::new(r"C:\Program Files\Meldow Workspace");
+        for path in [
+            r"C:\Users\tester\Meldow\Meldow.exe",
+            r"C:\build\meldow-agent.exe",
+            r"C:\Program Files\Oink\oink.exe",
+            r"C:\Program Files\Oink\meldow.exe",
+        ] {
             assert!(
                 !client_installation_at(Path::new(path), dir, |_| panic!("ordinary image must stay local")).unwrap()
             );
@@ -513,10 +518,10 @@ mod installation_tests {
 
     #[test]
     fn protected_location_requires_verification_even_with_different_case() {
-        let dir = Path::new(r"C:\Program Files\Oink");
+        let dir = Path::new(r"C:\Program Files\Meldow Workspace");
         for path in [
-            r"C:\Program Files\Oink\oink.exe",
-            r"c:\program files\oink\OINK-AGENT.EXE",
+            r"C:\Program Files\Meldow Workspace\meldow.exe",
+            r"c:\program files\meldow workspace\MELDOW-AGENT.EXE",
         ] {
             assert!(client_installation_at(Path::new(path), dir, |_| Ok(())).unwrap());
             assert_eq!(

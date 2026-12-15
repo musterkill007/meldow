@@ -66,7 +66,7 @@ fn watch_status(mask: u32, on_stop: impl FnOnce() + Send + 'static) -> io::Resul
                 }
                 let manager = Service(manager);
                 // SAFETY: live SCM handle, fixed service and read-only query rights.
-                let service = unsafe { OpenServiceW(manager.0, wide("OinkInput").as_ptr(), SERVICE_QUERY_STATUS) };
+                let service = unsafe { OpenServiceW(manager.0, wide(SERVICE_NAME).as_ptr(), SERVICE_QUERY_STATUS) };
                 if service.is_null() {
                     return Err(io::Error::last_os_error());
                 }

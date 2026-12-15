@@ -9,7 +9,7 @@ use windows_sys::Win32::{
 };
 
 fn name(id: u32) -> Vec<u16> {
-    wide(&format!(r"\\.\pipe\Oink.Backend.v1.{id}"))
+    wide(&format!(r"\\.\pipe\Meldow.Backend.v1.{id}"))
 }
 
 pub fn uiaccess() -> io::Result<bool> {
@@ -93,9 +93,9 @@ fn request(data_dir: &Path, directory: &Path, reopen: bool) -> io::Result<Starte
         return Err(denied());
     }
     let mut vars: Vec<_> = std::env::vars_os()
-        .filter(|(k, _)| !k.to_string_lossy().eq_ignore_ascii_case("OINK_HOME"))
+        .filter(|(k, _)| !k.to_string_lossy().eq_ignore_ascii_case("MELDOW_HOME"))
         .collect();
-    vars.push(("OINK_HOME".into(), data_dir.as_os_str().into()));
+    vars.push(("MELDOW_HOME".into(), data_dir.as_os_str().into()));
     vars.sort_by_key(|(k, _)| k.to_string_lossy().to_uppercase());
     use std::os::windows::ffi::OsStrExt;
     let directory: Vec<u16> = directory.as_os_str().encode_wide().chain(Some(0)).collect();
@@ -132,7 +132,7 @@ fn request(data_dir: &Path, directory: &Path, reopen: bool) -> io::Result<Starte
             // SAFETY: the verified SYSTEM broker duplicated this owned handle
             // into the requesting process before replying on this exact pipe.
             let process = Handle::new(process_handle as usize as HANDLE)?;
-            tracing::info!(pid, reopen, "OinkInput backend entry created");
+            tracing::info!(pid, reopen, "MeldowInput backend entry created");
             Ok(StartedProcess { process, pid })
         }
         BackendLaunch::Failed { error } => Err(io::Error::other(error)),
@@ -140,7 +140,7 @@ fn request(data_dir: &Path, directory: &Path, reopen: bool) -> io::Result<Starte
     }
 }
 /// One request/reply on this session's launch pipe, after verifying the
-/// installed OinkInput service as its server. Never replayed.
+/// installed MeldowInput service as its server. Never replayed.
 pub(super) fn exchange(message: BackendLaunch) -> io::Result<BackendLaunch> {
     if !security::client_installation()? {
         return Err(denied());
@@ -167,14 +167,14 @@ pub(super) fn exchange(message: BackendLaunch) -> io::Result<BackendLaunch> {
             Err(error) if matches!(error.raw_os_error(), Some(2 | 231)) && std::time::Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err(error) => return Err(context("OinkInput UIAccess backend launch unavailable", error)),
+            Err(error) => return Err(context("MeldowInput UIAccess backend launch unavailable", error)),
         }
     };
     let mode = PIPE_READMODE_MESSAGE | PIPE_WAIT;
     // SAFETY: owned connected pipe and valid mode.
     check(unsafe { SetNamedPipeHandleState(pipe.0, &mode, ptr::null(), ptr::null()) })?;
     super::service_peer::verify(pipe.0)?;
-    tracing::info!(session = id, "OinkInput launch server verified");
+    tracing::info!(session = id, "MeldowInput launch server verified");
     send(&pipe, message)?;
     receive(&pipe)
 }
@@ -213,7 +213,7 @@ pub(super) fn serve() {
             match serve_session(id) {
                 Ok(()) => continue,
                 Err(error) => {
-                    eprintln!("Oink UIAccess launch broker: {error}");
+                    eprintln!("Meldow UIAccess launch broker: {error}");
                     // Preserve bind-failure recovery, but never wake periodically
                     // while a session simply has no interactive user.
                     Some(std::time::Instant::now() + Duration::from_millis(250))
@@ -308,9 +308,9 @@ fn serve_session(id: u32) -> io::Result<()> {
         let reply = match result {
             Ok(reply) => reply,
             Err(error) => {
-                eprintln!("Oink UIAccess backend start failed: {error}");
+                eprintln!("Meldow UIAccess backend start failed: {error}");
                 BackendLaunch::Failed {
-                    error: format!("OinkInput 无法启动 UIAccess 后台：{error}")
+                    error: format!("MeldowInput 无法启动 UIAccess 后台：{error}")
                         .chars()
                         .take(256)
                         .collect(),
@@ -353,9 +353,9 @@ fn spawn_at(
 ) -> io::Result<StartedProcess> {
     crate::launch_recipe::validate_environment(environment)?;
     let path = if update {
-        super::update::protected::root()?.join("oink.exe")
+        super::update::protected::root()?.join("meldow.exe")
     } else {
-        security::install_dir()?.join("oink.exe")
+        security::install_dir()?.join("meldow.exe")
     };
     if update {
         let _image = super::update::protected::open(&path)?;
@@ -383,7 +383,7 @@ fn spawn_at(
     // naturally High. Never borrow SYSTEM or the caller's elevated token.
     // UIPI still prevents elevated windows receiving drag/drop and some messages
     // from non-elevated apps; cross-device drag involving those apps can fail when
-    // Oink runs elevated. Elevation improves injection into elevated windows;
+    // Meldow runs elevated. Elevation improves injection into elevated windows;
     // UIAccess on the normal backend provides that capability without elevation.
     let primary = crate::launch_recipe::uiaccess_token(
         || {

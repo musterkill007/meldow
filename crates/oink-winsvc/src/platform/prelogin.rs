@@ -1,18 +1,18 @@
 //! Windows pre-login backend: the protected machine store, the SYSTEM service's
-//! supervision of `oink.exe --prelogin`, that process's entry checks, and the
+//! supervision of `meldow.exe --prelogin`, that process's entry checks, and the
 //! user-side client of the launch pipe.
 //!
 //! Storage (design: docs/design/winsvc.md "登录前后台"):
-//! - Machine marker `HKLM\SOFTWARE\Oink\Prelogin` (`Enabled`, `Owner` SID). HKLM
+//! - Machine marker `HKLM\SOFTWARE\MeldowWorkspace\Prelogin` (`Enabled`, `Owner` SID). HKLM
 //!   is administrator-only writable; the MSI (elevated) and this SYSTEM service
 //!   are its only writers.
-//! - `%ProgramData%\Oink\Prelogin\` with a protected SYSTEM + Administrators DACL:
+//! - `%ProgramData%\Meldow Workspace\Prelogin\` with a protected SYSTEM + Administrators DACL:
 //!   `snapshot\` (the owner's exported files plus `owner.sid`), `work\` (the
 //!   pre-login backend's data directory, recreated from the snapshot on every
-//!   start and never copied back) and `Logs\`. Every level from `Oink` down is
+//!   start and never copied back) and `Logs\`. Every level from `Meldow Workspace` down is
 //!   opened without following reparse points and must have a privileged owner
 //!   and no unprivileged write ACE. SYSTEM never reads or writes the user's own
-//!   `%LOCALAPPDATA%\Oink`: the user can write there, so a SYSTEM writer would be
+//!   `%LOCALAPPDATA%\Meldow Workspace`: the user can write there, so a SYSTEM writer would be
 //!   a junction escalation, and its private files grant only the user SID.
 use super::*;
 use crate::backend_launch::BackendLaunch;
@@ -32,7 +32,8 @@ use windows_sys::Win32::{
     UI::Shell::*,
 };
 
-const KEY: &str = r"SOFTWARE\Oink\Prelogin";
+const RUN_VALUE: &str = "MeldowWorkspace";
+const MACHINE_DIRECTORY: &str = "Meldow Workspace";
 /// SYSTEM and Administrators only; children inherit.
 const DIRECTORY_SDDL: &str = "O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 /// Every user may read the marker (the UI shows it); only SYSTEM/Administrators write.
@@ -41,7 +42,7 @@ const OWNER_FILE: &str = "owner.sid";
 const MAX_OWNER: u64 = 256;
 
 fn stop_event_name(id: u32) -> Vec<u16> {
-    wide(&format!(r"Global\Oink.Prelogin.Stop.{id}"))
+    wide(&format!(r"Global\Meldow.Prelogin.Stop.{id}"))
 }
 
 fn program_data() -> io::Result<PathBuf> {
@@ -61,9 +62,9 @@ fn program_data() -> io::Result<PathBuf> {
     }
 }
 fn product_dir() -> io::Result<PathBuf> {
-    Ok(program_data()?.join("Oink"))
+    Ok(program_data()?.join(MACHINE_DIRECTORY))
 }
-/// `%ProgramData%\Oink\Prelogin`.
+/// `%ProgramData%\Meldow Workspace\Prelogin`.
 pub fn root() -> io::Result<PathBuf> {
     Ok(product_dir()?.join("Prelogin"))
 }
@@ -103,9 +104,9 @@ fn protected_dir(path: &Path, create: bool) -> io::Result<File> {
     super::update::protected::open_one(path, true).map_err(|e| context("protected prelogin directory", e))
 }
 
-/// Pin `Oink`, `Prelogin` and the requested child directories. ProgramData itself
+/// Pin `Meldow Workspace`, `Prelogin` and the requested child directories. ProgramData itself
 /// lets users create folders, so it is only checked for reparse points; every
-/// level Oink owns must be protected, or the whole store is refused.
+/// level Meldow owns must be protected, or the whole store is refused.
 fn pin(children: &[&str], create: bool) -> io::Result<Vec<File>> {
     let data = program_data()?;
     // SAFETY: read-only attribute query of a fixed path.
@@ -113,7 +114,7 @@ fn pin(children: &[&str], create: bool) -> io::Result<Vec<File>> {
     if attributes == INVALID_FILE_ATTRIBUTES || attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(context("ProgramData reparse/attribute check", denied()));
     }
-    let mut path = data.join("Oink");
+    let mut path = data.join(MACHINE_DIRECTORY);
     let mut pinned = vec![protected_dir(&path, create)?];
     path.push("Prelogin");
     pinned.push(protected_dir(&path, create)?);
@@ -166,7 +167,7 @@ fn remove_flat(path: &Path) -> io::Result<()> {
 }
 
 fn registry(key: &mut HKEY, access: u32, create: bool) -> u32 {
-    let name = wide(KEY);
+    let name = wide(PRELOGIN_KEY);
     if create {
         let Ok(sd) = security::descriptor(KEY_SDDL) else {
             return ERROR_ACCESS_DENIED;
@@ -419,12 +420,12 @@ pub(super) fn handle(request: &BackendLaunch, id: u32, process: &Handle) -> io::
             BackendLaunch::PreloginSnapshot { .. } => "snapshot",
             _ => "status",
         };
-        eprintln!("Oink pre-login {kind}: session {id}, enabled={enabled}, owner={owner:?}, snapshot={snapshot}");
+        eprintln!("Meldow pre-login {kind}: session {id}, enabled={enabled}, owner={owner:?}, snapshot={snapshot}");
     }
     reply
 }
 
-/// A running `oink.exe --prelogin` created by this service.
+/// A running `meldow.exe --prelogin` created by this service.
 pub(super) struct Child {
     id: u32,
     owner: String,
@@ -454,16 +455,16 @@ impl prelogin_policy::Child for Child {
                 WAIT_OBJECT_0 => {
                     let mut code = 1;
                     if GetExitCodeProcess(self.process.0, &mut code) == 0 {
-                        eprintln!("Oink pre-login exit code unavailable: {}", io::Error::last_os_error());
+                        eprintln!("Meldow pre-login exit code unavailable: {}", io::Error::last_os_error());
                     } else if code != 0 {
-                        eprintln!("Oink pre-login backend exited during handoff: code={code:#010x}");
+                        eprintln!("Meldow pre-login backend exited during handoff: code={code:#010x}");
                     }
                     Ok(())
                 }
                 WAIT_TIMEOUT => {
                     check(TerminateProcess(self.process.0, 1))?;
                     let exited = WaitForSingleObject(self.process.0, 500) == WAIT_OBJECT_0;
-                    eprintln!("Oink pre-login stop timed out; process_exit_confirmed={exited}");
+                    eprintln!("Meldow pre-login stop timed out; process_exit_confirmed={exited}");
                     if exited {
                         Ok(())
                     } else {
@@ -492,7 +493,7 @@ fn other_backend_alive(owned_pid: Option<u32>, include_user: bool) -> bool {
 }
 
 pub(super) fn backend_processes(owned_pid: Option<u32>, include_user: bool) -> io::Result<Vec<Handle>> {
-    let expected = security::install_dir()?.join("oink.exe");
+    let expected = security::install_dir()?.join("meldow.exe");
     let mut processes = Vec::new();
     // SAFETY: process snapshot handle owned below; entries copied by value.
     let snapshot = Handle::new(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) })?;
@@ -509,7 +510,7 @@ pub(super) fn backend_processes(owned_pid: Option<u32>, include_user: bool) -> i
             .position(|c| *c == 0)
             .unwrap_or(entry.szExeFile.len());
         let name = String::from_utf16_lossy(&entry.szExeFile[..name_len]);
-        if name.eq_ignore_ascii_case("oink.exe") && Some(entry.th32ProcessID) != owned_pid {
+        if name.eq_ignore_ascii_case("meldow.exe") && Some(entry.th32ProcessID) != owned_pid {
             let opened =
                 // SAFETY: query-only handle, owned by Handle.
                 Handle::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, entry.th32ProcessID) });
@@ -544,7 +545,7 @@ fn owner_autostart(id: u32, owner: &str) -> bool {
     if !owner.eq_ignore_ascii_case(&sid) {
         return false;
     }
-    let Ok(exe) = security::install_dir().map(|d| d.join("oink.exe")) else {
+    let Ok(exe) = security::install_dir().map(|d| d.join("meldow.exe")) else {
         return false;
     };
     // WTS can expose the token before User Profile Service has mounted HKU.
@@ -572,7 +573,7 @@ fn owner_autostart(id: u32, owner: &str) -> bool {
         RegGetValueW(
             HKEY_USERS,
             run.as_ptr(),
-            wide("Oink").as_ptr(),
+            wide(RUN_VALUE).as_ptr(),
             RRF_RT_REG_SZ,
             ptr::null_mut(),
             command.as_mut_ptr().cast(),
@@ -601,7 +602,7 @@ fn owner_autostart(id: u32, owner: &str) -> bool {
         RegGetValueW(
             HKEY_USERS,
             approved.as_ptr(),
-            wide("Oink").as_ptr(),
+            wide(RUN_VALUE).as_ptr(),
             RRF_RT_REG_BINARY,
             ptr::null_mut(),
             data.as_mut_ptr().cast(),
@@ -662,7 +663,7 @@ pub(super) fn tick() -> Watch {
             Err(error) => {
                 static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
                 if !REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                    eprintln!("Oink pre-login store unavailable: {error}");
+                    eprintln!("Meldow pre-login store unavailable: {error}");
                 }
                 Ok(None)
             }
@@ -671,16 +672,16 @@ pub(super) fn tick() -> Watch {
     );
     let retry = result.is_err().then(|| Instant::now() + Duration::from_millis(250));
     match result {
-        Ok(prelogin_policy::Tick::Started(id)) => eprintln!("Oink pre-login backend started in session {id}"),
-        Ok(prelogin_policy::Tick::Stopped) => eprintln!("Oink pre-login backend stopped: {observed:?}"),
+        Ok(prelogin_policy::Tick::Started(id)) => eprintln!("Meldow pre-login backend started in session {id}"),
+        Ok(prelogin_policy::Tick::Stopped) => eprintln!("Meldow pre-login backend stopped: {observed:?}"),
         Ok(prelogin_policy::Tick::Exited) => {
-            eprintln!("Oink pre-login backend exited");
+            eprintln!("Meldow pre-login backend exited");
             // Reaping returns before startup decisions. Continue once without
             // relying on a future poll; existing restart backoff still applies.
             super::broker::changed();
         }
         Ok(_) => {}
-        Err(error) => eprintln!("Oink pre-login backend start failed: {error}"),
+        Err(error) => eprintln!("Meldow pre-login backend start failed: {error}"),
     }
     Watch {
         deadline: supervisor
@@ -701,7 +702,7 @@ pub(super) fn tick() -> Watch {
 /// live processes.
 pub(super) fn stop() -> io::Result<()> {
     if supervisor().lock().unwrap_or_else(|e| e.into_inner()).stop()? {
-        eprintln!("Oink pre-login backend stop confirmed");
+        eprintln!("Meldow pre-login backend stop confirmed");
     }
     Ok(())
 }
@@ -774,7 +775,7 @@ pub(super) fn route_identity() -> io::Result<Option<crate::prelogin_route::Sourc
 }
 
 fn spawn(id: u32, owner: String) -> io::Result<Child> {
-    let path = security::install_dir()?.join("oink.exe");
+    let path = security::install_dir()?.join("meldow.exe");
     security::protected_file(&path).map_err(|e| context("protected pre-login image", e))?;
     let primary = super::broker::session_system_token(id)?;
     // The process and its stop event are SYSTEM-only: there is no user to grant.
@@ -828,8 +829,8 @@ fn spawn(id: u32, owner: String) -> io::Result<Child> {
     })
 }
 
-/// Entry guard of `oink.exe --prelogin`: SYSTEM, a non-zero active console
-/// session, the protected image, and the running OinkInput service as parent.
+/// Entry guard of `meldow.exe --prelogin`: SYSTEM, a non-zero active console
+/// session, the protected image, and the running MeldowInput service as parent.
 #[derive(Debug)]
 pub struct Entry {
     pub session: u32,
@@ -878,7 +879,7 @@ pub fn verify_entry() -> io::Result<Entry> {
     let path = security::image(me)?;
     if !path
         .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("oink.exe"))
+        .is_some_and(|name| name.eq_ignore_ascii_case("meldow.exe"))
     {
         return Err(context("pre-login image name", denied()));
     }
@@ -898,7 +899,7 @@ pub fn verify_entry() -> io::Result<Entry> {
     // SAFETY: read-only own process ID.
     let parent_id = parent_pid(unsafe { GetCurrentProcessId() })?;
     if parent_id == 0 || parent_id != super::service_peer::installed_pid()? {
-        return Err(context("pre-login parent is not OinkInput", denied()));
+        return Err(context("pre-login parent is not MeldowInput", denied()));
     }
     // SAFETY: query/synchronize handle pins the parent for the process lifetime.
     let parent = Handle::new(unsafe { OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, parent_id) })?;
@@ -1013,12 +1014,12 @@ pub enum Elevation {
     Failed,
 }
 
-/// Run the protected `oink-agent.exe prelogin-claim` through UAC (the same
+/// Run the protected `meldow-agent.exe prelogin-claim` through UAC (the same
 /// shell elevation as local update approval). The elevated CLI sends the claim
 /// over this session's launch pipe; the service checks its elevated token.
 pub fn elevate_claim() -> Elevation {
     use windows_sys::Win32::{System::Com::*, UI::WindowsAndMessaging::SW_HIDE};
-    let Ok(agent) = security::install_dir().map(|d| d.join("oink-agent.exe")) else {
+    let Ok(agent) = security::install_dir().map(|d| d.join("meldow-agent.exe")) else {
         return Elevation::Failed;
     };
     if security::protected_file(&agent).is_err() {

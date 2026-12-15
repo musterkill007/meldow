@@ -169,7 +169,7 @@ fn installed_product_code() -> Result<String, Error> {
     let code = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
-            wide(r"Software\Oink").as_ptr(),
+            wide(r"Software\MeldowWorkspace").as_ptr(),
             wide("ProductCode").as_ptr(),
             RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
             ptr::null_mut(),
@@ -312,7 +312,7 @@ pub(super) fn prepare_package(
         repair_source_path(&directory, &registered_package_name(&candidate_inventory.product_code)?)?;
     }
     let root = protected::root().map_err(|_| Error::Storage)?;
-    let source = root.join("oink-update-worker.exe");
+    let source = root.join("meldow-update-worker.exe");
     signature::verify(&source, roots.pins())?;
     let worker = directory.join("worker.exe");
     let bytes = protected::read(&source, 64 * 1024 * 1024)?;
@@ -1018,7 +1018,7 @@ impl Platform for Worker {
         let maintenance = protected::maintenance().map_err(|_| Error::Storage)?;
         let journal = protected::read(&maintenance.join("pending.json"), 65536)?;
         protected::write(&maintenance.join("last-result.json"), &journal)?;
-        clear_boot_markers(HKEY_LOCAL_MACHINE, r"Software\Oink")?;
+        clear_boot_markers(HKEY_LOCAL_MACHINE, r"Software\MeldowWorkspace")?;
         remove_completed_files(&maintenance, protected::open)?;
         // Only after health commit/rollback and pending removal: ordinary UI
         // activation follows the same entry as the installer's Launch Oink.
@@ -1041,7 +1041,7 @@ impl Platform for Worker {
             if let Err(error) = reopen() {
                 // UI activation is best effort after the durable product result;
                 // it must not turn an already completed rollback into RepairRequired.
-                tracing::warn!(%error, "could not reopen Oink after update");
+                tracing::warn!(%error, "could not reopen Meldow after update");
             }
         }
         Ok(())
@@ -1087,7 +1087,7 @@ pub(super) fn cleanup_completed() -> Result<(), Error> {
     let receipt = installed()?;
     let _inventory = cached_inventory(&receipt)?;
     if protected::prune_completed(receipt.build)? {
-        clear_boot_markers(HKEY_LOCAL_MACHINE, r"Software\Oink")?;
+        clear_boot_markers(HKEY_LOCAL_MACHINE, r"Software\MeldowWorkspace")?;
     }
     Ok(())
 }
@@ -1172,12 +1172,12 @@ fn product_processes(include_service: bool) -> Result<Vec<Handle>, Error> {
             .position(|c| *c == 0)
             .unwrap_or(entry.szExeFile.len());
         let name = String::from_utf16_lossy(&entry.szExeFile[..n]);
-        if (include_service || !name.eq_ignore_ascii_case("oink-service.exe"))
+        if (include_service || !name.eq_ignore_ascii_case("meldow-service.exe"))
             && [
-                "oink.exe",
-                "oink-agent.exe",
-                "oink-service.exe",
-                "oink-crash-collector.exe",
+                "meldow.exe",
+                "meldow-agent.exe",
+                "meldow-service.exe",
+                "meldow-crash-collector.exe",
             ]
             .iter()
             .any(|n| name.eq_ignore_ascii_case(n))
@@ -1239,7 +1239,7 @@ fn mark_boot(transaction: &str) -> Result<(), Error> {
     let code = unsafe {
         RegCreateKeyExW(
             HKEY_LOCAL_MACHINE,
-            wide(&format!(r"Software\Oink\UpdateBoot\{transaction}")).as_ptr(),
+            wide(&format!(r"Software\MeldowWorkspace\UpdateBoot\{transaction}")).as_ptr(),
             0,
             ptr::null(),
             REG_OPTION_VOLATILE,
@@ -1267,7 +1267,7 @@ fn boot_changed(plan: &Plan) -> Result<bool, Error> {
     let code = unsafe {
         RegOpenKeyExW(
             HKEY_LOCAL_MACHINE,
-            wide(&format!(r"Software\Oink\UpdateBoot\{}", plan.transaction)).as_ptr(),
+            wide(&format!(r"Software\MeldowWorkspace\UpdateBoot\{}", plan.transaction)).as_ptr(),
             0,
             KEY_READ | KEY_WOW64_64KEY,
             &mut key,
@@ -1328,7 +1328,13 @@ fn service(access: u32) -> Result<ScHandle, Error> {
     }
     let manager = ScHandle(raw);
     // SAFETY: fixed installed service name, access chosen by trusted worker code only.
-    let raw = unsafe { OpenServiceW(manager.0, wide("OinkInput").as_ptr(), access | SERVICE_QUERY_CONFIG) };
+    let raw = unsafe {
+        OpenServiceW(
+            manager.0,
+            wide(super::super::SERVICE_NAME).as_ptr(),
+            access | SERVICE_QUERY_CONFIG,
+        )
+    };
     if raw.is_null() {
         return Err(Error::Storage);
     }
@@ -1356,7 +1362,7 @@ fn service(access: u32) -> Result<ScHandle, Error> {
             "\"{}\"",
             protected::root()
                 .map_err(|_| Error::Storage)?
-                .join("oink-service.exe")
+                .join("meldow-service.exe")
                 .display()
         ));
         if (*config).dwServiceType != SERVICE_WIN32_OWN_PROCESS
@@ -1599,7 +1605,7 @@ mod tests {
         let inventory = msi::Inventory {
             product_code: "{01234567-89AB-CDEF-0123-456789ABCDEF}".into(),
             build: release.build,
-            hashes: BTreeMap::from([("oink.exe".into(), "a".repeat(64))]),
+            hashes: BTreeMap::from([("meldow.exe".into(), "a".repeat(64))]),
         };
         cache_verified_package(
             fixture.path(),
@@ -1619,7 +1625,7 @@ mod tests {
     fn completed_cleanup_reclaims_all_boot_markers_without_touching_other_registry_state() {
         let fixture = tempfile::tempdir().unwrap();
         let parent = format!(
-            r"Software\OinkUpdateRetentionTest-{}",
+            r"Software\MeldowWorkspaceUpdateRetentionTest-{}",
             fixture.path().file_name().unwrap().to_str().unwrap()
         );
         let create = |suffix: &str| {
@@ -1727,7 +1733,8 @@ mod tests {
     }
     #[test]
     fn recovery_task_definition_is_accepted_by_native_scheduler() {
-        let directory = Path::new(r"C:\Program Files\Oink\maintenance\transactions\0123456789abcdef0123456789abcdef");
+        let directory =
+            Path::new(r"C:\Program Files\Meldow Workspace\maintenance\transactions\0123456789abcdef0123456789abcdef");
         let xml = recovery_task_xml("0123456789abcdef0123456789abcdef", directory).unwrap();
         super::super::task::validate_definition(&xml).unwrap();
     }
@@ -1740,8 +1747,8 @@ mod tests {
     }
     #[test]
     fn same_product_repair_preserves_the_registered_source_filename() {
-        let directory = Path::new(r"C:\Program Files\Oink\maintenance\transactions\test");
-        for name in ["baseline.msi", "Oink installer.msi", "Oink-更新.MSI"] {
+        let directory = Path::new(r"C:\Program Files\Meldow Workspace\maintenance\transactions\test");
+        for name in ["baseline.msi", "Meldow installer.msi", "Meldow-更新.MSI"] {
             assert_eq!(
                 repair_source_path(directory, name).unwrap(),
                 directory.join("repair-source").join(name)
@@ -1768,7 +1775,7 @@ mod tests {
     }
     #[test]
     fn installer_has_only_quiet_no_restart_and_protected_verbose_log_arguments() {
-        let package = Path::new(r"C:\Program Files\Oink\maintenance\transactions\test\candidate.msi");
+        let package = Path::new(r"C:\Program Files\Meldow Workspace\maintenance\transactions\test\candidate.msi");
         let log = package.with_file_name("install.log");
         let arguments = msi_arguments("/i", package.as_os_str(), &log);
         assert_eq!(

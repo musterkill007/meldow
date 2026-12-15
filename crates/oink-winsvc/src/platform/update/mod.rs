@@ -103,7 +103,11 @@ fn save_policy(policy: &MachinePolicy) -> Result<(), Error> {
 }
 fn installed() -> Result<msi::Receipt, Error> {
     let path = protected::root().map_err(|_| Error::Storage)?.join("installed.json");
-    oink_update::feed::strict_json(&protected::read(&path, 65536)?)
+    let receipt: msi::Receipt = oink_update::feed::strict_json(&protected::read(&path, 65536)?)?;
+    if !receipt.belongs_to_product() {
+        return Err(Error::WrongProduct);
+    }
+    Ok(receipt)
 }
 pub(super) fn pending() -> bool {
     protected::maintenance()

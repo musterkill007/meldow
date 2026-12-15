@@ -166,7 +166,7 @@ mod tests {
     fn environment_is_one_bounded_double_terminated_block() {
         assert!(
             validate_environment(
-                &"OINK_HOME=C:\\data\0PATH=C:\\Windows\0\0"
+                &"MELDOW_HOME=C:\\data\0PATH=C:\\Windows\0\0"
                     .encode_utf16()
                     .collect::<Vec<_>>()
             )
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn launch_routes_only_fixed_backend_or_ordinary_reopen_and_preserves_context() {
         use crate::backend_launch::BackendLaunch;
-        let environment: Vec<_> = "OINK_HOME=C:\\test data\0\0".encode_utf16().collect();
+        let environment: Vec<_> = "MELDOW_HOME=C:\\test data\0\0".encode_utf16().collect();
         let directory: Vec<_> = "C:\\working directory\0".encode_utf16().collect();
         for target in [Target::Backend, Target::Reopen] {
             let request = if target == Target::Backend {

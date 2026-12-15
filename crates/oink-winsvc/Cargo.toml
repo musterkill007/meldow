@@ -1,6 +1,7 @@
 [package]
 name = "oink-winsvc"
-default-run = "oink-service"
+default-run = "meldow-service"
+autobins = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -46,5 +47,9 @@ windows-sys = { version = "0.61", features = [
 workspace = true
 
 [[bin]]
-name = "oink-service"
+name = "meldow-service"
 path = "src/main.rs"
+
+[[bin]]
+name = "meldow-update-worker"
+path = "src/bin/oink-update-worker.rs"
