@@ -44,13 +44,32 @@ fn native_key(_: u32) -> Option<String> {
 
 pub(super) const IDENTITY_LOST: &str = "extended_display_identity_lost: the virtual display changed or disconnected";
 
+fn initial_key(mut read: impl FnMut() -> Option<String>, mut wait: impl FnMut()) -> Option<String> {
+    // CoreGraphics can enumerate a newly created display one or two callbacks
+    // after its handle becomes available. Keep the retry on the blocking thread.
+    for _ in 0..5 {
+        if let Some(key) = read() {
+            return Some(key);
+        }
+        wait();
+    }
+    read()
+}
+
+fn binding_matches(expected: Option<&str>, current: impl FnOnce() -> Option<String>) -> bool {
+    expected.is_none_or(|key| current().as_deref() == Some(key))
+}
+
 impl ExtendedScreen {
     /// Creates an empty display at `points` and returns it with its global
     /// rectangle. Nothing is left behind on failure.
     pub(crate) fn open(peer: DeviceId, points: (u32, u32)) -> Result<(Self, WindowRect), String> {
         let display = VirtualDisplay::create(display_serial(peer), points).map_err(|e| e.to_string())?;
         let screen = Self {
-            key: native_key(display.id()),
+            key: initial_key(
+                || native_key(display.id()),
+                || std::thread::sleep(std::time::Duration::from_millis(40)),
+            ),
             display: Some(display),
             requested: (
                 DisplayMode {
@@ -78,9 +97,7 @@ impl ExtendedScreen {
     }
 
     pub(super) fn verify_binding(&self) -> Result<(), String> {
-        if let Some(expected) = self.key.as_ref()
-            && native_key(self.display_id()).as_ref() != Some(expected)
-        {
+        if !binding_matches(self.key.as_deref(), || native_key(self.display_id())) {
             return Err(IDENTITY_LOST.into());
         }
         Ok(())
@@ -113,8 +130,10 @@ impl Drop for ExtendedScreen {
     /// they do not land wherever macOS puts a removed display's windows, then
     /// removes the display.
     fn drop(&mut self) {
+        // With no UUID we still own the retained VirtualDisplay. Native
+        // return_plan checks its vendor, model, active, mirror and overlap
+        // state before the first move and again for each process.
         if let Some(display) = &self.display
-            && self.key.is_some()
             && self.verify_binding().is_ok()
         {
             let returned = display.return_windows();
@@ -133,6 +152,24 @@ impl Drop for ExtendedScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn delayed_uuid_is_retried_but_missing_identity_never_invents_a_key() {
+        let mut attempts = [None, None, Some("uuid".into())].into_iter();
+        let mut waits = 0;
+        assert_eq!(
+            initial_key(|| attempts.next().unwrap(), || waits += 1).as_deref(),
+            Some("uuid")
+        );
+        assert_eq!(waits, 2);
+        waits = 0;
+        assert_eq!(initial_key(|| None, || waits += 1), None);
+        assert_eq!(waits, 5);
+        assert!(binding_matches(None, || None));
+        assert!(binding_matches(Some("current"), || Some("current".into())));
+        assert!(!binding_matches(Some("current"), || None));
+        assert!(!binding_matches(Some("current"), || Some("replacement".into())));
+    }
+
     #[test]
     fn display_serial_is_stable_per_peer_and_never_zero() {
         let peer = DeviceId([7; 32]);

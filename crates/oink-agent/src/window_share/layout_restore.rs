@@ -96,17 +96,20 @@ impl LayoutGuard {
     }
 
     /// Call once the extended display exists; records where the peer ended up.
-    pub(crate) async fn opened(&mut self, key: Option<String>) -> Option<String> {
-        let state = self.state.as_mut()?;
-        let key = key.filter(|key| !state.before_keys.contains(key))?;
-        let display = ScreenId::new(state.local, &key);
+    pub(crate) async fn opened(&mut self, key: Option<&str>) {
+        let (Some(state), Some(key)) = (self.state.as_mut(), key) else {
+            return;
+        };
+        if state.before_keys.contains(key) {
+            return;
+        }
+        let display = ScreenId::new(state.local, key);
         if let Some(layout) = wait_for_display(&self.node, &display, true).await
-            && state.inventory_matches(&layout, Some(&key))
+            && state.inventory_matches(&layout, Some(key))
         {
             state.display = Some(display);
             state.shifted = layout.device_transform(state.peer);
         }
-        Some(key)
     }
 }
 
@@ -178,7 +181,7 @@ mod tests {
         use oink_foundation::Rect;
         let local = DeviceId([1; 32]);
         let peer = DeviceId([2; 32]);
-        let snapshot = Snapshot {
+        let mut snapshot = Snapshot {
             local,
             peer,
             session_id: "a".repeat(32),
@@ -206,6 +209,11 @@ mod tests {
         assert!(!snapshot.inventory_matches(&layout, Some("extension")));
         layout.screens[2] = placement(local, "extension");
         assert!(snapshot.inventory_matches(&layout, Some("extension")));
+        // The previous session may not have left the layout yet. A reused
+        // native UUID cannot authorize restoring its predecessor's displacement.
+        snapshot.before_keys.insert("extension".into());
+        assert!(!snapshot.inventory_matches(&layout, Some("extension")));
+        snapshot.before_keys.remove("extension");
         layout.screens.remove(0);
         assert!(!snapshot.inventory_matches(&layout, None));
     }

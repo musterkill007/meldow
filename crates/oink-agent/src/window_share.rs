@@ -603,9 +603,12 @@ impl Owner {
                     height,
                 };
                 let display = screen.display_id();
-                let key = screen.source_display_key();
+                let source_display_key = screen.source_display_key();
                 let screen = Arc::new(Mutex::new(screen));
-                let source_display_key = layout.opened(key).await;
+                // A rapid reopen can reuse a UUID before the previous layout
+                // disappears. It remains this screen's native identity, even
+                // when we cannot attribute a layout displacement to it.
+                layout.opened(source_display_key.as_deref()).await;
                 if let Err(error) = verify_screen(&screen).await {
                     let _ = tokio::task::spawn_blocking(move || drop(screen)).await;
                     return Err(error);
