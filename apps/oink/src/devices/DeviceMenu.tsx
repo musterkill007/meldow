@@ -216,11 +216,17 @@ export function SideContextMenu({ devices, screens = [], onHideScreen, onScreens
         const speakerReceiver = d.speaker.configuredMode === 'receiver' || d.speaker.mode === 'exit';
         const speakerSource = d.speaker.configuredMode === 'source' || d.speaker.mode === 'forwarding';
         const access = displayAccess?.find(row => row.peer === d.id);
+        // Revocation is local to this desktop and must work before a
+        // disconnected viewer can reconnect. A new grant needs a live peer.
+        const displayPermission = access && onDisplayAccess && (!ro || access.allowed) && <MenuItem
+          icon={glyph('screen')} disabled={!!displayAccessSaving} onSelect={() => onDisplayAccess(access)}>
+          {access.allowed ? tr('取消这台设备的扩展屏请求权限') : tr('允许这台设备发起扩展屏并回传键鼠')}
+        </MenuItem>;
         const participant = !displayRole || (displayRole === 'source' ? d.os === 'win' : d.os === 'mac');
         const unavailable = (kind: ShareKind) => d.unknown || d.actionability?.[kind] === 'unavailable';
         const leaveItem = <MenuItem icon={LeaveIcon} tone="danger" onSelect={() => onLeave(d.id)}>{leave}</MenuItem>;
         body = <Fragment key={`${tray ? 'tray' : 'device'}:${d.id}`}>
-          {ro ? <><MenuItem icon="edit" onSelect={() => onEditAddress(d.id)}>{tr('编辑 IP')}</MenuItem><MenuSeparator/>{leaveItem}</> : <>
+          {ro ? <><MenuItem icon="edit" onSelect={() => onEditAddress(d.id)}>{tr('编辑 IP')}</MenuItem>{displayPermission}<MenuSeparator/>{leaveItem}</> : <>
             <MenuItem icon={locked ? UnlockIcon : 'lock'} disabled={unavailable('screen')} onSelect={() => onShare(d.id, 'screen', locked ? 'shared' : 'locked')}>{locked ? tr('解锁指针') : tr('锁定指针')}</MenuItem>
             <MenuItem icon={anyHidden ? 'eye' : EyeOffIcon} disabled={unavailable('screen') || screenEditPending} onSelect={() => onScreensHidden(d.id, !anyHidden)}>{anyHidden ? tr('显示全部屏幕') : tr('隐藏全部屏幕')}</MenuItem>
             {!self && activeExtendedScreens?.has(d.id) && onStopExtendScreen
@@ -229,10 +235,7 @@ export function SideContextMenu({ devices, screens = [], onHideScreen, onScreens
               disabled={d.paused || extendScreenStatus?.get(d.id) !== 'supported'} onSelect={() => onExtendScreen(d.id)}>
               {extendScreenLabel(extendScreenStatus?.get(d.id), displayRole === 'viewer' ? d.name : undefined)}
             </MenuItem>}
-            {access && onDisplayAccess && <MenuItem icon={glyph('screen')} disabled={!!displayAccessSaving}
-              onSelect={() => onDisplayAccess(access)}>
-              {access.allowed ? tr('取消这台设备的扩展屏请求权限') : tr('允许这台设备发起扩展屏并回传键鼠')}
-            </MenuItem>}
+            {displayPermission}
             <MenuSub label={tr('输入设备')} icon={glyph('keyboard')}>
               <div className="devmenu__inputs" onKeyDownCapture={onKeyDownCapture} onKeyDown={e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation();}}>
               {ROWS.filter(r => r.kind === 'keyboard' || r.kind === 'mouse').sort((a) => a.kind === 'keyboard' ? -1 : 1).map(r => <div className="devmenu__row" data-stop="" key={r.kind}>

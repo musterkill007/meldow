@@ -154,3 +154,16 @@ it('can stop a failed source even while no exit is online', async () => {
   fireEvent.click(await screen.findByRole('menuitem',{name:'Stop sharing'}));
   expect(handlers.onShare).toHaveBeenCalledExactlyOnceWith('remote','speaker','unused');
 });
+
+it.each([true, false])('offers offline revocation only for an existing display grant (%s)', async allowed => {
+  const access = { peer: 'remote', allowed, scope: 'immutable-membership' };
+  const onDisplayAccess = vi.fn();
+  menu({ target: 'device:remote', devices: [{ ...remote, group: 'offline' }], displayAccess: [access], onDisplayAccess });
+  await screen.findByRole('menu');
+  expect(screen.queryByText('Allow display requests and input from this device')).toBeNull();
+  const revoke = screen.queryByText('Revoke display requests from this device');
+  if (allowed) {
+    fireEvent.click(revoke!);
+    expect(onDisplayAccess).toHaveBeenCalledExactlyOnceWith(access);
+  } else expect(revoke).toBeNull();
+});
