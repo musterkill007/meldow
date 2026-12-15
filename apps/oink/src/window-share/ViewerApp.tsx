@@ -243,7 +243,7 @@ export function ViewerApp() {
   const status = error ?? (session?.state === 'failed' ? tr('窗口连接已中断')
     : session?.state === 'closed' ? (display ? tr('扩展屏已结束') : tr('窗口共享已结束'))
     : !showing ? (display ? tr('正在连接扩展屏…') : tr('正在连接共享窗口…')) : null);
-  const name = session ? (display ? tr('{0} 的扩展屏', session.source_window.app_name) : session.source_window.app_name) : 'Oink';
+  const name = session ? (display ? tr('{0} 的扩展屏', session.source_window.app_name) : session.source_window.app_name) : 'Meldow';
   return <OinkProvider defaultTheme="dark" locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer" data-fullscreen={fullscreen}>
     <div className="window-viewer__stage" ref={stage}>
       <video ref={video} autoPlay muted playsInline disablePictureInPicture

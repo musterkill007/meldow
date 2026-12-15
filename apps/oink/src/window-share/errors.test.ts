@@ -6,8 +6,8 @@ it('explains actionable extended-display failures and keeps other errors verbati
   setLanguage('en');
   expect(shareErrorText('stale_extended_display: an earlier extended display is still registered; restart the Mac to clear it'))
     .toBe('The previous extended display was not closed properly. Restart the Mac, then share again.');
-  expect(shareErrorText('extended_display_unsupported: the paired device must update Oink to show this Mac\'s extended display'))
-    .toBe('The other device\'s Oink does not support extended displays. Update it, then try again.');
+  expect(shareErrorText('extended_display_unsupported: the paired device must update Meldow to show this Mac\'s extended display'))
+    .toBe('Update Meldow on the viewing device to use extended displays.');
   expect(shareErrorText('virtual_display_unavailable: this macOS version does not support extended displays'))
     .toBe('This version of macOS does not support extended-display sharing.');
   expect(shareErrorText('extended_display_not_dedicated: the extended display is mirrored or overlaps another screen'))

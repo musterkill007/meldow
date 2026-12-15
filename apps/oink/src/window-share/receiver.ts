@@ -2,7 +2,7 @@ export interface Receiver {
   close(): void;
 }
 
-/** One native viewer owns one receiver; signaling stays on Oink's paired link. */
+/** One native viewer owns one receiver; signaling stays on Meldow's paired link. */
 export async function receiveWindow(
   offer: string,
   signal: AbortSignal,

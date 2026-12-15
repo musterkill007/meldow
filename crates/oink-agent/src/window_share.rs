@@ -59,8 +59,9 @@ fn state_error(message: impl Into<String>) -> ApiError {
 }
 fn unsupported() -> ApiError {
     ApiError::Unsupported {
-        message: "extended_display_unsupported: the paired device must update Oink to show this Mac's extended display"
-            .into(),
+        message:
+            "extended_display_unsupported: the paired device must update Meldow to show this Mac's extended display"
+                .into(),
     }
 }
 
@@ -493,7 +494,7 @@ impl Owner {
                 link.path == oink_network::link::LinkPath::Direct && link.state == oink_network::link::LinkState::Ready
             })
             .and_then(|link| link.remote_address)
-            .ok_or_else(|| unavailable("Window video requires a direct Oink connection"))?;
+            .ok_or_else(|| unavailable("Window video requires a direct Meldow connection"))?;
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|e| unavailable(e.to_string()))?;
         let id = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();

@@ -160,7 +160,7 @@ impl Backend {
         // SAFETY: 标准的窗口类注册与窗口创建。
         let hwnd = unsafe {
             let hinstance = GetModuleHandleW(None).ok()?;
-            let class = w!("OinkCursorTrail");
+            let class = w!("MeldowCursorTrail");
             let wc = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(proc_),
@@ -175,7 +175,7 @@ impl Backend {
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                 class,
-                w!("Oink cursor trail"),
+                w!("Meldow cursor trail"),
                 WS_POPUP,
                 0,
                 0,

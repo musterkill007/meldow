@@ -111,7 +111,7 @@ impl Window {
         // its message-pumping thread. The shared system cursor is not owned here.
         unsafe {
             let module = GetModuleHandleW(None).ok()?;
-            let class = w!("OinkNotification");
+            let class = w!("MeldowNotification");
             let wc = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(proc_),
@@ -133,7 +133,7 @@ impl Window {
             let hwnd = CreateWindowExW(
                 window_style(false),
                 class,
-                w!("Oink notification"),
+                w!("Meldow notification"),
                 WS_POPUP,
                 0,
                 0,
@@ -196,7 +196,7 @@ impl Window {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             // Cursor parking relies on its cover being the top window at the
             // park point. Keep projection pixels below that window when present.
-            let after = FindWindowW(w!("OinkCursorCover"), None)
+            let after = FindWindowW(w!("MeldowCursorCover"), None)
                 .ok()
                 .filter(|h| !h.is_invalid())
                 .unwrap_or(HWND_TOPMOST);

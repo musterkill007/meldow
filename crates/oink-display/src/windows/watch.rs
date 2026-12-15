@@ -77,7 +77,7 @@ fn run(handlers: Handlers, tx: mpsc::Sender<Result<isize, String>>) {
                 return;
             }
         };
-        let class = w!("OinkDisplayWatcher");
+        let class = w!("MeldowDisplayWatcher");
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(wnd_proc),
@@ -101,7 +101,7 @@ fn run(handlers: Handlers, tx: mpsc::Sender<Result<isize, String>>) {
         let hwnd = match CreateWindowExW(
             WS_EX_TOOLWINDOW | WINDOW_EX_STYLE(0),
             class,
-            w!("Oink display watcher"),
+            w!("Meldow display watcher"),
             WS_OVERLAPPED,
             0,
             0,

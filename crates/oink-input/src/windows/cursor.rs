@@ -771,7 +771,7 @@ fn create_cover() -> Option<HWND> {
     // SAFETY: 标准的窗口类注册与窗口创建。
     unsafe {
         let hinstance = GetModuleHandleW(None).ok()?;
-        let class = w!("OinkCursorCover");
+        let class = w!("MeldowCursorCover");
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(cover_proc),
@@ -786,7 +786,7 @@ fn create_cover() -> Option<HWND> {
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
             class,
-            w!("Oink cursor cover"),
+            w!("Meldow cursor cover"),
             WS_POPUP,
             0,
             0,

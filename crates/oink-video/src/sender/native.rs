@@ -366,7 +366,7 @@ impl Sender {
             MediaStreamTrack::new(
                 format!("oink-window-{ssrc:08x}"),
                 format!("window-video-{ssrc:08x}"),
-                "Oink shared window".to_owned(),
+                "Meldow shared window".to_owned(),
                 RtpCodecKind::Video,
                 vec![RTCRtpEncodingParameters {
                     rtp_coding_parameters: RTCRtpCodingParameters {

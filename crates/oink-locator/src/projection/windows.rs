@@ -89,7 +89,7 @@ impl Window {
         // its message-pumping thread. No focus, capture or cursor APIs are called.
         unsafe {
             let module = GetModuleHandleW(None).ok()?;
-            let class = w!("OinkLayoutProjection");
+            let class = w!("MeldowLayoutProjection");
             let wc = WNDCLASSEXW {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(proc_),
@@ -106,7 +106,7 @@ impl Window {
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT,
                 class,
-                w!("Oink layout projection"),
+                w!("Meldow layout projection"),
                 WS_POPUP,
                 0,
                 0,
@@ -162,7 +162,7 @@ impl Window {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             // Cursor parking relies on its cover being the top window at the
             // park point. Keep projection pixels below that window when present.
-            let after = FindWindowW(w!("OinkCursorCover"), None)
+            let after = FindWindowW(w!("MeldowCursorCover"), None)
                 .ok()
                 .filter(|h| !h.is_invalid())
                 .unwrap_or(HWND_TOPMOST);

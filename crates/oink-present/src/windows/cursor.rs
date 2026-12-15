@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-const CLASS_NAME: PCWSTR = w!("OinkExtendedDisplayCursor");
+const CLASS_NAME: PCWSTR = w!("MeldowExtendedDisplayCursor");
 pub(super) const UPDATE_CURSOR: u32 = WM_APP + 1;
 const MAX_CURSOR_SIDE: u16 = 256;
 const MAX_LAYER_SIDE: u64 = 512;

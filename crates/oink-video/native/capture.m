@@ -58,7 +58,8 @@ static BOOL shareable(SCWindow *window) {
     SCRunningApplication *app = window.owningApplication;
     return window.windowID != 0 && window.windowLayer == 0 && valid_rect(window.frame)
         && app.processID > 0 && app.processID != getpid()
-        && ![app.bundleIdentifier hasPrefix:@"com.hachiwii.oink"];
+        && ![app.bundleIdentifier isEqualToString:@"app.meldow.workspace"]
+        && ![app.bundleIdentifier hasPrefix:@"app.meldow.workspace."];
 }
 
 @interface OinkContentResult : NSObject
@@ -75,7 +76,7 @@ static SCShareableContent *get_content(char **error) {
         return nil;
     }
     if (!CGPreflightScreenCaptureAccess()) {
-        set_error(error, @"screen_recording_permission_required: allow Oink in System Settings > Privacy & Security > Screen Recording");
+        set_error(error, @"screen_recording_permission_required: allow Meldow in System Settings > Privacy & Security > Screen Recording");
         return nil;
     }
     OinkContentResult *result = [OinkContentResult new];
@@ -238,7 +239,7 @@ static NSDictionary<NSNumber *, NSValue *> *ax_window_frames(pid_t pid) {
 static BOOL copy_ax_window(CGWindowID windowID, pid_t expectedPID, AXUIElementRef *appOut,
                            AXUIElementRef *windowOut, CGRect *frameOut, char **error) {
     if (!AXIsProcessTrusted()) {
-        set_error(error, @"accessibility_permission_required: allow Oink to control this Mac in System Settings > Privacy & Security > Accessibility");
+        set_error(error, @"accessibility_permission_required: allow Meldow to control this Mac in System Settings > Privacy & Security > Accessibility");
         return NO;
     }
     if (windowID == 0 || expectedPID <= 0 || expectedPID == getpid()) { set_error(error, WINDOW_UNAVAILABLE); return NO; }
@@ -504,7 +505,7 @@ uint32_t oink_vdisplay_source_hz(uint32_t fps) {
     if (self.awake != kIOPMNullAssertionID) return YES;
     IOPMAssertionID awake = kIOPMNullAssertionID;
     if (IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
-            CFSTR("Oink extended display"), &awake) != kIOReturnSuccess) return NO;
+            CFSTR("Meldow extended display"), &awake) != kIOReturnSuccess) return NO;
     self.awake = awake;
     return YES;
 }
@@ -608,9 +609,20 @@ uint32_t oink_vdisplay_source_hz(uint32_t fps) {
 }
 @end
 
-static const uint32_t OinkDisplayVendor = 0x4f494e;
+// A different vendor/product pair gives Meldow its own stable display UUIDs.
+static const uint32_t OinkDisplayVendor = 0x4d454c; // MEL
+static const uint32_t MeldowDisplayModel = 0x5753; // WS
 
-// An Oink display left online by a process that died mid-configuration cannot be
+// Never acquire an upstream screen. A previous owner stuck in a display
+// transaction can still block Quartz, and is not a destination for windows.
+static BOOL extension_display(CGDirectDisplayID id) {
+    uint32_t vendor = CGDisplayVendorNumber(id);
+    uint32_t model = CGDisplayModelNumber(id);
+    return (vendor == OinkDisplayVendor && model == MeldowDisplayModel)
+        || (vendor == 0x4f494e && model == 0x5653);
+}
+
+// An extension display left online by a process that died mid-configuration cannot be
 // removed until logout, and display transactions touching it never complete.
 // Refuse to configure anything while one exists. Returns -1 if unknown.
 static int stale_virtual_displays(void) {
@@ -620,7 +632,7 @@ static int stale_virtual_displays(void) {
         uint32_t n = 0;
         if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return;
         int found = 0;
-        for (uint32_t i = 0; i < n; i++) if (CGDisplayVendorNumber(ids[i]) == OinkDisplayVendor) found++;
+        for (uint32_t i = 0; i < n; i++) if (extension_display(ids[i])) found++;
         count = found;
     });
     return count;
@@ -630,7 +642,7 @@ static BOOL valid_points(uint32_t width, uint32_t height) {
     return width >= OinkMinPoints[0] && height >= OinkMinPoints[1] && oink_video_valid_pixels(width, height);
 }
 
-// macOS places a new display to the right of the main display; it stays there.
+// macOS picks the initial position. Subsequent changes use a separate Quartz writer.
 void *oink_vdisplay_create(uint32_t serial, uint32_t width, uint32_t height, uint32_t *displayID, char **error) {
     @autoreleasepool {
         if ([NSThread isMainThread]) { set_error(error, @"virtual displays must be created outside the main thread"); return NULL; }
@@ -652,15 +664,15 @@ void *oink_vdisplay_create(uint32_t serial, uint32_t width, uint32_t height, uin
             return NULL;
         }
         CGVirtualDisplayDescriptor *descriptor = [descriptorClass new];
-        descriptor.queue = dispatch_queue_create("com.hachiwii.oink.virtual-display", DISPATCH_QUEUE_SERIAL);
-        descriptor.name = @"Oink Virtual Display";
+        descriptor.queue = dispatch_queue_create("app.meldow.workspace.virtual-display", DISPATCH_QUEUE_SERIAL);
+        descriptor.name = @"Meldow Virtual Display";
         descriptor.maxPixelsWide = OinkMaxSide;
         descriptor.maxPixelsHigh = OinkMaxSide;
         // About 110 points per inch: macOS uses the physical size for its default scaling.
         descriptor.sizeInMillimeters = CGSizeMake(width * 25.4 / 110.0, height * 25.4 / 110.0);
         descriptor.vendorID = OinkDisplayVendor;
-        descriptor.productID = 0x5653;
-        // A stable serial per peer keeps the display UUID, and Oink's per-screen state, stable.
+        descriptor.productID = MeldowDisplayModel;
+        // A stable serial per peer keeps the display UUID, and its per-screen state, stable.
         descriptor.serialNum = serial;
         CGVirtualDisplay *display = [[displayClass alloc] initWithDescriptor:descriptor];
         if (!display || display.displayID == 0) { set_error(error, @"the extended display could not be created"); return NULL; }
@@ -732,12 +744,12 @@ bool oink_vdisplay_window_on(OinkRect window, OinkRect display) {
                                CGPointMake(window.x + window.width / 2, window.y + window.height / 2));
 }
 
-// Main thread only. True only for Oink's own extended display while it shows
+// Main thread only. True only for Meldow’s own extended display while it shows
 // nothing but itself: not mirrored either way and not overlapping another
 // screen. Anything else could put the real desktop in the picture, or make
 // "windows on the extended display" include windows on a physical screen.
 static BOOL display_dedicated(CGDirectDisplayID display) {
-    if (display == 0 || CGDisplayVendorNumber(display) != OinkDisplayVendor || CGDisplayModelNumber(display) != 0x5653
+    if (display == 0 || CGDisplayVendorNumber(display) != OinkDisplayVendor || CGDisplayModelNumber(display) != MeldowDisplayModel
         || !CGDisplayIsOnline(display) || !CGDisplayIsActive(display) || CGDisplayIsInMirrorSet(display)
         || CGDisplayMirrorsDisplay(display) != kCGNullDirectDisplay) return NO;
     CGRect own = CGDisplayBounds(display);
@@ -864,10 +876,10 @@ static BOOL return_plan(CGDirectDisplayID source, CGRect *from, CGRect *to) {
         uint32_t n = 0;
         if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return;
         CGDirectDisplayID target = CGMainDisplayID();
-        if (CGDisplayVendorNumber(target) == OinkDisplayVendor) {
+        if (extension_display(target)) {
             target = 0;
             for (uint32_t i = 0; i < n && !target; i++)
-                if (CGDisplayVendorNumber(ids[i]) != OinkDisplayVendor && CGDisplayIsActive(ids[i])) target = ids[i];
+                if (!extension_display(ids[i]) && CGDisplayIsActive(ids[i])) target = ids[i];
         }
         if (!target) return;
         own = CGDisplayBounds(source);
@@ -1165,8 +1177,8 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
         atomic_init(&encodeTimeUs, 0);
         _requestedFps = OinkDefaultFps;
         _bitratePercent = 100;
-        _queue = dispatch_queue_create("com.hachiwii.oink.display-capture", DISPATCH_QUEUE_SERIAL);
-        _configurationQueue = dispatch_queue_create("com.hachiwii.oink.display-configuration", DISPATCH_QUEUE_SERIAL);
+        _queue = dispatch_queue_create("app.meldow.workspace.display-capture", DISPATCH_QUEUE_SERIAL);
+        _configurationQueue = dispatch_queue_create("app.meldow.workspace.display-configuration", DISPATCH_QUEUE_SERIAL);
         _callbackLock = [NSLock new];
         _lastPTS = kCMTimeInvalid;
     }
@@ -1589,7 +1601,7 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
                                OinkVideoFrame onFrame, OinkVideoError onError, char **error) {
     @autoreleasepool {
         if (!valid_geometry(geometry)) { set_error(error, @"invalid display capture geometry"); return NULL; }
-        // Capture only ever starts on a dedicated Oink extended display.
+        // Capture only ever starts on a dedicated Meldow extended display.
         if (!oink_vdisplay_is_dedicated(displayID)) { set_error(error, NOT_DEDICATED); return NULL; }
         SCDisplay *display = shareable_display(displayID, error);
         if (!display) return NULL;
@@ -1620,7 +1632,7 @@ void *oink_video_start_display(uint32_t displayID, OinkVideoGeometry geometry, v
         // The Mac pointer is part of the extended screen when it is over it.
         configuration.showsCursor = YES;
         configuration.capturesAudio = NO;
-        configuration.streamName = @"Oink Extended Display";
+        configuration.streamName = @"Meldow Extended Display";
         capture.configuration = configuration;
         SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
         capture.stream = [[SCStream alloc] initWithFilter:filter configuration:configuration delegate:capture];

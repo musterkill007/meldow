@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-const CLASS_NAME: PCWSTR = w!("OinkExtendedDisplayPicture");
+const CLASS_NAME: PCWSTR = w!("MeldowExtendedDisplayPicture");
 const UPDATE_CLIP: u32 = WM_APP + 2;
 const UNCLIPPED: i32 = -1;
 
