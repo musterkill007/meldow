@@ -6,7 +6,7 @@ import { FoldItem, NearbyRow, RefreshButton } from '../pairing/AddPanel';
 import { ManualSearch, PairBody } from '../pairing/PairDialog';
 import { Morph } from '../pairing/Morph';
 import { agent, useAgent } from '../api/store';
-import { PrivacyNotice } from '../settings/PrivacyNotice';
+import { canEnableReports, PrivacyNotice } from '../settings/PrivacyNotice';
 import { pairingApi } from '../api/pairing';
 import { LANGUAGES, secondaryName, tr, useLanguage } from '../i18n';
 import type { PrefsApi } from '../settings/prefs';
@@ -164,9 +164,10 @@ function Telemetry({ leaving, preferences, onNext }: {
 }) {
   const [on, setOn] = useState(false);
   const [saving, setSaving] = useState(false);
+  const available = canEnableReports(preferences.report);
   const proceed = async () => {
     setSaving(true);
-    try { await preferences.chooseReport(on); onNext(); }
+    try { await preferences.chooseReport(available && on); onNext(); }
     catch { agent.fail('unavailable'); }
     finally { setSaving(false); }
   };
@@ -178,16 +179,9 @@ function Telemetry({ leaving, preferences, onNext }: {
           <Group className="ob-perms__card ob-telemetry__card ob-in" style={{ '--d': '.06s' } as CSSProperties}>
             <Row
               label={tr('上报崩溃记录和性能数据')}
-              description={
-                <>
-                  {preferences.report?.configured === false || preferences.report?.delivery_disabled
-                    ? tr('此版本不会发送崩溃或性能报告。')
-                    : tr('仅在你同意后发送技术信息，不包含按键、屏幕或文件内容。')}{' '}
-                  <PrivacyNotice label={tr('查看隐私政策')}/>
-                </>
-              }
+              description={<PrivacyNotice label={tr('查看隐私政策')} report={preferences.report}/>}
             >
-              <Switch aria-label={tr('上报崩溃记录和性能数据')} checked={on} onChange={setOn} />
+              <Switch aria-label={tr('上报崩溃记录和性能数据')} checked={available && on} disabled={!available || saving} onChange={setOn} />
             </Row>
           </Group>
         </div>

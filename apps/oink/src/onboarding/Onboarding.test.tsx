@@ -30,7 +30,9 @@ function fixture(extras: Partial<OnboardingProps> = {}) {
     platform: 'win', pairing: { requests: [], nearby: [], dialog: { open: false, mode: 'manual', session: null, key: 0 }, actions, defaultPort: 47570 } as unknown as Pairing,
     perms: { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'denied', audio: 'not_determined' },
     onGrant: vi.fn(), onOpenSettings: vi.fn(), container: null, onSkip: vi.fn(), onFinish: vi.fn(), leaving: false, connected: false, version: '0.1.0-beta.1',
-    preferences: { launchStatus: {state:'disabled',problem:null,configured:false}, confirmLaunchAtLogin: vi.fn().mockResolvedValue(undefined), ready: true, report: {}, chooseReport: vi.fn().mockResolvedValue(undefined), saveLocal: vi.fn().mockResolvedValue(undefined) } as unknown as PrefsApi,
+    preferences: { launchStatus: {state:'disabled',problem:null,configured:false}, confirmLaunchAtLogin: vi.fn().mockResolvedValue(undefined), ready: true,
+      report: {configured:true, delivery_disabled:false, consent:{choice:'unasked', policy_version:3, generation:0}},
+      chooseReport: vi.fn().mockResolvedValue(undefined), saveLocal: vi.fn().mockResolvedValue(undefined) } as unknown as PrefsApi,
     ...extras,
   };
   const view = (p = props) => <OinkProvider defaultAccent={DEFAULT_ACCENT.value} defaultMotion="reduced"><Onboarding {...p}/></OinkProvider>;
@@ -53,27 +55,51 @@ it('persists only explicit accent and appearance edits from the welcome page', a
   expect(props.preferences.saveLocal).toHaveBeenLastCalledWith({ theme_accent: { light: '#ed5a34', dark: '#ed5a34' } });
 });
 
-it.each(['en', 'zh-Hans'] as const)('shows only the crash-report row and opens privacy without changing consent in %s', async language => {
+it.each([
+  ['en', 'Next', 'View privacy policy', 'Privacy policy', 'Close', 'with your consent', 'Sentry’s EU data center'],
+  ['zh-Hans', '下一步', '查看隐私政策', '隐私政策', '关闭', '仅在你同意后', 'Sentry 欧盟数据中心'],
+  ['ja', '次へ', 'プライバシーポリシーを見る', 'プライバシーポリシー', '閉じる', '同意した場合のみ', 'Sentry の EU データセンター'],
+  ['ko', '다음', '개인정보 처리방침 보기', '개인정보 처리방침', '닫기', '동의한 경우에만', 'Sentry EU 데이터 센터'],
+] as const)('shows only the crash-report row and opens privacy without changing consent in %s', async (language, nextLabel, link, title, close, consent, recipient) => {
   setLanguage(language); const open = vi.spyOn(shell, 'openUrl').mockResolvedValue();
   const { props, view } = fixture(); render(view());
-  fireEvent.click(screen.getByRole('button', { name: language === 'en' ? 'Next' : '下一步' }));
-  const privacy = await screen.findByRole('button', { name: language === 'en' ? 'View privacy policy' : '查看隐私政策' });
+  fireEvent.click(screen.getByRole('button', { name: nextLabel }));
+  const privacy = await screen.findByRole('button', { name: link });
   expect(document.querySelectorAll('.ob-telemetry__card .ok-row')).toHaveLength(1);
   expect(screen.queryByText(language === 'en' ? 'Support Meldow development' : '赞助 Meldow 的开发')).toBeNull();
   expect(screen.queryByRole('button', { name: language === 'en' ? 'WeChat Pay' : '微信支付' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Ko-fi' })).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(document.body.textContent).toContain(language === 'en' ? 'with your consent' : '仅在你同意后');
+  expect(document.body.textContent).toContain(consent);
+  expect(document.body.textContent).toContain(recipient);
   expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false);
   fireEvent.click(privacy);
-  const notice = await screen.findByRole('dialog', { name: language === 'en' ? 'Privacy policy' : '隐私政策' });
+  const notice = await screen.findByRole('dialog', { name: title });
   expect(notice.querySelector('article')?.textContent?.trim().length).toBeGreaterThan(50);
+  expect(notice.querySelector('article > p')?.textContent).toContain(recipient);
   expect(open).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:language === 'en' ? 'Close' : '关闭'}));
+  fireEvent.click(screen.getByRole('button',{name:close}));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(props.preferences.chooseReport).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: language === 'en' ? 'Next' : '下一步' }));
+  fireEvent.click(screen.getByRole('button', { name: nextLabel }));
   await waitFor(() => expect(props.preferences.chooseReport).toHaveBeenCalledWith(false));
+});
+
+it.each([false, true])('does not grant consent after reporting becomes unavailable (configured %s)', async configured => {
+  const { props, view } = fixture();
+  const { rerender } = render(view());
+  await telemetry();
+  fireEvent.click(screen.getByRole('switch'));
+  expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(true);
+  rerender(view({ ...props, preferences: {
+    ...props.preferences, report: { ...props.preferences.report!, configured, delivery_disabled: true },
+  }}));
+  const toggle = screen.getByRole('switch') as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  expect(toggle.disabled).toBe(true);
+  expect(document.body.textContent).toContain(configured ? 'Reporting is paused' : 'No reporting service is configured');
+  await next();
+  await waitFor(() => expect(props.preferences.chooseReport).toHaveBeenCalledExactlyOnceWith(false));
 });
 
 it('goes from welcome straight to crash reports on Windows, leaving launch at login to Settings', async () => {

@@ -58,12 +58,11 @@ impl Endpoint {
     /// Build configuration only. No runtime environment DSN or remote config.
     pub fn compiled() -> Option<Self> {
         let dsn = option_env!("MELDOW_REPORT_DSN")?;
-        let region = match option_env!("MELDOW_REPORT_REGION")? {
-            "eu" => Region::Eu,
-            "us" => Region::Us,
-            _ => return None,
-        };
-        Self::parse(dsn, region, POLICY_VERSION).ok()
+        // The consent screen and offline privacy notice name the EU region.
+        if option_env!("MELDOW_REPORT_REGION") != Some("eu") {
+            return None;
+        }
+        Self::parse(dsn, Region::Eu, POLICY_VERSION).ok()
     }
 }
 #[derive(Debug)]

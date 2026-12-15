@@ -209,6 +209,8 @@ describe('applicable independent permission rows', () => {
       expect(within(content).getByRole('heading', {name:section})).toBeTruthy();
       expect(within(content).getAllByRole('listitem')).toHaveLength(3);
       expect(content.textContent).toContain('Meldow');
+      expect(content.textContent).toContain('Sentry');
+      expect(content.textContent).toContain('IP');
       expect(within(content).queryByRole('link')).toBeNull();
       expect(open).not.toHaveBeenCalled();
       fireEvent.click(within(notice).getByRole('button',{name:close}));
@@ -218,6 +220,52 @@ describe('applicable independent permission rows', () => {
     }
     open.mockRestore();
     set.mockRestore();
+  });
+  it.each([
+    ['en', 'No reporting service is configured', 'Reporting is paused', 'Sentry’s EU data center', 'withdraw it', 'sponsor service', 'update service'],
+    ['zh-Hans', '未配置报告接收端', '报告发送已暂停', 'Sentry 欧盟数据中心', '撤销', '赞助服务', '更新源'],
+    ['ja', '送信先が設定されていない', '送信は一時停止中', 'Sentry の EU データセンター', '同意を撤回', 'スポンサーサービス', '配信元'],
+    ['ko', '수신처가 설정되지 않아', '전송이 일시 중지', 'Sentry EU 데이터 센터', '동의를 철회', '후원 서비스', '배포 서버'],
+  ] as const)('distinguishes absent, paused and active reporting in %s', async (language, missing, paused, recipient, revoke, sponsor, updates) => {
+    setLanguage(language);
+    const set = vi.fn();
+    const settings = (configured: boolean, disabled: boolean, granted: boolean) => view(initial, '', vi.fn(), undefined, 'mac', {
+      ...prefs, set,
+      prefs: { ...DEFAULT_PREFS, crashReports: granted },
+      report: { configured, delivery_disabled: disabled, consent: {
+        choice: granted ? 'granted' : 'denied', policy_version: 3, generation: 1,
+      } },
+    });
+    const { container, rerender } = render(settings(false, true, false));
+    const row = container.querySelector<HTMLElement>('[data-item="crashReports"]')!;
+    const toggle = () => within(row).getByRole('switch') as HTMLInputElement;
+    expect(row.textContent).toContain(missing);
+    expect(row.textContent).not.toContain(paused);
+    expect(toggle().disabled).toBe(true);
+    expect(toggle().checked).toBe(false);
+    fireEvent.click(within(row).getByRole('button'));
+    const notice = await within(document.body).findByRole('article');
+    expect(notice.querySelector('p')?.textContent).toContain(missing);
+    expect(notice.textContent).toContain(sponsor);
+    expect(notice.textContent).toContain(updates);
+    rerender(settings(true, true, false));
+    expect(notice.querySelector('p')?.textContent).toContain(paused);
+    expect(toggle().disabled).toBe(true);
+    rerender(settings(true, false, true));
+    expect(notice.querySelector('p')?.textContent).toContain(recipient);
+    expect(notice.textContent).not.toContain(missing);
+    expect(row.textContent).toContain(recipient);
+    expect(row.textContent).not.toContain(paused);
+    expect(toggle().checked).toBe(true);
+    expect(toggle().disabled).toBe(false);
+    fireEvent.click(within(within(document.body).getByRole('dialog')).getByRole('button'));
+    await waitFor(() => expect(within(document.body).queryByRole('dialog')).toBeNull());
+    expect(set).not.toHaveBeenCalled();
+    rerender(settings(true, true, true));
+    expect(row.textContent).toContain(revoke);
+    expect(toggle().disabled).toBe(false);
+    fireEvent.click(toggle());
+    expect(set).toHaveBeenCalledExactlyOnceWith('crashReports', false);
   });
   it.each([['mac','en'],['mac','zh-Hans'],['win','en'],['win','zh-Hans']] as const)('has no projection preference or search row on %s in %s', (platform,language) => {
     setLanguage(language);

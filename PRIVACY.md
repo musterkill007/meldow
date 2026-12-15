@@ -16,12 +16,12 @@ A diagnostic export can include data gathered from paired devices. Check the exp
 
 ## Optional reports and online services
 
-Crash and performance reporting is off by default. This build has no reporting endpoint, online update feed or sponsor service configured. Opening an external link in the browser reveals the connection address to that site.
-
-In a build configured for optional diagnostics, opting in allows limited reports to be sent to the configured Sentry project in its EU region. Reports may wait locally until a later launch. The receiving service can see the network address.
+Crash and performance reporting is off by default. If a reporting service is configured and you consent, Meldow sends limited reports to Sentry’s EU data center. Reports may wait on this computer until a later launch. Sentry can see the IP address used for the connection.
 
 - Crash reports include the build, operating system family and version, affected component, fault category and numeric code locations when available.
 - Performance reports include timing summaries and transport or codec categories. Reports use fresh identifiers and an approximate event time.
 - The report payload excludes screen, input, clipboard, file and audio content, raw dumps, paths, names, logs and persistent device identifiers.
 
 Turn off reporting in Settings under Diagnostics to stop sending and clear pending reports. This cannot withdraw reports that were already sent.
+
+If online updates are configured, Meldow contacts the update service when checking for or downloading updates. If a sponsor service is configured, Meldow requests the sponsor list and images at startup. Each service can see the IP address used for its connection. A website you open in your browser can also see your IP address.

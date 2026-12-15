@@ -290,7 +290,7 @@ export const SECTIONS: SectionMeta[] = [
             { id: 'crashReports', get label() {
                     return tr('上报崩溃记录和性能数据');
                 }, get desc() {
-                    return tr('发生崩溃或卡顿时发送技术信息，帮助改进 Meldow；不包含屏幕内容、输入的文字和文件');
+                    return tr('仅在你同意后，Meldow 才会向 Sentry 欧盟数据中心发送报告。报告不含按键、屏幕或文件内容。');
                 }, get keywords() { return tr('崩溃 隐私 上报 统计'); } },
             { id: 'latency', get label() {
                     return tr('连接质量');

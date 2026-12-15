@@ -19,7 +19,7 @@ import { PermissionRow } from '../permissions/PermissionRow';
 import { PermissionControl } from '../permissions/PermissionControl';
 import { useGrant } from './useGrant';
 import { UninstallControl } from './UninstallControl';
-import { PrivacyNotice } from './PrivacyNotice';
+import { canEnableReports, PrivacyNotice } from './PrivacyNotice';
 import { UpdateCheck, UpdatePreferences, manualUpdates } from './UpdatePreferences';
 import { SHORTCUTS, deviceShortcuts, ShortcutRecorder, spokenKeys } from './Shortcuts';
 import type { ShortcutId } from './Shortcuts';
@@ -233,12 +233,11 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
         const sw = (k: keyof Prefs) => ({ node: <Switch aria-label={label} checked={prefs[k] as boolean} onChange={toggle(k, label)}/> });
         switch (item.id) {
             case 'crashReports': {
-                const description = api.report?.configured === false || api.report?.delivery_disabled
-                    ? tr('此版本不会发送崩溃或性能报告。')
-                    : text(item.desc, platform);
+                // An existing grant can still be withdrawn when delivery is paused.
                 return {
-                    desc: <>{description}{' '}<PrivacyNotice label={tr('隐私政策')}/></>,
-                    node: <Switch aria-label={label} checked={prefs.crashReports} onChange={toggle('crashReports', label)}/>,
+                    desc: <PrivacyNotice label={tr('隐私政策')} report={api.report}/>,
+                    node: <Switch aria-label={label} checked={prefs.crashReports}
+                        disabled={!canEnableReports(api.report) && !prefs.crashReports} onChange={toggle('crashReports', label)}/>,
                 };
             }
             case 'launchAtLogin': {
