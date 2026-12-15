@@ -1,5 +1,5 @@
 # Embedded in the agent; stdin is the agent's embedded installer, never a caller
-# file. Shipped 0.2.2 updaters reject a standalone Microphone.ps1 MSI File row.
+# file. The package allow-list excludes a standalone Microphone.ps1 MSI File row.
 # The native caller supplies only validated mode/action/token literals.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
@@ -61,7 +61,7 @@ function RunStagedInstaller($directory, $content, $action, $token) {
 
 try {
     if ($Mode -eq 'elevate') {
-        $agent = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Oink\oink-agent.exe'
+        $agent = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Meldow Workspace\meldow-agent.exe'
         Protected $agent
         # Keep the already-installed, protected executable immutable across UAC.
         $pin = [IO.File]::Open($agent, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
@@ -73,7 +73,7 @@ try {
     } elseif ($Mode -eq 'execute') {
         $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
         if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Administrator authorization required' }
-        $directory = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'OinkMicrophoneProgress'
+        $directory = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'MeldowMicrophoneProgress'
         $acl = New-Object Security.AccessControl.DirectorySecurity
         $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)')
         [IO.Directory]::CreateDirectory($directory, $acl) | Out-Null

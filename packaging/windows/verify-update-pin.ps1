@@ -2,7 +2,7 @@
 param([Parameter(Mandatory=$true)][string]$Directory)
 $ErrorActionPreference = 'Stop'
 $trust = Get-Content -Raw "$PSScriptRoot/../update-trust.json" | ConvertFrom-Json
-$epoch = @($trust.windows | Where-Object { $_.epoch -eq 'win-2026-01' })
+$epoch = @($trust.windows | Where-Object { $_.epoch -eq 'meldow-win-1' })
 if ($epoch.Count -ne 1) { throw 'Missing Windows epoch.' }
 if ($epoch[0].authenticode_spki_sha256.Count -eq 0) { exit 0 }
 $updateOpenSsl = (Get-Command openssl -ErrorAction SilentlyContinue).Source

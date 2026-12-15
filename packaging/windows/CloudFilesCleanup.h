@@ -23,7 +23,7 @@ inline bool info(HANDLE handle, FILE_ATTRIBUTE_TAG_INFO& attributes) {
 inline bool erase(HANDLE handle) {
     // Windows 10 22H2+ supports deleting a read-only entry without changing
     // its shared attributes. Clearing READONLY would also change an unrelated
-    // hard link outside Oink. Keep normal sharing/image-section checks intact.
+    // hard link outside the product store. Keep normal sharing/image-section checks intact.
     FILE_DISPOSITION_INFO_EX disposition{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
     return SetFileInformationByHandle(handle, FileDispositionInfoEx, &disposition, sizeof(disposition)) != FALSE;
 }
@@ -144,8 +144,8 @@ inline bool profiles(Visit visit, const Report& report = {}) {
         }
         wchar_t expanded[32768]; DWORD length = ExpandEnvironmentStringsW(image, expanded, static_cast<DWORD>(std::size(expanded)));
         if (!length || length > std::size(expanded)) { ok = failed(report, sid, L"ExpandEnvironmentStrings", ERROR_INVALID_DATA); continue; }
-        // Only fixed Oink subdirectories below machine-registered profiles.
-        // OINK_HOME overrides and redirected ancestor targets are not owned.
+        // Only fixed application subdirectories below machine-registered profiles.
+        // MELDOW_HOME overrides and redirected ancestor targets are not owned.
         ok = visit(std::wstring(expanded)) && ok;
     }
     RegCloseKey(profiles);

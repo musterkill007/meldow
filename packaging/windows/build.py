@@ -63,8 +63,22 @@ def extension(cache, name, sha256):
     return directory / 'wixext5' / f'{package}.dll'
 
 
+def cleanup_identity(identity):
+    # These constants are the roots of elevated recursive deletion. Keep the
+    # approved namespaces fixed even if a future merge restores upstream paths.
+    win = identity['windows']
+    if (identity['data_directory'] != 'Meldow Workspace' or win['install_directory'] != 'Meldow Workspace' or
+            win['registry_key'] != r'Software\MeldowWorkspace'):
+        raise ValueError('Unexpected Meldow cleanup namespace')
+    return {'DATA_DIRECTORY': identity['data_directory'], 'INSTALL_DIR': win['install_directory'],
+            'REGISTRY_LEAF': win['registry_key'].split('\\')[1]}
+
+
 def write_license_rtf(path):
-    text = (ROOT / 'LICENSE').read_text() + '\n' + (ROOT / 'LICENSE-ADDITIONAL-TERMS.md').read_text()
+    text = ('Meldow is an independently modified version of Oink (https://github.com/oinkvm/oink).\n'
+            'Original work copyright (c) 2026 Hachiwii. Modifications by Meldow contributors, 2026-12-15, '
+            'include the product identity, installer and multi-device workspace. See NOTICE for attribution.\n\n'
+            + (ROOT / 'LICENSE').read_text() + '\n' + (ROOT / 'LICENSE-ADDITIONAL-TERMS.md').read_text())
     text = text.replace('\\', '\\\\').replace('{', '\\{').replace('}', '\\}').replace('\n', '\\par\n')
     encoded = ''.join(c if ord(c) < 128 else f'\\u{ord(c) if ord(c) < 32768 else ord(c)-65536}?' for c in text)
     path.write_text('{\\rtf1\\ansi{\\fonttbl{\\f0 Segoe UI;}}\\f0\\fs18 ' + encoded + '}', encoding='ascii')
@@ -202,6 +216,7 @@ def main():
               'BannerBmp': str(ROOT / 'packaging/windows/installer-banner.bmp'), 'ProductName': I['name'], 'Manufacturer': I['publisher'], 'ProductVersion': msi_version,
               'SourceTreeSha256': a.source_tree_sha256, 'ProductCode': product_code, 'UpgradeCode': w['upgrade_code'],
               'MinimumWindowsBuild': str(I['minimumWindowsBuild']),
+              'AppUserModelId': I['bundle_id'] + '.ui', 'MetadataFile': I['metadata_file'],
               'InstallDirectory': w['install_directory'], 'ServiceName': w['service_name'],
               'ServiceDisplayName': w['service_display_name'], 'RegistryKey': w['registry_key'], 'RunValue': w['run_value'],
               'MaintenanceDirectory': w['maintenance_directory'], 'UiExe': b['ui'] + '.exe',
@@ -212,7 +227,7 @@ def main():
               'MaintenanceGuid': str(uuid.uuid5(uuid.UUID(w['upgrade_code']), 'maintenance-directory-v1')),
               'Payload': str(payload), 'CustomAction': str(a.output / 'InstallerCA.dll')}
     header = '#pragma once\n' + '\n'.join(f'#define ID_{key} L{json.dumps(value)}' for key, value in {
-        'DATA_DIRECTORY': I['data_directory'], 'INSTALL_DIR': w['install_directory'], 'SERVICE': w['service_name'], 'UI': b['ui'] + '.exe',
+        **cleanup_identity(I), 'SERVICE': w['service_name'], 'UI': b['ui'] + '.exe',
         'AGENT': b['agent'] + '.exe', 'SERVICE_EXE': b['service'] + '.exe',
         'UPDATE_WORKER': b['update_worker'] + '.exe',
         'CRASH_COLLECTOR': b['crash_collector'] + '.exe',

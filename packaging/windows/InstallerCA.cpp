@@ -330,7 +330,7 @@ static UINT user_session_gate(MSIHANDLE install) {
     const auto state = graceful_stop::prepare(allowed, [&] { return user_sessions(directory); },
         [&] { return request_user_stop(install, directory); }, [&] {
             MSIHANDLE progress = MsiCreateRecord(0);
-            MsiRecordSetStringW(progress, 0, L"Waiting for Oink to quit safely");
+            MsiRecordSetStringW(progress, 0, L"Waiting for Meldow to quit safely");
             const int response = MsiProcessMessage(install, INSTALLMESSAGE_ACTIONDATA, progress);
             MsiCloseHandle(progress);
             if (response == IDCANCEL) return false;
@@ -345,7 +345,7 @@ static UINT user_session_gate(MSIHANDLE install) {
     // CheckQuiescence below observes the resulting normal cleanup in all sessions.
     if (busy) {
         MSIHANDLE message = MsiCreateRecord(0);
-        MsiRecordSetStringW(message, 0, L"Oink session remains; waiting for orderly shutdown after StopServices.");
+        MsiRecordSetStringW(message, 0, L"Meldow session remains. Waiting for orderly shutdown after StopServices.");
         MsiProcessMessage(install, INSTALLMESSAGE_INFO, message);
         MsiCloseHandle(message);
     }
@@ -404,7 +404,7 @@ extern "C" __declspec(dllexport) UINT __stdcall CheckProtectedState(MSIHANDLE in
 static void cleanup_log(MSIHANDLE install, const std::wstring& path, const wchar_t* operation, DWORD error) {
     MSIHANDLE record = MsiCreateRecord(3);
     if (!record) return;
-    MsiRecordSetStringW(record, 0, L"Oink cleanup retained [1]; operation=[2]; error=[3]. Product removal will complete.");
+    MsiRecordSetStringW(record, 0, L"Meldow cleanup retained [1]; operation=[2]; error=[3]. Product removal will complete.");
     MsiRecordSetStringW(record, 1, path.c_str());
     MsiRecordSetStringW(record, 2, operation);
     const auto code = std::to_wstring(error);
@@ -446,26 +446,26 @@ extern "C" __declspec(dllexport) UINT __stdcall RemoveLoginEntry(MSIHANDLE) {
 
 // Deferred, as SYSTEM, only when launch at login was chosen on the welcome page.
 // CustomActionData is the installing user's SID. Same marker and descriptor as
-// OinkInput's own writer (crates/oink-winsvc/src/platform/prelogin.rs): Enabled
-// and Owner under HKLM\SOFTWARE\Oink\Prelogin, readable by users, writable by
+// MeldowInput's own writer (crates/oink-winsvc/src/platform/prelogin.rs): Enabled
+// and Owner under HKLM\SOFTWARE\MeldowWorkspace\Prelogin, readable by users, writable by
 // SYSTEM and Administrators only. The owner's backend exports its snapshot later.
 extern "C" __declspec(dllexport) UINT __stdcall EnablePrelogin(MSIHANDLE install) {
     const auto owner = property(install, L"CustomActionData");
     PSID sid = nullptr;
     if (owner.empty() || !ConvertStringSidToSidW(owner.c_str(), &sid)) {
-        cleanup_log(install, L"HKLM\\SOFTWARE\\Oink\\Prelogin", L"owner SID", GetLastError());
+        cleanup_log(install, L"HKLM\\SOFTWARE\\" ID_REGISTRY_LEAF L"\\Prelogin", L"owner SID", GetLastError());
         return ERROR_SUCCESS;
     }
     LocalFree(sid);
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
             L"O:SYG:SYD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;KR;;;BU)", SDDL_REVISION_1, &descriptor, nullptr)) {
-        cleanup_log(install, L"HKLM\\SOFTWARE\\Oink\\Prelogin", L"descriptor", GetLastError());
+        cleanup_log(install, L"HKLM\\SOFTWARE\\" ID_REGISTRY_LEAF L"\\Prelogin", L"descriptor", GetLastError());
         return ERROR_SUCCESS;
     }
     SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
     HKEY key = nullptr;
-    LONG result = RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Oink\\Prelogin", 0, nullptr, 0,
+    LONG result = RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\" ID_REGISTRY_LEAF L"\\Prelogin", 0, nullptr, 0,
         KEY_SET_VALUE | KEY_WOW64_64KEY, &attributes, &key, nullptr);
     LocalFree(descriptor);
     if (result == ERROR_SUCCESS) {
@@ -476,13 +476,13 @@ extern "C" __declspec(dllexport) UINT __stdcall EnablePrelogin(MSIHANDLE install
                 static_cast<DWORD>((owner.size() + 1) * sizeof(wchar_t)));
         RegCloseKey(key);
     }
-    if (result != ERROR_SUCCESS) cleanup_log(install, L"HKLM\\SOFTWARE\\Oink\\Prelogin", L"marker", static_cast<DWORD>(result));
+    if (result != ERROR_SUCCESS) cleanup_log(install, L"HKLM\\SOFTWARE\\" ID_REGISTRY_LEAF L"\\Prelogin", L"marker", static_cast<DWORD>(result));
     return ERROR_SUCCESS;
 }
 
 extern "C" __declspec(dllexport) UINT __stdcall CleanupUserData(MSIHANDLE install) {
     if (cleanup::preserve_user_state(maintenance::directory())) return ERROR_SUCCESS;
-    user_cleanup::profiles(ID_DATA_DIRECTORY, [install](const std::wstring& path, const wchar_t* operation, DWORD error) {
+    user_cleanup::profiles(ID_DATA_DIRECTORY, ID_REGISTRY_LEAF, [install](const std::wstring& path, const wchar_t* operation, DWORD error) {
         cleanup_log(install, path, operation, error);
     });
     return ERROR_SUCCESS;

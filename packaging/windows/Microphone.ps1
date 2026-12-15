@@ -10,14 +10,14 @@ if ($operationToken -and $operationToken -notmatch '^[a-f0-9]{32}$') { throw 'In
 $archiveHash = 'b950e39f01af1d04ea623c8f6d8eb9b6ea5c477c637295fabf20631c85116bfb'
 $setupHash = '734c35dfa6d98f48782a451633ceb471166ec70d60482fd89a1123d0ee3c4f41'
 $signer = 'A77952D93229D0EC36E2543081EEA7D125732B9C'
-$marker = 'HKLM:\SOFTWARE\Oink\Microphone'
-$stage = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'OinkMicrophone'
-$progressDirectory = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'OinkMicrophoneProgress'
+$marker = 'HKLM:\SOFTWARE\MeldowWorkspace\Microphone'
+$stage = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'MeldowMicrophone'
+$progressDirectory = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'MeldowMicrophoneProgress'
 $progressFile = Join-Path $progressDirectory 'status.json'
 $progressReady = $false
 $progressStep = 'verify'
 $audioDefaults = @()
-$bundle = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Oink\AudioPlugin\VBCABLE_Driver_Pack45.zip'
+$bundle = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Meldow Workspace\AudioPlugin\VBCABLE_Driver_Pack45.zip'
 function Driver {
     if (!('OinkMicrophoneDevices' -as [type])) {
         Add-Type -TypeDefinition @'
@@ -268,8 +268,8 @@ function MarkRestartRequired([ValidateSet('install','uninstall')][string]$operat
     # the next system boot. No wall-clock/uptime approximation and no WMI.
     $root = if ($null -ne $registry) { $registry } else { [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64) }
     try {
-        # Ensure the parent is durable even on the very first Oink installation.
-        $parent = $root.CreateSubKey('SOFTWARE\Oink', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Microsoft.Win32.RegistryOptions]::None)
+        # Ensure the parent is durable even on the very first Meldow installation.
+        $parent = $root.CreateSubKey('SOFTWARE\MeldowWorkspace', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Microsoft.Win32.RegistryOptions]::None)
         try {
             $key = $parent.CreateSubKey('MicrophoneRestartRequired', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Microsoft.Win32.RegistryOptions]::Volatile)
             try {
@@ -307,7 +307,7 @@ try {
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Administrator authorization required' }
     # Serialize explicit clicks across sessions and MSI removal.
-    $mutex = New-Object Threading.Mutex($false, 'Global\OinkMicrophoneInstaller')
+    $mutex = New-Object Threading.Mutex($false, 'Global\MeldowMicrophoneInstaller')
     if (!$mutex.WaitOne(0)) { throw 'A microphone operation is already pending' }
     try {
         if ($operationToken) { BeginProgress; Progress 'verify' }
@@ -315,7 +315,7 @@ try {
         $record = Record
         $present = $drivers.Count -gt 0
         if ($Action -eq 'install') {
-            if ($present) { throw 'VB-CABLE is already installed; Oink will not take ownership' }
+            if ($present) { throw 'VB-CABLE is already installed. Meldow will not take ownership' }
             Protected $bundle
             if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $archiveHash) { throw 'VB-CABLE archive hash mismatch' }
             if (Test-Path -LiteralPath $stage) { Protected $stage; Remove-Item -LiteralPath $stage -Recurse -Force }
@@ -338,7 +338,7 @@ try {
             }
         } else {
             if (!(Matches $record $drivers)) {
-                if ($Action -eq 'uninstall') { throw 'VB-CABLE is absent or not managed by Oink' }
+                if ($Action -eq 'uninstall') { throw 'VB-CABLE is absent or not managed by Meldow' }
             }
             $exe = VerifySetup
             Progress 'uninstall_driver'

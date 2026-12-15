@@ -27,7 +27,7 @@ inline bool profile(const std::wstring& home, const wchar_t* directory,
         ok = tree(path, report) && ok;
     return ok;
 }
-inline bool profiles(const wchar_t* directory, const cloud_cleanup::Report& report = {}) {
+inline bool profiles(const wchar_t* directory, const wchar_t* registry_leaf, const cloud_cleanup::Report& report = {}) {
     // This is a per-machine uninstall: clean fixed default stores for local,
     // domain and cloud user profiles, including signed-out users. Do not load
     // their registry hives, follow redirected roots or touch developer overrides.
@@ -39,7 +39,7 @@ inline bool profiles(const wchar_t* directory, const cloud_cleanup::Report& repo
     if (FAILED(folder)) return cloud_cleanup::failed(report, directory, L"ProgramData HRESULT", static_cast<DWORD>(folder));
     ok = tree(std::wstring(common) + L"\\" + directory, report) && ok;
     CoTaskMemFree(common);
-    // OinkInput normally stores machine state only under its protected install
+    // MeldowInput normally stores machine state only under its protected install
     // maintenance directory (cleaned separately). Remove its default SYSTEM
     // user store too if present; no Windows/service root itself is removed.
     wchar_t windows[32768];
@@ -49,9 +49,9 @@ inline bool profiles(const wchar_t* directory, const cloud_cleanup::Report& repo
     HKEY software = nullptr;
     const auto opened = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software", 0, DELETE | KEY_READ | KEY_WRITE | KEY_WOW64_64KEY, &software);
     if (opened != ERROR_SUCCESS) return cloud_cleanup::failed(report, L"HKLM/Software", L"RegOpenKeyEx", opened);
-    const auto result = RegDeleteTreeW(software, directory);
+    const auto result = RegDeleteTreeW(software, registry_leaf);
     RegCloseKey(software);
-    if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND) ok = cloud_cleanup::failed(report, directory, L"RegDeleteTree", result);
+    if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND) ok = cloud_cleanup::failed(report, registry_leaf, L"RegDeleteTree", result);
     return ok;
 }
 }

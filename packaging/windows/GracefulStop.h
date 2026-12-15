@@ -33,14 +33,14 @@ State prepare(bool request, Scan scan, Stop stop, Wait wait) {
 }
 inline const wchar_t* failure(int code) {
     switch (code) {
-    case 1: case 3: return L"Oink Setup could not read the installation directory. Run this installer from a local file and try again.";
-    case 2: return L"Oink Setup could not verify this package or its installation path. Use the original Oink installer and try again.";
-    case 4: case 5: return L"Oink's installation has unsafe permissions or redirected files. Repair the protected installation before continuing.";
-    case 6: return L"An Oink installation or update is already in progress, or the package could not be verified. Let it finish, then run Setup again.";
-    case 8: return L"Oink is running. Quit Oink in every signed-in user session, then run Setup again. Setup could not complete the normal shutdown; no process was force-closed.";
-    case 9: case 10: return L"Oink Setup could not verify the OinkInput Windows service. Check the service configuration and try again.";
-    case 11: case 12: return L"Oink Setup could not finish its protected maintenance transaction. Close other installers and try again.";
-    default: return L"Oink Setup could not verify the installation. See the installer log for details.";
+    case 1: case 3: return L"Meldow Setup could not read the installation directory. Run this installer from a local file and try again.";
+    case 2: return L"Meldow Setup could not verify this package or its installation path. Use the original Meldow installer and try again.";
+    case 4: case 5: return L"Meldow's installation has unsafe permissions or redirected files. Repair the protected installation before continuing.";
+    case 6: return L"A Meldow installation or update is already in progress, or the package could not be verified. Let it finish, then run Setup again.";
+    case 8: return L"Meldow is running. Quit Meldow in every signed-in user session, then run Setup again. Setup could not complete the normal shutdown. No process was force-closed.";
+    case 9: case 10: return L"Meldow Setup could not verify the MeldowInput Windows service. Check the service configuration and try again.";
+    case 11: case 12: return L"Meldow Setup could not finish its protected maintenance transaction. Close other installers and try again.";
+    default: return L"Meldow Setup could not verify the installation. See the installer log for details.";
     }
 }
 }
