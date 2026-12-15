@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { OinkProvider, Toaster, toast } from 'oink-ui';
 import { agent } from '../api/store';
-import type { Overview } from '../api/types';
+import type { AudioOutput, AudioStatus, Overview } from '../api/types';
 import { api as backend, shell } from '../api/client';
 import { setLanguage } from '../i18n';
 import { SettingsPage, type PermState } from './SettingsPage';
@@ -17,10 +17,10 @@ beforeAll(() => {
   HTMLElement.prototype.scrollTo = () => {};
   HTMLElement.prototype.scrollIntoView = () => {};
 });
-afterEach(() => { toast.dismiss(); cleanup(); vi.restoreAllMocks(); agent.adopt('overview', null); agent.adopt('receivedFiles',null); });
+afterEach(() => { toast.dismiss(); cleanup(); vi.restoreAllMocks(); agent.adopt('overview', null); agent.adopt('receivedFiles',null); agent.adopt('audio',null); });
 const prefs = { prefs: DEFAULT_PREFS, set() {}, canEdit: () => true } as unknown as PrefsApi;
 const perms: Record<PermissionId, PermState> = { accessibility: 'granted', input: 'granted', network: 'not_required', files: 'granted', audio: 'granted' };
-const view = (platform: 'mac' | 'win' = 'mac') => <OinkProvider defaultMotion="reduced"><SettingsPage open platform={platform} api={prefs} capsIme={false} query="" jump={null} onActive={() => {}} version="test" upgrade={{available:false,next:''}} perms={perms} onGrant={() => {}} onLog={() => {}} onAbout={() => {}} onBlocklist={() => {}}/><Toaster/></OinkProvider>;
+const view = (platform: 'mac' | 'win' = 'mac', settings = prefs) => <OinkProvider defaultMotion="reduced"><SettingsPage open platform={platform} api={settings} capsIme={false} query="" jump={null} onActive={() => {}} version="test" upgrade={{available:false,next:''}} perms={perms} onGrant={() => {}} onLog={() => {}} onAbout={() => {}} onBlocklist={() => {}}/><Toaster/></OinkProvider>;
 const usage = (total: number) => ({ categories: [], total_bytes: total, incomplete: true });
 
 it.each(['en', 'zh-Hans', 'ja', 'ko'] as const)('shows cached files without an incomplete note or an open-folder button in %s', async language => {
@@ -200,6 +200,38 @@ it.each([['received','收到 7 天后'],['last_used','7 天未使用']] as const
 });
 it.each([['en','received files'],['zh-Hans','收到'],['ja','受信'],['ko','받은']] as const)('received rows are searchable in %s', (language,query)=>{
  setLanguage(language);const found=searchSections('mac',query).get('clipboard');expect(found==='all'||found?.has('receivedFiles')).toBe(true);
+});
+
+it('waits for the local output inventory before marking a saved speaker unavailable', async () => {
+  setLanguage('en');
+  const set = vi.fn();
+  const headset = { id: 'headset', name: 'Studio Headset', is_default: false };
+  const speakers = { id: 'builtin', name: 'Built-in speakers', is_default: true };
+  const update = (outputs?: AudioOutput[]) => agent.adopt('audio', {
+    devices: [
+      { device: [1], outputs: [{ ...headset, name: 'Remote Headset' }] },
+      ...(outputs ? [{ device: [2], outputs }] : []),
+    ],
+  } as unknown as AudioStatus);
+  update();
+  const { container } = render(view('win', { ...prefs, set, prefs: { ...DEFAULT_PREFS, audioDevice: headset.id } }));
+  const row = container.querySelector<HTMLElement>('[data-item="audioDevice"]')!;
+  const select = within(row).getByRole('combobox', { name: 'Playback on this device' });
+  expect(select.textContent).toContain('Loading');
+  act(() => agent.adopt('overview', { this_device: { id: '02' } } as unknown as Overview));
+  expect(select.textContent).toContain('Loading');
+  act(() => update([headset, speakers]));
+  expect(select.textContent).toContain(headset.name);
+  act(() => update([speakers]));
+  expect(select.textContent).toContain('Audio output device unavailable');
+  act(() => update([headset, speakers]));
+  expect(select.textContent).toContain(headset.name);
+  expect(set).not.toHaveBeenCalled();
+  fireEvent.click(select);
+  const local = await within(document.body).findByRole('option', { name: speakers.name });
+  expect(within(document.body).queryByRole('option', { name: 'Remote Headset' })).toBeNull();
+  fireEvent.click(local);
+  expect(set).toHaveBeenCalledExactlyOnceWith('audioDevice', speakers.id);
 });
 
 it('uses a standard microphone row with secondary copy and a stable anchor', async () => {

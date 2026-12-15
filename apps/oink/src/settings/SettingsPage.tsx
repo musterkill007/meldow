@@ -361,11 +361,14 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
             case 'microphonePermission': return {node:<MicrophonePermission/>};
             case 'audioEncodingQuality': return {node:<Select size="sm" aria-label={label} value={prefs.audioEncodingQuality} onChange={(v) => set('audioEncodingQuality', v as Prefs['audioEncodingQuality'])} options={[{value:'smooth',label:tr('流畅')},{value:'quality',label:tr('质量')},{value:'lossless',label:tr('无损')}]}/>};
             case 'audioDevice': {
-                const list = agentState.audio?.devices?.find(d => d.device.map(v => v.toString(16).padStart(2, '0')).join('') === agentState.overview?.this_device.id)?.outputs ?? [];
+                const local = agentState.overview?.this_device.id;
+                const entry = agentState.audio?.devices?.find(d => d.device.map(v => v.toString(16).padStart(2, '0')).join('') === local);
+                const list = entry?.outputs ?? [];
                 const chosen = list.find(d => prefs.audioDevice === 'default' ? d.is_default : d.id === prefs.audioDevice);
-                const missing = !chosen && prefs.audioDevice !== 'default';
+                const missing = !!entry && !chosen && prefs.audioDevice !== 'default';
                 return {
-                    node: (<Select size="sm" aria-label={label} title={chosen?.name} value={prefs.audioDevice}
+                    node: (<Select size="sm" aria-label={label} title={chosen?.name} placeholder={tr('正在读取…')}
+                        value={entry || prefs.audioDevice === 'default' ? prefs.audioDevice : null}
                         onChange={v => { set('audioDevice', v); onLog(tr('音频输出设备 → {0}', list.find(d => d.id === v)?.name ?? tr('默认输出设备'))); }} options={[
                             { value: 'default', get label() {
                                     return tr('默认输出设备');
