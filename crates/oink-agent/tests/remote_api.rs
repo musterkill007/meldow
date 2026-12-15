@@ -1103,7 +1103,7 @@ fn generic_cli_process_calls_api_and_streams_json_events() {
     let node = rt.block_on(start(dir.path()));
     let server = rt.block_on(Server::start(node.clone())).unwrap();
     let invoke = |args: &[&str]| {
-        let result = Command::new(env!("CARGO_BIN_EXE_oink-agent"))
+        let result = Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
             .args(args)
             .env("OINK_HOME", dir.path())
             .output()
@@ -1115,7 +1115,7 @@ fn generic_cli_process_calls_api_and_streams_json_events() {
     assert_eq!(overview["this_device"]["id"], node.id().to_hex());
 
     let mut events = EventProcess(
-        Command::new(env!("CARGO_BIN_EXE_oink-agent"))
+        Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
             .arg("events")
             .env("OINK_HOME", dir.path())
             .stdout(Stdio::piped())

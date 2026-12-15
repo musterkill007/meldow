@@ -1,11 +1,21 @@
 #!/usr/bin/env python3
 """Shared release identity and remote signing configuration."""
 import json
+import os
+import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = json.loads((ROOT / 'packaging/identity.json').read_text())
+
+
+def macos_team_id():
+    """Resolve the release team's signing identity only when signing is requested."""
+    team = os.environ.get('MELDOW_APPLE_TEAM_ID', '') or IDENTITY['macos']['team_id']
+    if not re.fullmatch(r'[A-Z0-9]{10}', team) or team == '893V37X2CW':
+        raise ValueError('MELDOW_APPLE_TEAM_ID must identify the Meldow developer team')
+    return team
 
 
 def artifact_stem(version, platform, arch):

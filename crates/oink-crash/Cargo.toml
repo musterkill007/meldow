@@ -1,5 +1,6 @@
 [package]
 name = "oink-crash"
+autobins = false
 description = "Local-only numeric crash capture and attributed projection"
 version.workspace = true
 edition.workspace = true
@@ -7,6 +8,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
+
+[[bin]]
+name = "meldow-crash-collector"
+path = "src/bin/oink-crash-collector.rs"
+
 [dependencies]
 oink-telemetry.workspace = true
 serde.workspace = true

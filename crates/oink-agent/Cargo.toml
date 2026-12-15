@@ -1,5 +1,7 @@
 [package]
 name = "oink-agent"
+autobins = false
+default-run = "meldow-agent"
 description = "服务进程：组装各模块；对界面提供 API"
 version.workspace = true
 edition.workspace = true
@@ -111,7 +113,11 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
 
 [[bin]]
-name = "oink-backend"
+name = "meldow-agent"
+path = "src/main.rs"
+
+[[bin]]
+name = "meldow-backend"
 path = "src/backend/main.rs"
 
 [build-dependencies]

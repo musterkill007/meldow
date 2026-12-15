@@ -6,7 +6,7 @@ fn closed_output(args: &[&str], stderr: bool) -> Output {
     let (reader, writer) = std::io::pipe().unwrap();
     // Close before spawn so even a single short write deterministically fails.
     drop(reader);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_oink-agent"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_meldow-agent"));
     command.arg("--home").arg(home.path()).args(args);
     if stderr {
         command.stderr(Stdio::from(writer));
@@ -52,7 +52,7 @@ fn non_pipe_output_error_is_reported() {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("read-only-output");
     std::fs::write(&file, b"").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_oink-agent"))
+    let output = Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
         .arg("--home")
         .arg(home.path())
         .args(["config", "path"])
@@ -74,7 +74,7 @@ fn logging_to_closed_stderr_does_not_abort() {
     std::fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let output = Command::new(env!("CARGO_BIN_EXE_oink-agent"))
+    let output = Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
         .arg("--home")
         .arg(home.path())
         .args(["call", "not_an_api"])
@@ -92,7 +92,7 @@ fn ordinary_errors_remain_reported() {
         (&["call", "not_an_api"][..], 1, "unknown variant"),
         (&["not_a_command"][..], 2, "unrecognized subcommand"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_oink-agent"))
+        let output = Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
             .arg("--home")
             .arg(home.path())
             .args(args)
@@ -134,7 +134,7 @@ fn closed_event_stdout_exits_quietly_without_abort() {
     });
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let output = Command::new(env!("CARGO_BIN_EXE_oink-agent"))
+    let output = Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
         .arg("--home")
         .arg(home.path())
         .arg("events")

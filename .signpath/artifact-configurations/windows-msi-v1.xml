@@ -1,21 +1,21 @@
 <?xml version='1.0' encoding='utf-8'?>
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <msi-file path="Oink-*-windows-x64.msi">
-      <directory path="application/Oink">
-        <pe-file path="oink.exe">
+    <msi-file path="Meldow-*-windows-x64.msi">
+      <directory path="application/Meldow Workspace">
+        <pe-file path="meldow.exe">
           <authenticode-sign />
         </pe-file>
-        <pe-file path="oink-agent.exe">
+        <pe-file path="meldow-agent.exe">
           <authenticode-sign />
         </pe-file>
-        <pe-file path="oink-service.exe">
+        <pe-file path="meldow-service.exe">
           <authenticode-sign />
         </pe-file>
-        <pe-file path="oink-update-worker.exe">
+        <pe-file path="meldow-update-worker.exe">
           <authenticode-sign />
         </pe-file>
-        <pe-file path="oink-crash-collector.exe">
+        <pe-file path="meldow-crash-collector.exe">
           <authenticode-sign />
         </pe-file>
       </directory>

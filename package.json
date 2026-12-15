@@ -1,5 +1,5 @@
 {
-  "name": "oink-workspace",
+  "name": "meldow-workspace",
   "private": true,
   "workspaces": [
     "apps/oink"

@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-env-changed=MELDOW_APPLE_TEAM_ID");
     sparkle();
     println!("cargo:rerun-if-changed=native/permissions.m");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {

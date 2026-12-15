@@ -71,7 +71,7 @@ fn cli_stop_reaches_an_owner_without_a_session_mutex() {
         .spawn()
         .unwrap();
     wait_for(&mut child, || home.path().join("ready").exists());
-    let output = Command::new(env!("CARGO_BIN_EXE_oink-agent"))
+    let output = Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
         .arg("--home")
         .arg(home.path())
         .arg("stop")
@@ -102,7 +102,7 @@ fn cli_stop_rejects_a_live_endpoint_without_visible_ownership() {
         .spawn()
         .unwrap();
     wait_for(&mut child, || home.path().join("ready").exists());
-    let output = Command::new(env!("CARGO_BIN_EXE_oink-agent"))
+    let output = Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
         .arg("--home")
         .arg(home.path())
         .arg("stop")

@@ -12,7 +12,7 @@ import platform
 import subprocess
 import sys
 from provenance import ROOT, source_inventory, source_tree_sha256
-from identity import IDENTITY
+from identity import IDENTITY, macos_team_id
 from versioning import local_source_commit, release_version
 import package_notes
 
@@ -30,7 +30,7 @@ def main():
     p.add_argument('--previous-inhouse-release', type=Path, help='Previous completed in-house release.json (otherwise discover under output root)')
     p.add_argument('--source-inventory', type=Path,
                    help='Portable source modes for an archive without a Git index')
-    p.add_argument('--tool-cache', type=Path, default=Path.home() / '.cache/oink-build')
+    p.add_argument('--tool-cache', type=Path, default=Path.home() / '.cache/meldow-build')
     p.add_argument('--signing-fingerprint', default=os.environ.get('MACOS_SIGNING_FINGERPRINT'), help='Optional SHA1 of an existing Developer ID certificate')
     p.add_argument('--notary-profile', default=os.environ.get('NOTARY_PROFILE'))
     p.add_argument('--notary-keychain', type=Path)
@@ -85,7 +85,7 @@ def main():
     if macos:
         sys.path.insert(0, str(ROOT / 'packaging/macos'))
         from signing import select_identity
-        a.signing_fingerprint = select_identity('893V37X2CW', a.signing_fingerprint)
+        a.signing_fingerprint = select_identity(macos_team_id(), a.signing_fingerprint)
     target = 'aarch64-apple-darwin' if macos else 'x86_64-pc-windows-msvc'
     common = ['--build', str(a.build), '--source-tree-sha256', tree]
     if commit:
