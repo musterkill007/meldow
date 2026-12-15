@@ -16,23 +16,23 @@ from localizations import DECLARATIONS, STRINGS, write_localizations
 
 class MacProductNames(unittest.TestCase):
     def test_host_and_helper_must_match_product_name_and_app_basename(self):
-        info = {'CFBundleName': 'Oink', 'CFBundleDisplayName': 'Oink'}
-        for bundle in [Path('Oink.app'), Path('Oink.app/Contents/Helpers/Oink.app')]:
-            C.verify_product_name(bundle, info, 'Oink')
+        info = {'CFBundleName': 'Meldow', 'CFBundleDisplayName': 'Meldow'}
+        for bundle in [Path('Meldow.app'), Path('Meldow.app/Contents/Helpers/Meldow.app')]:
+            C.verify_product_name(bundle, info, 'Meldow')
             for key in info:
-                for wrong in ['Oink UI', None]:
+                for wrong in ['Meldow UI', None]:
                     with self.subTest(bundle=bundle, key=key, wrong=wrong):
                         with self.assertRaisesRegex(RuntimeError, 'user-visible bundle names'):
-                            C.verify_product_name(bundle, {**info, key: wrong}, 'Oink')
+                            C.verify_product_name(bundle, {**info, key: wrong}, 'Meldow')
         with self.assertRaisesRegex(RuntimeError, 'basename'):
-            C.verify_product_name(Path('Oink.app/Contents/Helpers/Oink UI.app'), info, 'Oink')
+            C.verify_product_name(Path('Meldow.app/Contents/Helpers/Meldow UI.app'), info, 'Meldow')
 
     def test_tauri_helper_source_names_and_identity(self):
         info = plistlib.loads((ROOT / 'apps/oink/src-tauri/Info.plist').read_bytes())
-        C.verify_product_name(Path('Oink.app'), info, 'Oink')
+        C.verify_product_name(Path('Meldow.app'), info, 'Meldow')
         config = json.loads((ROOT / 'apps/oink/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual(config['productName'], 'Oink')
-        self.assertEqual(config['identifier'], 'com.hachiwii.oink.ui')
+        self.assertEqual(config['productName'], 'Meldow')
+        self.assertEqual(config['identifier'], 'app.meldow.workspace.ui')
 
     def test_both_localized_names_cannot_override_product(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,8 +43,8 @@ class MacProductNames(unittest.TestCase):
                     write_localizations(bundle)
                     resource = bundle / f'Contents/Resources/{language}.lproj/InfoPlist.strings'
                     localized = plistlib.loads(resource.read_bytes())
-                    self.assertEqual(localized[key], 'Oink')
-                    for wrong in ['Oink UI', None]:
+                    self.assertEqual(localized[key], 'Meldow')
+                    for wrong in ['Meldow UI', None]:
                         modified = {**localized, key: wrong} if wrong else {k: v for k, v in localized.items() if k != key}
                         resource.write_bytes(plistlib.dumps(modified))
                         with self.subTest(language=language, key=key, wrong=wrong):
@@ -95,8 +95,12 @@ class MacLocalizations(unittest.TestCase):
 class MacTccPolicy(unittest.TestCase):
     def test_production_bundles_forbid_local_network_and_other_ats_exceptions(self):
         C.verify_update_transport({})
-        C.verify_update_transport({'SUFeedURL':'https://updates.oink.hachiwii.com/mac/v1/mac-2026-01/stable/appcast.xml'})
+        self.assertIsNone(C.mac_feed_url({'mac': {'enabled': False}}))
+        url = 'https://updates.example.org/mac/v1/meldow-mac-1/stable/appcast.xml'
+        C.verify_update_transport({'SUFeedURL': url, 'SUEnableAutomaticChecks': True}, url)
         for info in [{'NSAppTransportSecurity':{}}, {'NSAppTransportSecurity':{'NSAllowsLocalNetworking':True}},
+                     {'SUEnableAutomaticChecks':True}, {'SUPublicEDKey': 'unexpected'},
+                     {'SUFeedURL':'https://updates.oink.hachiwii.com/mac/v1/mac-2026-01/stable/appcast.xml'},
                      {'SUFeedURL':'http://127.0.0.1:9000/appcast.xml'}, {'SUFeedURL':'https://example.test/'}]:
             with self.subTest(info=info), self.assertRaises(RuntimeError):C.verify_update_transport(info)
 

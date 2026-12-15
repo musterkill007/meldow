@@ -12,28 +12,28 @@ SPEC.loader.exec_module(S)
 class MacSigning(unittest.TestCase):
     def test_published_app_uses_one_gatekeeper_assessment_and_one_team_read(self):
         results = [subprocess.CompletedProcess([],0,'',''),
-                   subprocess.CompletedProcess([],0,'','TeamIdentifier=893V37X2CW\n')]
+                   subprocess.CompletedProcess([],0,'','TeamIdentifier=TESTTEAM01\n')]
         with patch.object(S, 'private_run', side_effect=results) as run:
-            S.verify_published_app(Path('Oink.app'), '893V37X2CW')
+            S.verify_published_app(Path('Meldow.app'), 'TESTTEAM01')
             self.assertEqual(run.call_args_list, [
-                unittest.mock.call('spctl','-a','-t','exec',Path('Oink.app')),
-                unittest.mock.call('codesign','-dvv',Path('Oink.app'))])
+                unittest.mock.call('spctl','-a','-t','exec',Path('Meldow.app')),
+                unittest.mock.call('codesign','-dvv',Path('Meldow.app'))])
         with patch.object(S, 'private_run', return_value=subprocess.CompletedProcess([],0,'','TeamIdentifier=OTHER\n')):
-            with self.assertRaisesRegex(RuntimeError, 'Team ID'): S.verify_published_app(Path('Oink.app'), '893V37X2CW')
+            with self.assertRaisesRegex(RuntimeError, 'Team ID'): S.verify_published_app(Path('Meldow.app'), 'TESTTEAM01')
 
     def test_ticket_service_wait_preserves_stapled_app_and_rechecks_validation(self):
         results = [subprocess.CompletedProcess([], code, '', '') for code in [0, 68, 0]]
         with patch.object(S, 'private_run', side_effect=results) as run, patch.object(S.time, 'sleep') as sleep:
-            S.staple_and_validate(Path('Oink.app'))
+            S.staple_and_validate(Path('Meldow.app'))
         self.assertEqual([c.args[2] for c in run.call_args_list], ['staple', 'validate', 'validate'])
-        self.assertTrue(all(c.args[3] == Path('Oink.app') for c in run.call_args_list))
+        self.assertTrue(all(c.args[3] == Path('Meldow.app') for c in run.call_args_list))
         sleep.assert_called_once_with(2)
 
     def test_invalid_and_revoked_tickets_are_never_retried(self):
         for code in [65, 66, 73, 77]:
             with self.subTest(code=code), patch.object(S, 'private_run', return_value=subprocess.CompletedProcess([], code, 'private', 'private')) as run, patch.object(S.time, 'sleep') as sleep:
                 with self.assertRaisesRegex(RuntimeError, f'exit {code}') as error:
-                    S.ticket_operation('validate', Path('Oink.app'))
+                    S.ticket_operation('validate', Path('Meldow.app'))
                 self.assertNotIn('private', str(error.exception))
                 self.assertEqual(run.call_count, 1)
                 sleep.assert_not_called()
@@ -44,20 +44,20 @@ class MacSigning(unittest.TestCase):
             now[0] += seconds
         with patch.object(S.time, 'monotonic', side_effect=lambda: now[0]), patch.object(S.time, 'sleep', side_effect=pause), patch.object(S, 'private_run', return_value=subprocess.CompletedProcess([], 68, '', '')) as run:
             with self.assertRaisesRegex(RuntimeError, 'after 5s'):
-                S.ticket_operation('validate', Path('Oink.app'), timeout=5)
+                S.ticket_operation('validate', Path('Meldow.app'), timeout=5)
         self.assertEqual(now[0], 5)
         self.assertEqual(run.call_count, 2)
 
     def test_only_developer_id_for_requested_team_can_be_selected(self):
         fingerprint = 'A' * 40
         entries = '\n'.join([
-            f'1) {fingerprint} "Developer ID Application: Fixture (893V37X2CW)"',
-            f'2) {"B" * 40} "Apple Development: Fixture (893V37X2CW)"',
+            f'1) {fingerprint} "Developer ID Application: Fixture (TESTTEAM01)"',
+            f'2) {"B" * 40} "Apple Development: Fixture (TESTTEAM01)"',
             f'3) {"C" * 40} "Developer ID Application: Fixture (OTHERTEAM0)"'])
         with patch.object(S, 'private_run', return_value=subprocess.CompletedProcess([], 0, entries, '')):
-            self.assertEqual(S.select_identity('893V37X2CW'), fingerprint)
+            self.assertEqual(S.select_identity('TESTTEAM01'), fingerprint)
             with self.assertRaises(RuntimeError):
-                S.select_identity('893V37X2CW', 'C' * 40)
+                S.select_identity('TESTTEAM01', 'C' * 40)
 
     def test_failure_does_not_echo_certificate_or_credentials(self):
         output = 'sensitive command output'

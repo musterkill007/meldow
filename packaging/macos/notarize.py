@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'build-support'))
 from dmg import create
 from signing import notarize, private_run, select_identity, verify_signature, staple_and_validate
 from provenance import ROOT, source_tree_sha256
+from identity import IDENTITY, macos_team_id
 
 
 def main():
@@ -24,14 +25,19 @@ def main():
     p.add_argument('--profile', default=os.environ.get('NOTARY_PROFILE'), required=not bool(os.environ.get('NOTARY_PROFILE')))
     p.add_argument('--keychain', type=Path)
     p.add_argument('--timeout', type=int, default=300)
-    p.add_argument('--tool-cache', type=Path, default=Path.home() / '.cache/oink-build')
+    p.add_argument('--tool-cache', type=Path, default=Path.home() / '.cache/meldow-workspace-build')
     args = p.parse_args()
     directory = args.directory.resolve()
     record = json.loads((directory / 'release.json').read_text())
     if source_tree_sha256(ROOT) != record['source_tree_sha256']:
         p.error('run from the source tree recorded in the signed package')
-    if record['signing'] != 'developer-id' or record['team_id'] != '893V37X2CW':
-        p.error('expected the signed Oink Developer ID package')
+    try:
+        team = macos_team_id()
+    except ValueError as error:
+        p.error(str(error))
+    if (record['signing'] != 'developer-id' or record['team_id'] != team
+            or record['product'] != IDENTITY['name']):
+        p.error('Expected a signed Meldow Developer ID package')
     for artifact in record['artifacts']:
         path = directory / artifact['name']
         if path.parent != directory or hashlib.sha256(path.read_bytes()).hexdigest() != artifact['sha256']:
@@ -39,10 +45,10 @@ def main():
     identity = select_identity(record['team_id'], record['certificate_sha1'])
     archive = directory / next(a['name'] for a in record['artifacts'] if a['name'].endswith('.zip'))
     image = directory / next(a['name'] for a in record['artifacts'] if a['name'].endswith('.dmg'))
-    with tempfile.TemporaryDirectory(prefix='oink-notarize-', suffix='.noindex') as temporary:
+    with tempfile.TemporaryDirectory(prefix='meldow-notarize-', suffix='.noindex') as temporary:
         root = Path(temporary)
         subprocess.run(['ditto', '-x', '-k', str(archive), str(root)], check=True)
-        app = root / 'Oink.app'
+        app = root / IDENTITY['macos']['app']
         verify_signature(app, record['team_id'])
         app_result = notarize(archive, args.profile, args.keychain, args.timeout)
         if app_result['status'] == 'Accepted':

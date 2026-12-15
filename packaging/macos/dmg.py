@@ -17,7 +17,7 @@ def verify_volume_icon(volume, icon):
 
 
 def verify_image_icon(image, icon):
-    with tempfile.TemporaryDirectory(prefix='oink-dmg-icon-', suffix='.noindex') as temporary:
+    with tempfile.TemporaryDirectory(prefix='meldow-dmg-icon-', suffix='.noindex') as temporary:
         mount = Path(temporary) / 'volume'
         result = subprocess.check_output(['hdiutil', 'attach', str(image), '-readonly', '-nobrowse',
                                           '-mountpoint', str(mount), '-plist'])
@@ -40,12 +40,12 @@ def create(app, output, cache):
                     '-r', str(Path(__file__).with_name('requirements.txt'))], check=True)
     sys.path.insert(0, str(tools))
     import dmgbuild
-    dmgbuild.build_dmg(str(output), 'Oink', settings={
+    dmgbuild.build_dmg(str(output), app.stem, settings={
         'format': 'UDZO', 'files': [str(app)], 'symlinks': {'Applications': '/Applications'},
         'icon': str(icon),
         'background': str(Path(__file__).with_name('dmg-background.png')),
         'window_rect': ((100, 100), (640, 392)),
-        'icon_locations': {'Oink.app': (190, 144), 'Applications': (450, 144)},
+        'icon_locations': {app.name: (190, 144), 'Applications': (450, 144)},
         'icon_size': 104, 'text_size': 12, 'show_toolbar': False,
         'show_status_bar': False, 'show_pathbar': False, 'show_sidebar': False})
     verify_image_icon(output, icon)

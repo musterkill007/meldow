@@ -9,6 +9,7 @@ from report_manifest import image_identity
 from localizations import verify_localizations
 from macos_imports import verify_imports
 from versioning import release_version, macos_version_fields
+from identity import macos_team_id
 
 
 def verify_microphone(app, source_tree_sha256, team_id):
@@ -27,7 +28,7 @@ def verify_microphone(app, source_tree_sha256, team_id):
 def verify_tcc_policy(info, entitlements):
     # AppKit's Apple Event registration and WebKit's media capability preflights
     # do not require permission to automate other apps or capture the camera.
-    # Oink uses neither feature; never grant access just to silence those checks.
+    # Meldow uses neither feature; never grant access just to silence those checks.
     for entitlement, description in (
             ('com.apple.security.automation.apple-events', 'NSAppleEventsUsageDescription'),
             ('com.apple.security.device.camera', 'NSCameraUsageDescription')):
@@ -35,13 +36,27 @@ def verify_tcc_policy(info, entitlements):
             raise RuntimeError(f'Unused TCC permission in Mac package: {entitlement}')
 
 
-def verify_update_transport(info):
+def mac_feed_url(trust):
+    release = trust['mac']
+    if not release['enabled']:
+        return None
+    from update.feed import origin
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', release['epoch']):
+        raise ValueError('Invalid Mac update epoch')
+    return f"{origin(trust)}/mac/v1/{release['epoch']}/stable/appcast.xml"
+
+
+def verify_update_transport(info, expected_url=None):
     # Local-network exceptions belong only in external qualification exports.
     # Never ship a production app capable of relaxing URLSession's TLS policy.
     if 'NSAppTransportSecurity' in info:
         raise RuntimeError('ATS exceptions are forbidden in production Mac packages')
-    if 'SUFeedURL' in info and not info['SUFeedURL'].startswith('https://updates.oink.hachiwii.com/'):
+    if info.get('SUFeedURL') != expected_url:
         raise RuntimeError('Unexpected Sparkle feed URL in production Mac package')
+    if bool(info.get('SUEnableAutomaticChecks', False)) != bool(expected_url):
+        raise RuntimeError('Sparkle update preference differs from the configured channel')
+    if not expected_url and 'SUPublicEDKey' in info:
+        raise RuntimeError('Disabled Sparkle channels must not pin a publisher key')
 
 
 def verify_audio_capture_host(info, entitlements, backend):
@@ -71,18 +86,28 @@ def verify_app(app, identity):
     b, mac = identity['binaries'], identity['macos']
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     verify_product_name(app, info, identity['name'])
-    group = mac['team_id'] + '.' + mac['app_group_suffix']
+    team = macos_team_id()
+    group = team + '.' + mac['app_group_suffix']
     if (info['CFBundleIdentifier'], info['CFBundleExecutable'], info['LSMinimumSystemVersion'],
             info[mac['app_group_key']]) != (identity['bundle_id'], b['backend'], '14.2', group):
         raise RuntimeError('Mac host identity, deployment target or App Group mismatch')
-    helper = app / 'Contents/Helpers/Oink.app'
+    if info.get('NSBonjourServices') != [identity['bonjour_service']]:
+        raise RuntimeError('Mac discovery service must match the packaging identity')
+    helper = app / 'Contents/Helpers' / mac['app']
     ui = plistlib.loads((helper / 'Contents/Info.plist').read_bytes())
     verify_product_name(helper, ui, identity['name'])
-    if ui['CFBundleIdentifier'] != mac['ui_id'] or ui['LSMinimumSystemVersion'] != '14.2':
+    if (ui['CFBundleIdentifier'] != mac['ui_id'] or ui['CFBundleExecutable'] != b['ui']
+            or ui['LSMinimumSystemVersion'] != identity['macos_minimum']):
         raise RuntimeError('Mac UI bundle identity or deployment target mismatch')
     extension = app / 'Contents/PlugIns' / mac['file_provider_bundle']
     ext_info = plistlib.loads((extension / 'Contents/Info.plist').read_bytes())
-    if ext_info[mac['app_group_key']] != group or ext_info['LSMinimumSystemVersion'] != '14.2':
+    provider = ext_info['NSExtension']
+    if (ext_info['CFBundleIdentifier'] != mac['file_provider_id']
+            or ext_info['CFBundleExecutable'] != b['file_provider_extension']
+            or provider['NSExtensionPrincipalClass'] != b['file_provider_class']
+            or provider['NSExtensionFileProviderDocumentGroup'] != group
+            or ext_info[mac['app_group_key']] != group
+            or ext_info['LSMinimumSystemVersion'] != identity['macos_minimum']):
         raise RuntimeError('File Provider identity or deployment target mismatch')
     binaries = [app / 'Contents/MacOS' / b[role] for role in
                 ('backend', 'agent', 'crash_collector', 'file_provider_manager')]
@@ -99,8 +124,11 @@ def verify_app(app, identity):
             raise RuntimeError(f'Expected arm64 and macOS 14.2 deployment target: {binary.name}')
         components.append({'path': binary.relative_to(app).as_posix(), 'sha256': digest(binary),
                            'architecture': 'arm64', 'minimum_os': '14.2', 'signature_verified': True})
+    from provenance import ROOT
+    policy = json.loads((ROOT / 'packaging/update-trust.json').read_bytes())
+    trust = policy['mac']
     for bundle, bundle_info in ((app, info), (helper, ui), (extension, ext_info)):
-        verify_update_transport(bundle_info)
+        verify_update_transport(bundle_info, mac_feed_url(policy) if bundle == app else None)
         verify_localizations(bundle, bundle_info, permissions=bundle == app)
         result = private_run('codesign', '-d', '--entitlements', ':-', bundle)
         entitlements = plistlib.loads(result.stdout.encode()) if result.stdout.strip() else {}
@@ -110,11 +138,10 @@ def verify_app(app, identity):
         if bundle != helper and entitlements.get('com.apple.security.application-groups') != [group]:
             raise RuntimeError('Host/extension signed App Group mismatch')
     metadata = json.loads((app / 'Contents/Resources' / identity['metadata_file']).read_text())
-    from provenance import ROOT
-    trust = json.loads((ROOT / 'packaging/update-trust.json').read_bytes())['mac']
     expected_policy = 'sparkle' if trust['enabled'] else 'manual-only'
-    if (metadata['update_policy'] != expected_policy or len(metadata['source_tree_sha256']) != 64 or
-            info.get('SUPublicEDKey') != trust['public_key'] or
+    if (metadata['product'] != identity['name'] or metadata['update_policy'] != expected_policy
+            or len(metadata['source_tree_sha256']) != 64 or
+            info.get('SUPublicEDKey') != (trust['public_key'] if trust['enabled'] else None) or
             (trust['enabled'] and not trust['public_key'])):
         raise RuntimeError('Mac package provenance or update trust mismatch')
     if metadata['version'] != release_version(identity['version'], metadata.get('source_commit'), metadata['build']):
@@ -132,6 +159,6 @@ def verify_app(app, identity):
         raise RuntimeError('Mac crash report manifest differs from shipped images')
     if not (app / 'Contents/Frameworks/Sparkle.framework').is_dir():
         raise RuntimeError('Sparkle.framework missing')
-    verify_microphone(app, metadata['source_tree_sha256'], mac['team_id'])
-    verify_signature(app, mac['team_id'])
+    verify_microphone(app, metadata['source_tree_sha256'], team)
+    verify_signature(app, team)
     return components

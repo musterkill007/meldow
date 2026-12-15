@@ -38,7 +38,9 @@ def main():
         if not all(os.environ.get(name) for name in required):
             raise RuntimeError('Developer ID and notarization credentials are required for release packages')
         from signing import select_identity
-        team = json.loads((Path(__file__).parents[1] / 'identity.json').read_text())['macos']['team_id']
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'build-support'))
+        from identity import macos_team_id
+        team = macos_team_id()
         directory.mkdir(mode=0o700)
         original = shlex.split(run('security', 'list-keychains', '-d', 'user', capture=True))
         (directory / 'original.json').write_text(json.dumps(original))
