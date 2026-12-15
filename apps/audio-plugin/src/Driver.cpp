@@ -102,10 +102,10 @@ std::shared_ptr<aspl::Driver> createDriver() {
     auto state = std::make_shared<State>();
     for (bool input : {true, false}) {
         aspl::DeviceParameters params;
-        params.Name = input ? "Oink Microphone" : "Oink Microphone Feed";
-        params.Manufacturer = "Oink";
-        params.DeviceUID = input ? "com.hachiwii.oink.microphone.input.v1" : "com.hachiwii.oink.microphone.feed.v1";
-        params.ModelUID = "com.hachiwii.oink.microphone.v1";
+        params.Name = input ? "Meldow Microphone" : "Meldow Microphone Feed";
+        params.Manufacturer = "Meldow";
+        params.DeviceUID = input ? "app.meldow.workspace.microphone.input.v1" : "app.meldow.workspace.microphone.feed.v1";
+        params.ModelUID = "app.meldow.workspace.microphone.v1";
         params.FirmwareVersion = "v1:" OINK_PLUGIN_VERSION ":" OINK_PLUGIN_GIT_SHA;
         params.SampleRate = Rate;
         params.ChannelCount = 1;
@@ -132,7 +132,7 @@ std::shared_ptr<aspl::Driver> createDriver() {
 }
 }
 extern "C" __attribute__((visibility("default")))
-void* OinkMicrophoneFactory(CFAllocatorRef, CFUUIDRef type) {
+void* MeldowWorkspaceMicrophoneFactory(CFAllocatorRef, CFUUIDRef type) {
     if (!type || !CFEqual(type, kAudioServerPlugInTypeUUID)) return nullptr;
     static auto driver = createDriver();
     return driver->GetReference();

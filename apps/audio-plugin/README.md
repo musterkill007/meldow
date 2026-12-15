@@ -1,23 +1,23 @@
-# Oink virtual microphone
+# Meldow virtual microphone
 
-The Audio Server (HAL) plugin exposes **Oink Microphone** and a hidden feed
-output. The bundle/executable are `OinkMicrophone.driver` / `OinkMicrophone`,
-with factory `OinkMicrophoneFactory` and bundle ID `com.hachiwii.oink.microphone.driver`.
-Device UIDs are `com.hachiwii.oink.microphone.input.v1` and `.feed.v1`; the model
-UID is `com.hachiwii.oink.microphone.v1`. The input remains eligible as the default
+The Audio Server (HAL) plugin exposes **Meldow Microphone** and a hidden feed
+output. The bundle/executable are `MeldowWorkspaceMicrophone.driver` / `MeldowWorkspaceMicrophone`,
+with factory `MeldowWorkspaceMicrophoneFactory` and bundle ID `app.meldow.workspace.microphone.driver`.
+Device UIDs are `app.meldow.workspace.microphone.input.v1` and `.feed.v1`; the model
+UID is `app.meldow.workspace.microphone.v1`. The input remains eligible as the default
 input; the feed remains hidden. Audio formats and the read-only `AcID` ABI are unchanged.
 
-One installation-only migration exception recognizes the shipped
-`AcrossMicrophone.driver` as outdated. Explicit installation removes that old
-bundle in the same privileged operation after staging/verifying the new driver;
-uninstall removes either name. Backups stay outside HAL. Audio routing never
-falls back to legacy UIDs. See `docs/design/mic-plugin-installation.md`.
+Installation and removal are limited to `MeldowWorkspaceMicrophone.driver`.
+Both verify the bundle ID and signing team before replacing or removing a
+driver. Backups stay outside HAL. Audio routing uses only the Meldow UIDs.
+Existing drivers and their device identifiers remain independent.
 
 `build.sh <absolute build directory> <source-tree SHA256>` builds and runs the
 loopback and identity tests. The identity test loads the driver into its own
 process, without HAL registration or StartIO. Neither test installs anything.
 `packaging/macos/build.py` builds this component and signs it using the existing
-Developer ID Application flow (team `893V37X2CW`), before signing the outer app.
+Developer ID Application flow with `MELDOW_APPLE_TEAM_ID` before signing the
+outer app. Local builds without a team have no installation privileges.
 The pinned libASPL dependency and all three upstream license texts are recorded
 in the native license inventory.
 

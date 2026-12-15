@@ -1,10 +1,12 @@
-# Embedded verbatim in the agent binary. Executed only through the OS-owned
+# Embedded in the agent binary with the configured Team ID. Executed only through the OS-owned
 # administrator authorization dialog, never directly from a user-writable file.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 unset BASH_ENV ENV CDPATH
 umask 077
 [[ $EUID == 0 && $# == 4 ]] || exit 2
+team='@MELDOW_APPLE_TEAM_ID@'
+[[ "$team" =~ ^[A-Z0-9]{10}$ ]] || exit 2
 source_app="$1"
 action="$2"
 expected_sha="$3"
@@ -14,7 +16,7 @@ export OINK_MIC_OPERATION_TOKEN="$4"
 progress() {
   case "$1" in verify|copy_plugin|remove_plugin|restart_audio|finish) ;; *) return 2 ;; esac
   [[ "${OINK_MIC_OPERATION_TOKEN:-}" =~ ^[a-f0-9]{32}$ ]] || return 0
-  local directory=/private/var/run/oink-microphone-progress
+  local directory=/private/var/run/meldow-workspace-microphone-progress
   [[ ! -L "$directory" ]] || return 2
   if [[ ! -d "$directory" ]]; then /bin/mkdir -m 755 "$directory"; fi
   [[ "$(/usr/bin/stat -f '%u:%Lp' "$directory")" == 0:755 ]] || return 2
@@ -31,22 +33,22 @@ case "$action" in install|uninstall) ;; *) exit 2 ;; esac
 [[ "$source_app" == /*.app && ! -L "$source_app" ]] || exit 2
 # Copy first, then verify the immutable root-owned snapshot. Verifying only the
 # original ~/Applications bundle leaves a check/execute replacement race.
-stage="$(/usr/bin/mktemp -d /private/var/tmp/oink-microphone.XXXXXX)"
+stage="$(/usr/bin/mktemp -d /private/var/tmp/meldow-workspace-microphone.XXXXXX)"
 trap '/bin/rm -rf "$stage"' EXIT
 # APFS clone preserves the verified full-app snapshot without copying its data
 # blocks. Fall back on volumes that do not support clonefile.
-/bin/cp -cR "$source_app" "$stage/Oink.app" 2>/dev/null || /usr/bin/ditto "$source_app" "$stage/Oink.app"
-app="$stage/Oink.app"
-requirement='=identifier "com.hachiwii.oink" and anchor apple generic and certificate leaf[subject.OU] = "893V37X2CW"'
+/bin/cp -cR "$source_app" "$stage/Meldow.app" 2>/dev/null || /usr/bin/ditto "$source_app" "$stage/Meldow.app"
+app="$stage/Meldow.app"
+requirement='=identifier "app.meldow.workspace" and anchor apple generic and certificate leaf[subject.OU] = "@MELDOW_APPLE_TEAM_ID@"'
 /usr/bin/codesign --verify --deep --strict -R "$requirement" "$app"
 [[ ! -L "$app/Contents" && ! -L "$app/Contents/Resources" ]] || exit 2
 payload="$app/Contents/Resources/AudioPlugin"
 [[ -d "$payload" && ! -L "$payload" && -f "$payload/install.sh" && ! -L "$payload/install.sh" ]] || exit 2
-[[ -d "$payload/OinkMicrophone.driver" && ! -L "$payload/OinkMicrophone.driver" ]] || exit 2
-/usr/bin/codesign --verify --strict -R '=identifier "com.hachiwii.oink.microphone.driver" and anchor apple generic and certificate leaf[subject.OU] = "893V37X2CW"' "$payload/OinkMicrophone.driver"
-app_sha="$(/usr/bin/plutil -extract source_tree_sha256 raw -o - "$app/Contents/Resources/oink-build.json")"
-plugin_sha="$(/usr/libexec/PlistBuddy -c 'Print :OinkGitSHA' "$payload/OinkMicrophone.driver/Contents/Info.plist")"
+[[ -d "$payload/MeldowWorkspaceMicrophone.driver" && ! -L "$payload/MeldowWorkspaceMicrophone.driver" ]] || exit 2
+/usr/bin/codesign --verify --strict -R '=identifier "app.meldow.workspace.microphone.driver" and anchor apple generic and certificate leaf[subject.OU] = "@MELDOW_APPLE_TEAM_ID@"' "$payload/MeldowWorkspaceMicrophone.driver"
+app_sha="$(/usr/bin/plutil -extract source_tree_sha256 raw -o - "$app/Contents/Resources/meldow-build.json")"
+plugin_sha="$(/usr/libexec/PlistBuddy -c 'Print :OinkGitSHA' "$payload/MeldowWorkspaceMicrophone.driver/Contents/Info.plist")"
 [[ "$app_sha" == "$plugin_sha" && "$app_sha" == "$expected_sha" ]] || { echo 'Bundled plugin revision differs from application' >&2; exit 2; }
 # This marker authorizes the product path, which has no repository/test harness.
 # It is not a security boundary: the OS dialog and verified root snapshot are.
-OINK_MIC_INSTALL_VERIFIED=1 /bin/bash "$payload/install.sh" "$action" "$payload/OinkMicrophone.driver"
+OINK_MIC_INSTALL_VERIFIED=1 /bin/bash "$payload/install.sh" "$action" "$payload/MeldowWorkspaceMicrophone.driver"

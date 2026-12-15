@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(OinkMicrophone LANGUAGES CXX)
+project(MeldowWorkspaceMicrophone LANGUAGES CXX)
 if(NOT APPLE)
   message(FATAL_ERROR "The HAL plugin requires macOS")
 endif()
@@ -40,18 +40,18 @@ foreach(INPUT IN LISTS DRIVER_INPUTS)
   string(APPEND DRIVER_FINGERPRINT "|${INPUT}=${INPUT_HASH}")
 endforeach()
 string(SHA256 OINK_PLUGIN_VERSION "${DRIVER_FINGERPRINT}")
-add_library(OinkMicrophone MODULE src/Driver.cpp)
-target_compile_definitions(OinkMicrophone PRIVATE OINK_PLUGIN_GIT_SHA="${OINK_PLUGIN_GIT_SHA}" OINK_PLUGIN_VERSION="${OINK_PLUGIN_VERSION}")
-target_link_libraries(OinkMicrophone PRIVATE aspl "-framework CoreAudio")
-target_compile_options(OinkMicrophone PRIVATE -g -Wall -Wextra -Werror
+add_library(MeldowWorkspaceMicrophone MODULE src/Driver.cpp)
+target_compile_definitions(MeldowWorkspaceMicrophone PRIVATE OINK_PLUGIN_GIT_SHA="${OINK_PLUGIN_GIT_SHA}" OINK_PLUGIN_VERSION="${OINK_PLUGIN_VERSION}")
+target_link_libraries(MeldowWorkspaceMicrophone PRIVATE aspl "-framework CoreAudio")
+target_compile_options(MeldowWorkspaceMicrophone PRIVATE -g -Wall -Wextra -Werror
   "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=oink/audio-plugin"
   "-ffile-prefix-map=${CMAKE_BINARY_DIR}=oink/audio-plugin/build")
-set_target_properties(OinkMicrophone PROPERTIES
+set_target_properties(MeldowWorkspaceMicrophone PROPERTIES
   BUNDLE TRUE BUNDLE_EXTENSION driver PREFIX "" SUFFIX ""
   MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in")
-add_custom_command(TARGET OinkMicrophone POST_BUILD
+add_custom_command(TARGET MeldowWorkspaceMicrophone POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/licenses"
-    "$<TARGET_BUNDLE_DIR:OinkMicrophone>/Contents/Resources/licenses")
+    "$<TARGET_BUNDLE_DIR:MeldowWorkspaceMicrophone>/Contents/Resources/licenses")
 enable_testing()
 add_executable(loopback-test tests/loopback.cpp)
 target_compile_options(loopback-test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
@@ -60,9 +60,9 @@ add_test(NAME loopback COMMAND loopback-test)
 add_executable(driver-identity-test tests/driver-identity.cpp)
 target_compile_options(driver-identity-test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_link_libraries(driver-identity-test PRIVATE "-framework CoreFoundation")
-add_dependencies(driver-identity-test OinkMicrophone)
+add_dependencies(driver-identity-test MeldowWorkspaceMicrophone)
 add_test(NAME driver-identity COMMAND driver-identity-test
-  "$<TARGET_FILE:OinkMicrophone>" "${OINK_PLUGIN_VERSION}" "${OINK_PLUGIN_GIT_SHA}")
+  "$<TARGET_FILE:MeldowWorkspaceMicrophone>" "${OINK_PLUGIN_VERSION}" "${OINK_PLUGIN_GIT_SHA}")
 
 # Verify the actual clone/copy/chmod commands without root or HAL mutations.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)

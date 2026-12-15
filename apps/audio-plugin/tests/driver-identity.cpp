@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
     void* library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!library) { std::fprintf(stderr, "%s\n", dlerror()); return 1; }
     auto factory = reinterpret_cast<void* (*)(CFAllocatorRef, CFUUIDRef)>(
-        dlsym(library, "OinkMicrophoneFactory"));
+        dlsym(library, "MeldowWorkspaceMicrophoneFactory"));
     assert(factory);
     auto driver = static_cast<AudioServerPlugInDriverRef>(factory(nullptr, kAudioServerPlugInTypeUUID));
     assert(driver && *driver);
@@ -50,12 +50,12 @@ int main(int argc, char** argv) {
     unsigned inputs = 0, feeds = 0;
     for (auto device : devices) {
         const auto uid = stringProperty(device, kAudioDevicePropertyDeviceUID);
-        const bool input = uid == "com.hachiwii.oink.microphone.input.v1";
-        assert(input || uid == "com.hachiwii.oink.microphone.feed.v1");
+        const bool input = uid == "app.meldow.workspace.microphone.input.v1";
+        assert(input || uid == "app.meldow.workspace.microphone.feed.v1");
         input ? ++inputs : ++feeds;
-        assert(stringProperty(device, kAudioDevicePropertyModelUID) == "com.hachiwii.oink.microphone.v1");
-        assert(stringProperty(device, kAudioObjectPropertyName) == (input ? "Oink Microphone" : "Oink Microphone Feed"));
-        assert(stringProperty(device, kAudioObjectPropertyManufacturer) == "Oink");
+        assert(stringProperty(device, kAudioDevicePropertyModelUID) == "app.meldow.workspace.microphone.v1");
+        assert(stringProperty(device, kAudioObjectPropertyName) == (input ? "Meldow Microphone" : "Meldow Microphone Feed"));
+        assert(stringProperty(device, kAudioObjectPropertyManufacturer) == "Meldow");
         assert(integerProperty(device, kAudioDevicePropertyIsHidden, kAudioObjectPropertyScopeGlobal) == !input);
         const auto scope = input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput;
         // HAL asks eligibility separately for input and output. An input-only

@@ -94,7 +94,7 @@ def main():
     trust = json.loads((ROOT / 'packaging/update-trust.json').read_text())
     if trust['mac']['enabled'] and not trust['mac']['public_key']:
         p.error('enabled Mac updates require the compiled Sparkle public key')
-    from content import mac_feed_url, verify_app
+    from content import mac_feed_url, microphone_installer, verify_app
     feed = mac_feed_url(trust)
     a.sparkle_public_key = trust['mac']['public_key'] if feed else None
     a.identity = select_identity(a.team, a.signing_fingerprint)
@@ -189,9 +189,11 @@ def main():
         run('bash', ROOT / 'apps/audio-plugin/build.sh', plugin_build, a.source_tree_sha256)
         plugin_payload = resources / 'AudioPlugin'
         plugin_payload.mkdir()
-        plugin = plugin_payload / 'OinkMicrophone.driver'
-        shutil.copytree(plugin_build / 'OinkMicrophone.driver', plugin)
-        shutil.copy2(ROOT / 'apps/audio-plugin/install.sh', plugin_payload / 'install.sh')
+        plugin = plugin_payload / 'MeldowWorkspaceMicrophone.driver'
+        shutil.copytree(plugin_build / 'MeldowWorkspaceMicrophone.driver', plugin)
+        installer = plugin_payload / 'install.sh'
+        installer.write_bytes(microphone_installer(a.team))
+        installer.chmod(0o755)
         generated = tmp / 'ReleaseIdentity.swift'
         write_swift_identity(generated, a.team)
         host = {'com.apple.security.application-groups': [group], 'com.apple.security.device.audio-input': True}
@@ -220,8 +222,8 @@ def main():
         symbols = a.output / 'symbols.noindex'
         symbols.mkdir(exist_ok=True)
         symbol_images = [mac / b[role] for role in ('backend', 'agent', 'crash_collector', 'file_provider_manager')]
-        plugin_image = plugin / 'Contents/MacOS/OinkMicrophone'
-        plugin_dsym = plugin_build / 'OinkMicrophone.dSYM'
+        plugin_image = plugin / 'Contents/MacOS/MeldowWorkspaceMicrophone'
+        plugin_dsym = plugin_build / 'MeldowWorkspaceMicrophone.dSYM'
         run('xcrun', 'dsymutil', plugin_image, '-o', plugin_dsym)
         symbol_images.append(plugin_image)
         symbol_images += [helper / 'Contents/MacOS' / b['ui'], ext / 'Contents/MacOS' / b['file_provider_extension']]
@@ -304,7 +306,7 @@ def main():
                             '--preserve-metadata=identifier,entitlements', path)
                 private_run('codesign', '--force', '--options', 'runtime', '--timestamp', '--sign', a.identity,
                     '--preserve-metadata=identifier,entitlements', framework)
-            sign(plugin, 'com.hachiwii.oink.microphone.driver')
+            sign(plugin, 'app.meldow.workspace.microphone.driver')
             sign(ext, I['macos']['file_provider_id'], tmp / 'extension.plist')
             sign(mac / b['file_provider_manager'], I['bundle_id'], tmp / 'host.plist')
             sign(helper, I['macos']['ui_id'])

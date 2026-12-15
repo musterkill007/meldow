@@ -1,5 +1,6 @@
 """Read-only checks of the assembled Mac product before disk-image creation."""
 import json
+from pathlib import Path
 import plistlib
 import re
 import subprocess
@@ -12,17 +13,32 @@ from versioning import release_version, macos_version_fields
 from identity import macos_team_id
 
 
+def microphone_installer(team_id):
+    if team_id != macos_team_id():
+        raise ValueError('Virtual microphone signing team differs from the host')
+    template = (Path(__file__).resolve().parents[2] / 'apps/audio-plugin/install.sh').read_bytes()
+    token = b'@MELDOW_APPLE_TEAM_ID@'
+    if template.count(token) != 1:
+        raise RuntimeError('Virtual microphone installer must pin exactly one team')
+    return template.replace(token, team_id.encode('ascii'))
+
+
 def verify_microphone(app, source_tree_sha256, team_id):
-    plugin = app / 'Contents/Resources/AudioPlugin/OinkMicrophone.driver'
+    plugin = app / 'Contents/Resources/AudioPlugin/MeldowWorkspaceMicrophone.driver'
     plugin_info = plistlib.loads((plugin / 'Contents/Info.plist').read_bytes())
-    if (plugin_info.get('CFBundleIdentifier') != 'com.hachiwii.oink.microphone.driver'
-            or plugin_info.get('CFBundleExecutable') != 'OinkMicrophone'
+    factory = '1D36436F-320D-5B64-9ABB-59AEED7D0462'
+    if (plugin_info.get('CFBundleIdentifier') != 'app.meldow.workspace.microphone.driver'
+            or plugin_info.get('CFBundleExecutable') != 'MeldowWorkspaceMicrophone'
+            or plugin_info.get('CFBundleName') != 'Meldow Microphone'
+            or plugin_info.get('CFPlugInFactories') != {factory: 'MeldowWorkspaceMicrophoneFactory'}
+            or plugin_info.get('CFPlugInTypes') != {'443ABAB8-E7B3-491A-B985-BEB9187030DB': [factory]}
             or plugin_info.get('OinkGitSHA') != source_tree_sha256
             or not re.fullmatch(r'[a-f0-9]{64}', plugin_info.get('OinkPluginVersion', ''))):
         raise RuntimeError('Virtual microphone identity/provenance mismatch')
     verify_signature(plugin, team_id)
-    if not (app / 'Contents/Resources/AudioPlugin/install.sh').is_file():
-        raise RuntimeError('Virtual microphone installer missing')
+    installer = plugin.parent / 'install.sh'
+    if not installer.is_file() or installer.is_symlink() or installer.read_bytes() != microphone_installer(team_id):
+        raise RuntimeError('Virtual microphone installer missing or misconfigured')
 
 
 def verify_tcc_policy(info, entitlements):
@@ -40,7 +56,8 @@ def mac_feed_url(trust):
     release = trust['mac']
     if not release['enabled']:
         return None
-    from update.feed import origin
+    from update.feed import origin, repository
+    repository(trust)
     if not re.fullmatch(r'[A-Za-z0-9_-]+', release['epoch']):
         raise ValueError('Invalid Mac update epoch')
     return f"{origin(trust)}/mac/v1/{release['epoch']}/stable/appcast.xml"

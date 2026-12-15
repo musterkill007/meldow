@@ -21,16 +21,16 @@ def command(path, prefix):
 # Running the full privileged scripts would mutate system audio, which this test
 # deliberately does not do. Variables below point exclusively inside TemporaryDirectory.
 clone = command(root / "privileged-bootstrap.sh", '/bin/cp -cR "$source_app"')
-copy = command(installer, 'ditto "$source_bundle" "$staging/OinkMicrophone.driver"')
+copy = command(installer, 'ditto "$source_bundle" "$staging/MeldowWorkspaceMicrophone.driver"')
 chmod = command(installer, 'chmod -R ')
-with tempfile.TemporaryDirectory(prefix="oink-mic-permissions-") as temporary:
+with tempfile.TemporaryDirectory(prefix="meldow-mic-permissions-") as temporary:
     base = pathlib.Path(temporary)
     app = base / "Source.app"
-    relative = pathlib.Path("Contents/Resources/AudioPlugin/OinkMicrophone.driver")
+    relative = pathlib.Path("Contents/Resources/AudioPlugin/MeldowWorkspaceMicrophone.driver")
     bundle = app / relative
     (bundle / "Contents/MacOS").mkdir(parents=True)
     (bundle / "Contents/Resources").mkdir()
-    executable = bundle / "Contents/MacOS/OinkMicrophone"
+    executable = bundle / "Contents/MacOS/MeldowWorkspaceMicrophone"
     executable.write_bytes(b"fixture executable\n")
     (bundle / "Contents/Info.plist").write_bytes(b"fixture metadata\n")
     (bundle / "Contents/Resources/data").write_bytes(b"fixture resource\n")
@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="oink-mic-permissions-") as temporary:
     stage, staging = base / "snapshot", base / "publish"
     stage.mkdir(mode=0o700)
     staging.mkdir(mode=0o700)
-    source_bundle = stage / "Oink.app" / relative
+    source_bundle = stage / "Meldow.app" / relative
     variables = {"source_app": app, "stage": stage, "source_bundle": source_bundle, "staging": staging}
     setup = "\n".join(f"{key}={shlex.quote(str(value))}" for key, value in variables.items())
     subprocess.run(["/bin/bash", "-eu", "-c", setup + "\numask 077\n" + clone], check=True)
@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix="oink-mic-permissions-") as temporary:
     # whose copied directories were already traversable by _coreaudiod.
     assert stat.S_IMODE(source_bundle.stat().st_mode) == 0o700
     subprocess.run(["/bin/bash", "-eu", "-c", setup + "\numask 022\n" + copy + "\n" + chmod], check=True)
-    published = staging / "OinkMicrophone.driver"
+    published = staging / "MeldowWorkspaceMicrophone.driver"
     for path in [published, *published.rglob("*")]:
         relative_path = path.relative_to(published)
         original = bundle / relative_path
