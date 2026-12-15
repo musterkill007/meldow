@@ -108,6 +108,8 @@ class ReleaseBuild(unittest.TestCase):
                 self.assertIn('tauri', calls[3].args)
                 config = json.loads(calls[3].args[calls[3].args.index('--config') + 1])
                 self.assertEqual(config['version'], B.IDENTITY['version'])
+                self.assertEqual(config['identifier'], B.IDENTITY['bundle_id'] if windows else B.IDENTITY['macos']['ui_id'])
+                self.assertEqual(config['productName'], B.IDENTITY['name'])
                 forwarded = calls[3].args[calls[3].args.index('--config') + 3:]
                 expected_packages = ['--locked', '-p', 'oink-ui', '-p', 'oink-agent', '-p', 'oink-crash']
                 if windows:
@@ -139,6 +141,8 @@ class ReleaseBuild(unittest.TestCase):
                 self.assertEqual(record['update_test_fail_health'], fail_health)
                 self.assertEqual(record['build'], 17)
                 self.assertIs(type(record['build']), int)
+                for field in ('team_configured', 'report_configured', 'sponsor_configured'):
+                    self.assertIs(record[field], False)
 
     def test_changed_sources_rejected_after_unified_build(self):
         argv = ['build.py', '--target', 'x86_64-pc-windows-msvc',

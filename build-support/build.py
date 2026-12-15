@@ -134,7 +134,10 @@ def main():
     npm = 'npm.cmd' if platform.system() == 'Windows' else 'npm'
     # A hash can be an all-numeric identifier with a leading zero, which SemVer
     # rejects. Keep Tauri's internal version canonical; runtime labels use env.
-    config = {'productName': IDENTITY['name'], 'identifier': IDENTITY['bundle_id'],
+    # The Mac backend owns the outer app. WebKit belongs to the nested UI
+    # bundle, whose compiled identifier must match its packaged Info.plist.
+    app_id = IDENTITY['macos']['ui_id'] if macos else IDENTITY['bundle_id']
+    config = {'productName': IDENTITY['name'], 'identifier': app_id,
               'version': a.version, 'bundle': {'macOS': {'minimumSystemVersion': IDENTITY['macos_minimum']}}}
     run(npm, 'ci', cwd=ROOT, env=environment)
     run(npm, 'run', 'licenses:check', cwd=ROOT, env=environment)
@@ -178,6 +181,11 @@ def main():
     record = dict(schema=1, provenance='source-tree', source_tree_sha256=a.source_tree_sha256,
                   version=display_version, source_commit=a.source_commit, build=a.build, target=a.target, sparkle=macos,
                   updater_included=not macos, collector_included=True, worker_static_crt=not macos,
+                  # Presence flags let the restricted local assembler reject a
+                  # configured distribution build without persisting credentials.
+                  team_configured=macos and bool(environment.get('MELDOW_APPLE_TEAM_ID')),
+                  report_configured=bool(environment.get('MELDOW_REPORT_DSN')),
+                  sponsor_configured=bool(environment.get('MELDOW_SPONSOR_MANIFEST')),
                   update_test_feed=a.windows_update_test_feed, update_test_fail_health=a.windows_update_test_fail_health,
                   identity_sha256=digest(ROOT / 'packaging/identity.json'),
                   files={name: digest(output / name) for name in names})
