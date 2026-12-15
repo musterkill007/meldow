@@ -15,7 +15,7 @@ import tempfile
 import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'build-support'))
 from provenance import verify, digest
-from identity import artifact_stem
+from identity import artifact_stem, macos_team_id
 import package_notes
 from payload import copy_notices
 from report_manifest import write_manifest, image_identity
@@ -30,7 +30,7 @@ from versioning import release_version, macos_version_fields
 
 ROOT = Path(__file__).resolve().parents[2]
 I = json.loads((ROOT / 'packaging/identity.json').read_text())
-PROVIDER_EXTENSION_FLAGS = ['-application-extension', '-Xlinker', '-e', '-Xlinker', '_OinkFileProviderMain',
+PROVIDER_EXTENSION_FLAGS = ['-application-extension', '-Xlinker', '-e', '-Xlinker', '_MeldowFileProviderMain',
                             '-l', 'extension']
 
 
@@ -42,10 +42,15 @@ def plist(path, value):
     path.write_bytes(plistlib.dumps(value))
 
 
-def write_swift_identity(path):
+def write_swift_identity(path, team=None):
     path.write_text('enum ReleaseIdentity {\n' + '\n'.join(
         f'    static let {key} = {json.dumps(value)}' for key, value in {
             'appGroupKey': I['macos']['app_group_key'], 'domain': I['macos']['file_provider_domain'],
+            'appGroup': team + '.' + I['macos']['app_group_suffix'] if team else '',
+            'hostID': I['bundle_id'], 'uiID': I['macos']['ui_id'],
+            'dataDirectory': I['data_directory'], 'logsDirectory': I['macos_logs_directory'],
+            'appName': I['macos']['app'], 'providerBundle': I['macos']['file_provider_bundle'],
+            'providerExecutable': I['binaries']['file_provider_extension'],
             'displayName': I['name'], 'subsystem': I['macos']['file_provider_id']}.items()) + '\n}\n')
 
 
@@ -68,7 +73,7 @@ def main():
     p.add_argument('--build', type=int, required=True)
     p.add_argument('--source-tree-sha256', required=True)
     p.add_argument('--signing-fingerprint', default=os.environ.get('MACOS_SIGNING_FINGERPRINT'))
-    p.add_argument('--team', choices=[I['macos']['team_id']], default=I['macos']['team_id'])
+    p.add_argument('--team', help='Must match the configured Meldow Apple team')
     p.add_argument('--notary-profile', default=os.environ.get('NOTARY_PROFILE'))
     p.add_argument('--notary-timeout', type=int, default=300)
     p.add_argument('--notary-keychain', type=Path, help='Optional non-default keychain containing the notary profile')
@@ -80,12 +85,18 @@ def main():
         p.error('version must match packaging/identity.json')
     try:
         a.version = release_version(a.version, a.source_commit, a.build)
+        team = macos_team_id()
+        if a.team is not None and a.team != team:
+            p.error('Team ID differs from the configured Meldow signing identity')
+        a.team = team
     except ValueError as error:
         p.error(str(error))
     trust = json.loads((ROOT / 'packaging/update-trust.json').read_text())
     if trust['mac']['enabled'] and not trust['mac']['public_key']:
         p.error('enabled Mac updates require the compiled Sparkle public key')
-    a.sparkle_public_key = trust['mac']['public_key']
+    from content import mac_feed_url, verify_app
+    feed = mac_feed_url(trust)
+    a.sparkle_public_key = trust['mac']['public_key'] if feed else None
     a.identity = select_identity(a.team, a.signing_fingerprint)
     provenance = verify(a.binaries, a.source_tree_sha256, a.version, 'aarch64-apple-darwin', a.build, a.source_commit)
     if not a.sparkle_cache:
@@ -112,9 +123,9 @@ def main():
         shutil.copy2(a.binaries / b[role], mac / b[role])
     shutil.copy2(ROOT / 'apps/oink/src-tauri/icons/icon.icns', resources / 'icon.icns')
     # macOS treats a basename/display-name mismatch as a user rename and
-    # shows the basename in Dock/Finder (verified on macOS 26). Keep both Oink;
+    # shows the basename in Dock/Finder (verified on macOS 26). Use matching names for both bundles;
     # the helper's bundle identifier remains its distinct LaunchServices identity.
-    helper = app / 'Contents/Helpers/Oink.app'
+    helper = app / 'Contents/Helpers' / I['macos']['app']
     (helper / 'Contents/MacOS').mkdir(parents=True)
     shutil.copy2(a.binaries / b['ui'], helper / 'Contents/MacOS' / b['ui'])
     (helper / 'Contents/Resources').mkdir()
@@ -141,6 +152,7 @@ def main():
                     SUAutomaticallyUpdate=False)
         if a.sparkle_public_key:
             info['SUPublicEDKey'] = a.sparkle_public_key
+            info['SUFeedURL'] = feed
         else:
             print('Automatic updates are disabled; no Sparkle public key is configured.')
         framework = app / 'Contents/Frameworks/Sparkle.framework'
@@ -181,7 +193,7 @@ def main():
         shutil.copytree(plugin_build / 'OinkMicrophone.driver', plugin)
         shutil.copy2(ROOT / 'apps/audio-plugin/install.sh', plugin_payload / 'install.sh')
         generated = tmp / 'ReleaseIdentity.swift'
-        write_swift_identity(generated)
+        write_swift_identity(generated, a.team)
         host = {'com.apple.security.application-groups': [group], 'com.apple.security.device.audio-input': True}
         plist(tmp / 'host.plist', host)
         plist(tmp / 'extension.plist', {'com.apple.security.application-groups': [group],
@@ -299,7 +311,6 @@ def main():
             sign(mac / b['agent'], I['macos']['agent_id'])
             sign(mac / b['crash_collector'], I['bundle_id'] + '.crash-collector')
             sign(app, I['bundle_id'], tmp / 'host.plist')
-            from content import verify_app
             record['components'] = verify_app(app, I)
             run('node', ROOT / 'build-support/check-package-licenses.mjs', app, 'macos-arm64', cwd=ROOT)
             # Exercise the shipping signature, hardened runtime and embedded loader

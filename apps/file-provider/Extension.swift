@@ -192,8 +192,8 @@ final class Enumerator: NSObject, NSFileProviderEnumerator {
     }
 }
 
-@objc(OinkFileProvider)
-final class OinkFileProvider: NSObject, NSFileProviderReplicatedExtension {
+@objc(MeldowFileProvider)
+final class MeldowFileProvider: NSObject, NSFileProviderReplicatedExtension {
     private let domain: NSFileProviderDomain
     private var catalogRoot:() throws -> URL = container
     private var receivedSignals=true

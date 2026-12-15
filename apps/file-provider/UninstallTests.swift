@@ -20,8 +20,8 @@ import Foundation
         }
         let home = URL(fileURLWithPath: "/synthetic-home")
         let paths = uninstallLocations(home: home)
-        precondition(paths.contains(home.appendingPathComponent("Library/Application Support/Oink")))
-        precondition(paths.contains(home.appendingPathComponent("Library/WebKit/com.hachiwii.oink.ui")))
+        precondition(paths.contains(home.appendingPathComponent("Library/Application Support/Meldow Workspace")))
+        precondition(paths.contains(home.appendingPathComponent("Library/WebKit/app.meldow.workspace.ui")))
         precondition(paths.allSatisfy { $0.path.hasPrefix(home.path + "/Library/") && !$0.path.contains("Across") })
         precondition(!paths.contains { $0.path.contains("CloudStorage") })
         precondition(!paths.contains { $0.path.contains("/Containers/") })
@@ -59,6 +59,21 @@ import Foundation
             try Data("fixture".utf8).write(to: url)
         }
         try write(outside)
+        let untouched = [
+            "Library/Application Support/Meldow/prefs.json",
+            "Library/Application Support/Oink/settings.json",
+            "Library/Logs/Meldow/debug.log",
+            "Library/Logs/Oink/debug.log",
+            "Library/WebKit/app.meldow.desktop/data",
+            "Library/Containers/com.hachiwii.oink.fileprovider/Data/keep",
+            "Library/Logs/DiagnosticReports/Meldow-Electron.ips",
+            "Library/Logs/DiagnosticReports/Meldow-Unknown.ips",
+            "Library/Logs/DiagnosticReports/Oink-original.ips"
+        ].map { testHome.appendingPathComponent($0) }
+        for url in untouched { try write(url) }
+        let own = testHome.appendingPathComponent("Library/Logs/DiagnosticReports/Meldow-owned.ips")
+        try Data("{\"bundleID\":\"app.meldow.desktop\"}\n{}".utf8).write(to: untouched[6])
+        try Data("{\"bundleID\":\"app.meldow.workspace\"}\n{}".utf8).write(to: own)
         for id in uninstallBundleIDs {
             try write(testHome.appendingPathComponent("Library/Containers/\(id)/Data/preserve"))
         }
@@ -74,6 +89,8 @@ import Foundation
         precondition(removeOinkData(home: testHome, groupContainer: { group },
             clearPreferences: { preferencesCleared = true }).isEmpty)
         precondition(preferencesCleared)
+        precondition(untouched.allSatisfy { fm.fileExists(atPath: $0.path) })
+        precondition(!fm.fileExists(atPath: own.path))
         let groupChildren = try fm.contentsOfDirectory(atPath: group.path)
         precondition(groupChildren == [metadata.lastPathComponent])
         precondition(fm.fileExists(atPath: outside.path))
@@ -97,7 +114,7 @@ import Foundation
         let globalPreferences = ownHome.appendingPathComponent("Library/Preferences/.GlobalPreferences.plist")
         try write(systemPreferences)
         try write(globalPreferences)
-        let productPreferences = ownHome.appendingPathComponent("Library/Preferences/com.hachiwii.oink.fileprovider.plist")
+        let productPreferences = ownHome.appendingPathComponent("Library/Preferences/app.meldow.workspace.fileprovider.plist")
         try write(productPreferences)
         try clearSandboxContents(at: ownHome)
         precondition(fm.fileExists(atPath: systemPreferences.path) && fm.fileExists(atPath: globalPreferences.path))

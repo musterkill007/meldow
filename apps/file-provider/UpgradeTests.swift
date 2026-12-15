@@ -105,7 +105,7 @@ import Darwin
         do { try redirected.prepareLocal(); preconditionFailure("redirected root accepted") } catch {}
         let original = try Data(contentsOf: source)
         precondition(original == Data("original".utf8))
-        precondition(providerDomain == "oink-files")
+        precondition(providerDomain == "meldow-workspace-files")
         print("Upgrade private fixtures: crash/resume at four phases, once-only wipe, inactive/failed reset, root identity, source links, old anchors and mutation gate passed")
     }
 }

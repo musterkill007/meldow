@@ -64,7 +64,7 @@ class ProviderEntrypoint(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-// Runs before the linker's real OinkFileProviderMain entry, without invoking it.
+// Runs before the linker's real MeldowFileProviderMain entry, without invoking it.
 __attribute__((constructor)) static void await_entry_test(void) {
     const char *value = getenv("PROVIDER_TEST_READY_FD");
     if (!value) _exit(88);

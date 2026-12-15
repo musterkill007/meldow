@@ -40,7 +40,7 @@ func clearSandboxContents(at root: URL) throws {
 }
 
 func clearOwnProviderContainer() throws {
-    let id = "com.hachiwii.oink.fileprovider"
+    let id = providerLogSubsystem
     let home = FileManager.default.homeDirectoryForCurrentUser
     // Never let a bare/unsandboxed development launch erase the user's home.
     guard Bundle.main.bundleIdentifier == id,

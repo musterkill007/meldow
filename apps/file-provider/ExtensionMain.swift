@@ -10,7 +10,7 @@ private func extensionMain(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMut
 // itself before File Provider can answer any request. A C entry without Swift
 // entry metadata leaves that callback absent, preserving the principal-class path.
 // Only the exact uninstall argument takes the sandbox self-cleanup path.
-@_cdecl("OinkFileProviderMain")
+@_cdecl("MeldowFileProviderMain")
 func providerMain(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32 {
     if Array(CommandLine.arguments.dropFirst()) == ["clear-uninstall-data"] {
         // Run the exact sandboxed appex image under its own code identity.

@@ -20,7 +20,7 @@ func finishUninstallProvider(removeDomains: () async throws -> String,
 
 func clearUninstallExtension(app: URL) throws {
     let task = Process()
-    task.executableURL = app.appendingPathComponent("Contents/PlugIns/OinkFileProvider.appex/Contents/MacOS/OinkFileProvider")
+    task.executableURL = app.appendingPathComponent("Contents/PlugIns/\(ReleaseIdentity.providerBundle)/Contents/MacOS/\(ReleaseIdentity.providerExecutable)")
     task.arguments = ["clear-uninstall-data"]
     task.standardOutput = FileHandle.nullDevice
     task.standardError = FileHandle.nullDevice
@@ -54,10 +54,10 @@ struct UninstallRequest: Decodable {
 // and coordinated snapshots; it never requests a TCC permission.
 // The CLI and crash collector are signed tools, not independently registered
 // application bundles or permission-requesting processes.
-let uninstallBundleIDs = ["com.hachiwii.oink", "com.hachiwii.oink.ui", "com.hachiwii.oink.fileprovider"]
+let uninstallBundleIDs = [ReleaseIdentity.hostID, ReleaseIdentity.uiID, ReleaseIdentity.subsystem]
 
 func uninstallLocations(home: URL) -> [URL] {
-    var paths = ["Library/Application Support/Oink", "Library/Logs/Oink"]
+    var paths = ["Library/Application Support/\(ReleaseIdentity.dataDirectory)", "Library/Logs/\(ReleaseIdentity.logsDirectory)"]
     for id in uninstallBundleIDs {
         paths += ["Library/Caches/\(id)", "Library/Preferences/\(id).plist",
                   "Library/WebKit/\(id)", "Library/HTTPStorages/\(id)",
@@ -118,7 +118,7 @@ func stopOinkProcesses(app: URL, excluding: Set<pid_t> = [], includeExtension: B
 func installedUninstallApp() throws -> URL {
     let app = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    guard app.path == "/Applications/Oink.app", Bundle(url: app)?.bundleIdentifier == uninstallBundleIDs[0] else {
+    guard app.path == "/Applications/\(ReleaseIdentity.appName)", Bundle(url: app)?.bundleIdentifier == uninstallBundleIDs[0] else {
         throw CocoaError(.executableNotLoadable)
     }
     return app
@@ -149,6 +149,19 @@ private func clearOinkPreferences() {
     UserDefaults.standard.synchronize()
 }
 
+// The Electron edition can have the same visible app name. A report filename
+// alone is insufficient evidence that this installation owns its contents.
+private func ownsReport(_ url: URL) -> Bool {
+    guard url.pathExtension == "ips", ["Meldow-", "meldow-", "MeldowFileProvider-"].contains(where: { url.lastPathComponent.hasPrefix($0) }),
+          (try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map({ $0.isRegularFile == true && $0.isSymbolicLink == false }) == true,
+          let file = try? FileHandle(forReadingFrom: url) else { return false }
+    defer { try? file.close() }
+    guard let bytes = try? file.read(upToCount: 16 * 1024),
+          let header = try? JSONSerialization.jsonObject(with: bytes.prefix { $0 != 10 }) as? [String: Any],
+          let bundleID = header["bundleID"] as? String else { return false }
+    return uninstallBundleIDs.contains(bundleID)
+}
+
 func removeOinkData(home: URL, groupContainer: () throws -> URL = appGroupContainer,
                     clearPreferences: () -> Void = clearOinkPreferences) -> [String] {
     let fm = FileManager.default
@@ -158,11 +171,10 @@ func removeOinkData(home: URL, groupContainer: () throws -> URL = appGroupContai
         do { try fm.removeItem(at: url) } catch { failed.append(url.lastPathComponent) }
     }
     // These are the same process families the diagnostics reader imports.
-    // Inspect only Oink's reports; the shared DiagnosticReports directory stays.
+    // Inspect only Meldow's reports; the shared DiagnosticReports directory stays.
     let reports = home.appendingPathComponent("Library/Logs/DiagnosticReports")
     if let entries = try? fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: nil) {
-        for report in entries where report.pathExtension == "ips" &&
-            ["Oink-", "oink-", "OinkFileProvider-"].contains(where: { report.lastPathComponent.hasPrefix($0) }) {
+        for report in entries where ownsReport(report) {
             do { try fm.removeItem(at: report) } catch { failed.append(report.lastPathComponent) }
         }
     }

@@ -603,30 +603,32 @@ struct Tests {
         for other in ["publish", "prepare-update", "finish-update", "remove", ""] {
             precondition(ProviderRemovalAction(rawValue: other) == nil)
         }
-        let current = NSFileProviderDomain(identifier: .init(providerDomain), displayName: "Oink")
-        precondition(providerDomain == "oink-files", "upgrade must preserve the existing domain identity")
+        let current = NSFileProviderDomain(identifier: .init(providerDomain), displayName: "Meldow")
+        precondition(providerDomain == "meldow-workspace-files", "upgrade must preserve the existing domain identity")
         let previousID = providerDomain + "-links"
         let previous = NSFileProviderDomain(identifier: .init(previousID), displayName: "Oink")
         let unrelated = NSFileProviderDomain(identifier: .init("unrelated-domain"), displayName: "Oink")
-        let registered = [previous, unrelated, current]
+        let upstream = NSFileProviderDomain(identifier: .init("oink-files"), displayName: "Oink")
+        let released = NSFileProviderDomain(identifier: .init("oink-files-links"), displayName: "Oink")
+        let registered = [previous, unrelated, upstream, released, current]
         let removal = ProviderRemovalAction.remove
-        precondition(removal.domains(registered, uninstall: false).map { $0.identifier.rawValue } == [providerDomain],
+        precondition(removal.domains(registered).map { $0.identifier.rawValue } == [providerDomain],
                      "ordinary operations must select the original single domain")
-        let uninstallDomains = removal.domains(registered, uninstall: true)
-        precondition(uninstallDomains.map { $0.identifier.rawValue } == [previousID, providerDomain],
-                     "uninstall must tolerate the abandoned build 48 domain")
+        let uninstallDomains = removal.domains(registered)
+        precondition(uninstallDomains.map { $0.identifier.rawValue } == [providerDomain],
+                     "uninstall may remove only the registered Meldow domain")
         var uninstallCalls: [String] = []
         let uninstallResult = try await removal.perform(domains: uninstallDomains, remove: { domain, mode in
             precondition(mode == .removeAll)
             uninstallCalls.append(domain.identifier.rawValue)
             return nil
         }, remaining: { [] })
-        precondition(uninstallResult == "removed" && uninstallCalls == [previousID, providerDomain])
-        // A surviving previous domain must fail verification too.
+        precondition(uninstallResult == "removed" && uninstallCalls == [providerDomain])
+        // Other providers may remain, but this deployment must be gone.
         do {
             _ = try await removal.perform(domains: uninstallDomains, remove: { _, _ in nil },
-                remaining: { removal.domains([previous, unrelated], uninstall: true) })
-            preconditionFailure("previous registered domain acknowledged as removed")
+                remaining: { removal.domains([current, previous, unrelated]) })
+            preconditionFailure("current registered domain acknowledged as removed")
         } catch ProviderRemovalError.domainsRemain {}
         let absent = try await ProviderRemovalAction.remove.perform(domains: [], remove: { _, _ in
             preconditionFailure("absent domain was removed")

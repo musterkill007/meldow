@@ -10,7 +10,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--test', action='store_true')
     args = p.parse_args()
-    with tempfile.TemporaryDirectory(prefix='oink-swift-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='meldow-swift-') as temporary:
         tmp = Path(temporary)
         generated = tmp / 'ReleaseIdentity.swift'
         write_swift_identity(generated)
@@ -35,7 +35,7 @@ def main():
         symbols = set(run('nm', '-jU', image, capture_output=True, text=True).stdout.splitlines())
         if '_main' in symbols:
             raise RuntimeError('File Provider bootstrap must not export main: ExtensionKit reenters it')
-        if '_OinkFileProviderMain' not in symbols:
+        if '_MeldowFileProviderMain' not in symbols:
             raise RuntimeError('File Provider bootstrap entry is missing from the release image')
         if args.test:
             for entry in ['UpgradeTests.swift', 'Tests.swift', 'EnumeratorTests.swift', 'UninstallTests.swift', 'ReceivedTests.swift', 'NativeReceivedTests.swift']:

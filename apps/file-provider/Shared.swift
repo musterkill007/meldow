@@ -22,26 +22,37 @@ import Darwin
 import notify
 import OSLog
 
-#if OINK_RELEASE
-private let providerGroupKey = ReleaseIdentity.appGroupKey
-let providerDisplayName = ReleaseIdentity.displayName
-private let providerDomainBase = ReleaseIdentity.domain
-let providerLogSubsystem = ReleaseIdentity.subsystem
-#else
-private let providerGroupKey = "OinkAppGroup"
-let providerDisplayName = "Oink"
-private let providerDomainBase = "oink-files"
-let providerLogSubsystem = "com.hachiwii.oink.fileprovider"
+#if !OINK_RELEASE
+// Bare compiler runs may exercise the model but have no signed App Group.
+enum ReleaseIdentity {
+    static let displayName = "Meldow"
+    static let domain = "meldow-workspace-files"
+    static let appGroupKey = "MeldowAppGroup"
+    static let appGroup = ""
+    static let hostID = "app.meldow.workspace"
+    static let uiID = "app.meldow.workspace.ui"
+    static let subsystem = "app.meldow.workspace.fileprovider"
+    static let dataDirectory = "Meldow Workspace"
+    static let logsDirectory = "Meldow Workspace"
+    static let appName = "Meldow.app"
+    static let providerBundle = "MeldowFileProvider.appex"
+    static let providerExecutable = "MeldowFileProvider"
+}
 #endif
-let providerDomain = providerDomainBase
+let providerDisplayName = ReleaseIdentity.displayName
+let providerDomain = ReleaseIdentity.domain
+let providerLogSubsystem = ReleaseIdentity.subsystem
 
-private let approvedAppGroup = "893V37X2CW.com.hachiwii.oink.files"
+func providerIdentityMatches() -> Bool {
+    !ReleaseIdentity.appGroup.isEmpty &&
+    Bundle.main.object(forInfoDictionaryKey: ReleaseIdentity.appGroupKey) as? String == ReleaseIdentity.appGroup
+}
 
 // The Rust owner watcher subscribes before accounting. One wake reconciles the
 // whole root, so coalescing is safe. FSEvents can omit a just-notified modify
 // under load (see storage_watch.rs); supported commits must publish explicitly.
 func cacheStorageChanged() {
-    let status = notify_post("com.hachiwii.oink.cache-usage.changed")
+    let status = notify_post("app.meldow.workspace.cache-usage.changed")
     if status != NOTIFY_STATUS_OK { anchorLog.error("cache owner notification failed status=\(status)") }
     #if DEBUG
     CacheMutationTestProbe.record()
@@ -349,8 +360,8 @@ func listDirectory(catalog: Catalog, record: Record, cursor: DirectoryCursor?) t
     return DirectoryListing(records: result.records.map { $0.withCreationDate(catalog.receivedMilliseconds) }, next: result.next, version: result.version)
 }
 func appGroupContainer() throws -> URL {
-    guard let group = Bundle.main.object(forInfoDictionaryKey: providerGroupKey) as? String, group == approvedAppGroup,
-          let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+    guard providerIdentityMatches(),
+          let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ReleaseIdentity.appGroup) else {
         throw NSError(domain: "OinkFileProvider", code: 1, userInfo: [NSLocalizedDescriptionKey: "App Group unavailable"])
     }
     return url
@@ -982,12 +993,8 @@ enum ProviderRemovalError: Error {
 enum ProviderRemovalAction: String {
     case remove = "remove-domain"
 
-    func domains(_ registered: [NSFileProviderDomain], uninstall: Bool) -> [NSFileProviderDomain] {
-        // One active domain. Explicit uninstall also tolerates an installed
-        // build 48's abandoned domain; it is never used for new publications.
-        registered.filter {
-            $0.identifier.rawValue == providerDomain || (uninstall && $0.identifier.rawValue == providerDomainBase + "-links")
-        }
+    func domains(_ registered: [NSFileProviderDomain]) -> [NSFileProviderDomain] {
+        registered.filter { $0.identifier.rawValue == providerDomain }
     }
 
     func perform(domains: [NSFileProviderDomain],

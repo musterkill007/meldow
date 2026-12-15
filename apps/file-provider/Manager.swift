@@ -7,6 +7,7 @@ private var nativeWatchdog: DispatchSourceTimer?
 
 @main struct Manager {
     @MainActor static func main() {
+        guard providerIdentityMatches() else { exit(4) }
         let command = CommandLine.arguments.dropFirst().first ?? "status"
         if command == "finish-uninstall" {
             // Run the final native alert on the process's original main thread.
@@ -29,7 +30,7 @@ private var nativeWatchdog: DispatchSourceTimer?
         // with multiple domains. A timeout remains a failure, never a removal ACK.
         if !native { DispatchQueue.global().asyncAfter(deadline: .now() + (["remove-domain", "reset-store", "recover-launch", "container"].contains(command) ? 60 : command == "stop-uninstall-workers" ? 20 : 12)) {
             fputs(command == "remove-domain" ? "File Provider domain removal timed out\n" :
-                  "File Provider operation timed out; retry opening the Oink location in Finder\n", stderr)
+                  "File Provider operation timed out; retry opening the Meldow location in Finder\n", stderr)
             exit(2)
         } }
         Task {
@@ -58,9 +59,9 @@ private var nativeWatchdog: DispatchSourceTimer?
                     // Only explicit uninstall may erase the extension's own home.
                     let app = try uninstall ? installedUninstallApp() : nil
                     func removeDomains() async throws -> String {
-                        try await action.perform(domains: action.domains(registered, uninstall: uninstall), remove: { domain, mode in
+                        try await action.perform(domains: action.domains(registered), remove: { domain, mode in
                             try await NSFileProviderManager.remove(domain, mode: mode)
-                        }, remaining: { action.domains(try await NSFileProviderManager.domains(), uninstall: uninstall) })
+                        }, remaining: { action.domains(try await NSFileProviderManager.domains()) })
                     }
                     let result: String
                     if let app {
@@ -102,7 +103,7 @@ private var nativeWatchdog: DispatchSourceTimer?
                     guard let manager = NSFileProviderManager(for: domain) else { throw CocoaError(.fileReadUnknown) }
                     try await recoverProviderLaunch(hidden: domain.isHidden, enabled: domain.userEnabled,
                         disconnected: domain.isDisconnected, disconnect: { options in
-                            try await manager.disconnect(reason: "Updating Oink", options: options)
+                            try await manager.disconnect(reason: "Updating Meldow", options: options)
                         }, reconnect: { try await manager.reconnect() },
                         finishUpgrade: { _ = try await finishProviderUpgrade(upgrade, domain: domain, manager: manager) },
                         resolveRoot: { try await manager.getUserVisibleURL(for: .rootContainer) })
@@ -123,7 +124,7 @@ private var nativeWatchdog: DispatchSourceTimer?
                     }
                     guard let manager = NSFileProviderManager(for: domain) else { throw CocoaError(.fileReadUnknown) }
                     try await action.perform(disconnect: { options in
-                        try await manager.disconnect(reason: "Updating Oink", options: options)
+                        try await manager.disconnect(reason: "Updating Meldow", options: options)
                     }, reconnect: {
                         try await manager.reconnect()
                     })
@@ -141,7 +142,7 @@ private var nativeWatchdog: DispatchSourceTimer?
                     let domain = NSFileProviderDomain(identifier: id, displayName: providerDisplayName)
                     domain.isHidden = true
                     try await NSFileProviderManager.add(domain)
-                    domains = try await NSFileProviderManager.domains()
+                    domains = try await NSFileProviderManager.domains().filter { $0.identifier == id }
                 }
                 if command == "open-received" || command == "received-usage" || command == "received-maintain" {
                     guard let domain=domains.first(where:{$0.identifier==id}),let manager=NSFileProviderManager(for:domain) else {throw CocoaError(.fileNoSuchFile)}
@@ -206,13 +207,13 @@ private var nativeWatchdog: DispatchSourceTimer?
                     exit(0)
                 }
                 guard let domain = domains.first(where: { $0.identifier == id }) else {
-                    fputs("Oink file extension is not registered\n", stderr); exit(4)
+                    fputs("Meldow file extension is not registered\n", stderr); exit(4)
                 }
                 // Opening the root is the user-facing enablement flow even for a hidden,
                 // disabled domain. This does not change userEnabled or the hidden flag.
                 if command == "open-enable" {
                     guard domain.isHidden, let manager = NSFileProviderManager(for: domain) else {
-                        throw NSError(domain: "OinkFileProvider", code: 2, userInfo: [NSLocalizedDescriptionKey: "Oink hidden file domain is unavailable"])
+                        throw NSError(domain: "OinkFileProvider", code: 2, userInfo: [NSLocalizedDescriptionKey: "Meldow hidden file domain is unavailable"])
                     }
                     let url = try await manager.getUserVisibleURL(for: .rootContainer)
                     let opened = await MainActor.run { NSWorkspace.shared.open(url) }
@@ -223,7 +224,7 @@ private var nativeWatchdog: DispatchSourceTimer?
                 if domain.isDisconnected { exit(5) }
                 guard domain.userEnabled, domain.isHidden,
                       let manager = NSFileProviderManager(for: domain) else {
-                    fputs("Oink file extension is not enabled\n", stderr); exit(3)
+                    fputs("Meldow file extension is not enabled\n", stderr); exit(3)
                 }
                 if native {
                     try await nativeReceived(command, arguments: Array(CommandLine.arguments.dropFirst(2)),

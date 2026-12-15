@@ -27,7 +27,7 @@ private final class Observer: NSObject, NSFileProviderEnumerationObserver, NSFil
 
 @main struct EnumeratorTests {
     static func main() throws {
-        let old = OinkFileProvider(domain: NSFileProviderDomain(identifier: .init(providerDomain + "-links"), displayName: "Build 48"))
+        let old = MeldowFileProvider(domain: NSFileProviderDomain(identifier: .init(providerDomain + "-links"), displayName: "Build 48"))
         var refused = false
         do { _ = try old.enumerator(for: .workingSet, request: NSFileProviderRequest()) }
         catch { refused = (error as NSError).code == NSFileProviderError.notAuthenticated.rawValue }
@@ -264,7 +264,7 @@ private final class Observer: NSObject, NSFileProviderEnumerationObserver, NSFil
 
         // Writable export declarations must not create a remote mutation API. Exercise
         // the real callbacks without registering a system domain or touching a desktop.
-        let provider = OinkFileProvider(domain: NSFileProviderDomain(identifier: .init("unit-test"), displayName: "Unit Test"),root:root)
+        let provider = MeldowFileProvider(domain: NSFileProviderDomain(identifier: .init("unit-test"), displayName: "Unit Test"),root:root)
         let request = NSFileProviderRequest()
         let missing = NSFileProviderItemIdentifier("missing-item")
         _ = provider.item(for: missing, request: request) { item, error in
@@ -388,7 +388,7 @@ private final class Observer: NSObject, NSFileProviderEnumerationObserver, NSFil
                               size: 3, modified: nil, node: 1, version: 1)
         try JSONEncoder().encode(Catalog(token: "unused", port: 0, records: [parent, original], received_at: 1))
             .write(to: root.appendingPathComponent("import.json"))
-        let provider = OinkFileProvider(domain: NSFileProviderDomain(identifier: .init(providerDomain), displayName: "Test"), root: root)
+        let provider = MeldowFileProvider(domain: NSFileProviderDomain(identifier: .init(providerDomain), displayName: "Test"), root: root)
         let bytes = root.appendingPathComponent("system-content")
         try Data("local edit".utf8).write(to: bytes)
         func create(_ template: Record, _ options: NSFileProviderCreateItemOptions = [], _ content: URL? = bytes) throws -> Record {
@@ -476,7 +476,7 @@ private final class Observer: NSObject, NSFileProviderEnumerationObserver, NSFil
         precondition(retainedBytes == Data("local edit".utf8), "provider changed system-owned import contents")
     }
 
-    static func requestedFetchVersion(_ provider: OinkFileProvider, listener: Int32, port: UInt16,
+    static func requestedFetchVersion(_ provider: MeldowFileProvider, listener: Int32, port: UInt16,
                                       root: URL, matches: Bool) throws {
         let staging = root.appendingPathComponent("staging")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -529,7 +529,7 @@ private final class Observer: NSObject, NSFileProviderEnumerationObserver, NSFil
         }
     }
 
-    static func editDuringFetch(_ provider: OinkFileProvider, listener: Int32, port: UInt16,
+    static func editDuringFetch(_ provider: MeldowFileProvider, listener: Int32, port: UInt16,
                                root: URL, gone: Bool) throws {
         let staging = root.appendingPathComponent("staging")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -587,7 +587,7 @@ private final class Observer: NSObject, NSFileProviderEnumerationObserver, NSFil
         precondition(underlying.domain == NSFileProviderErrorDomain && underlying.code == NSFileProviderError.versionNoLongerAvailable.rawValue)
     }
 
-    static func supersededFetch(_ provider: OinkFileProvider, listener: Int32, port: UInt16,
+    static func supersededFetch(_ provider: MeldowFileProvider, listener: Int32, port: UInt16,
                                 root: URL, scenario: String) throws {
         let staging = root.appendingPathComponent("staging")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -682,7 +682,7 @@ private final class Observer: NSObject, NSFileProviderEnumerationObserver, NSFil
                           size: 7, modified: nil, node: 2, version: 7, symlink_target: "missing")
         try JSONEncoder().encode(Catalog(token: "unused", port: 0, records: [tree, link]))
             .write(to: root.appendingPathComponent("link.json"))
-        let provider = OinkFileProvider(domain: NSFileProviderDomain(identifier: .init("unit-test"), displayName: "Unit Test"), root: root)
+        let provider = MeldowFileProvider(domain: NSFileProviderDomain(identifier: .init("unit-test"), displayName: "Unit Test"), root: root)
         let done = DispatchSemaphore(value: 0)
         var failure: Error?; var returned: URL?
         let progress = downloadProgress()
