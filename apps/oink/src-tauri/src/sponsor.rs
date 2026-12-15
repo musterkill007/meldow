@@ -1,4 +1,4 @@
-//! One anonymous manifest fetch per UI process. Only resolved data URIs reach the WebView.
+//! Optional product-specific manifest, disabled by default. Only resolved data URIs reach the WebView.
 use base64::Engine;
 use image::ImageDecoder;
 use reqwest::Url;
@@ -10,7 +10,16 @@ use std::{
 };
 use tokio::sync::watch;
 
-const URL: &str = "https://oink.hachiwii.com/sponsor/list.json";
+#[cfg(test)]
+const URL: &str = "https://support.example.org/sponsor/list.json";
+
+fn manifest_url(configured: Option<&str>) -> Option<&str> {
+    let address = configured?;
+    let url = parsed_url(address)?;
+    let host = url.host_str()?.trim_end_matches('.');
+    (url.scheme() == "https" && host != "hachiwii.com" && !host.ends_with(".hachiwii.com") && url.query().is_none())
+        .then_some(address)
+}
 const MAX_MANIFEST: usize = 64 * 1024;
 const MAX_ITEMS: usize = 8;
 const MAX_ICON: usize = 256 * 1024;
@@ -69,10 +78,13 @@ impl SponsorList {
     pub(crate) fn start() -> Self {
         // Outer Option distinguishes pending from failure. Recreated windows share
         // the same startup request and in-memory result; nothing is saved to disk.
+        let Some(address) = manifest_url(option_env!("MELDOW_SPONSOR_MANIFEST")) else {
+            return Self(watch::channel(Some(None)).1);
+        };
         let (complete, result) = watch::channel(None);
         tauri::async_runtime::spawn(async move {
             let items = match client() {
-                Ok(client) => tokio::time::timeout(Duration::from_secs(30), load(&client, URL))
+                Ok(client) => tokio::time::timeout(Duration::from_secs(30), load(&client, address))
                     .await
                     .ok()
                     .flatten(),
@@ -253,8 +265,8 @@ mod tests {
     }
     fn link(id: &str) -> Value {
         json!({"id":id,"name":{"default":"Support", "locales":{"zh":"赞助"}},
-            "icon":"https://oink.hachiwii.com/sponsor/assets/icon.png",
-            "action":{"type":"link","url":"https://ko-fi.com/hachiwii"}})
+            "icon":"https://support.example.org/sponsor/assets/icon.png",
+            "action":{"type":"link","url":"https://example.org/support"}})
     }
     fn parse(items: Vec<Value>) -> Option<Vec<SponsorItem>> {
         manifest(
@@ -324,7 +336,7 @@ mod tests {
     #[test]
     fn preserves_order_locales_and_both_action_types() {
         let mut qr = link("qr");
-        qr["action"] = json!({"type":"qr","image":"https://oink.hachiwii.com/sponsor/assets/qr.png",
+        qr["action"] = json!({"type":"qr","image":"https://support.example.org/sponsor/assets/qr.png",
             "caption":{"default":"Scan", "locales":{"en":"Scan me","ja":"スキャン","ko":"스캔","zh":"扫一扫"}}});
         let items = parse(vec![link("link"), qr]).unwrap();
         assert_eq!(
@@ -349,11 +361,11 @@ mod tests {
             ("action", json!({"type":"unknown"})),
             (
                 "action",
-                json!({"type":"link","url":"https://example.org","image":"https://oink.hachiwii.com/a.png"}),
+                json!({"type":"link","url":"https://example.org","image":"https://support.example.org/a.png"}),
             ),
             (
                 "action",
-                json!({"type":"qr","image":"https://oink.hachiwii.com/a.png","caption":{"default":"x".repeat(241)}}),
+                json!({"type":"qr","image":"https://support.example.org/a.png","caption":{"default":"x".repeat(241)}}),
             ),
         ] {
             let mut item = link("invalid");
@@ -374,23 +386,23 @@ mod tests {
     #[test]
     fn enforces_image_origin_credentials_and_url_bounds() {
         for bad in [
-            "http://oink.hachiwii.com/i.png",
-            "https://oink.hachiwii.com:444/i.png",
-            "https://oink.hachiwii.com.evil/i.png",
+            "http://support.example.org/i.png",
+            "https://support.example.org:444/i.png",
+            "https://support.example.org.evil/i.png",
             "https://evil.example/i.png",
             "data:image/png;base64,AA==",
             "/sponsor/icon.png",
-            "https://user@oink.hachiwii.com/i.png",
-            "https://oink.hachiwii.com/i.png#fragment",
+            "https://user@support.example.org/i.png",
+            "https://support.example.org/i.png#fragment",
         ] {
             assert!(!image_url(bad, &origin()), "{bad}");
             let mut item = link("bad");
             item["action"] = json!({"type":"qr","image":bad});
             assert!(parse(vec![item]).unwrap().is_empty());
         }
-        assert!(image_url("https://oink.hachiwii.com:443/sponsor/icon.png", &origin()));
+        assert!(image_url("https://support.example.org:443/sponsor/icon.png", &origin()));
         assert!(!image_url(
-            &format!("https://oink.hachiwii.com/{}", "x".repeat(2048)),
+            &format!("https://support.example.org/{}", "x".repeat(2048)),
             &origin()
         ));
         for bad in [
@@ -528,7 +540,17 @@ mod tests {
                 .await
                 .is_none()
         );
-        assert!(URL.starts_with("https://oink.hachiwii.com/sponsor/"));
+        for invalid in [
+            None,
+            Some("https://oink.hachiwii.com/sponsor/list.json"),
+            Some("https://oink.hachiwii.com./list"),
+            Some("http://support.example.org/list"),
+            Some("https://user@support.example.org/list"),
+            Some("https://support.example.org/list?tracking=1"),
+        ] {
+            assert!(manifest_url(invalid).is_none());
+        }
+        assert_eq!(manifest_url(Some(URL)), Some(URL));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/list.json", listener.local_addr().unwrap());
         let client = client_builder()
@@ -542,6 +564,8 @@ mod tests {
 
     #[tokio::test]
     async fn windows_share_one_completed_result_including_failure() {
+        let disabled = SponsorList(watch::channel(Some(None)).1);
+        assert!(disabled.items().await.is_none());
         let (complete, result) = watch::channel(None);
         let list = SponsorList(result);
         let first = list.items();

@@ -60,7 +60,7 @@ class PackageNotesTests(unittest.TestCase):
         self.assertEqual(notes.read(target,3,new),result)
         with self.assertRaises(ValueError):notes.read(target,4,new)
         resource=self.root/'bundle/Contents/Resources';notes.embed_macos(target,resource)
-        self.assertEqual(json.loads((resource/'oink-update-notes.json').read_text()),result)
+        self.assertEqual(json.loads((resource/'meldow-update-notes.json').read_text()),result)
     def test_platform_public_sidecar_must_match_committed_approved_notes(self):
         p=self.root/'.github/update-notes.json';p.parent.mkdir()
         p.write_text(json.dumps({'notes':{'en':'Approved','zh-Hans':'已批准','ja':'承認済み','ko':'승인됨'}}))

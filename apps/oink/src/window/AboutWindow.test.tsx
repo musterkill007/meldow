@@ -24,6 +24,9 @@ function about(platform: 'mac' | 'win' = 'mac') {
 describe('About native content', () => {
   it('shows the entire commit-labelled version and numeric build', () => {
     about();
+    expect(screen.getByText(/Oink © 2026 Hachiwii/)).toBeTruthy();
+    expect(screen.getByText(/Meldow contributors · 2026-12-15/)).toBeTruthy();
+    expect(screen.getByText(/modification of Oink|基于 Oink/)).toBeTruthy();
     expect(screen.getByText(/0\.1\.0-beta\.0123abcd \(17\)/)).toBeTruthy();
   });
   it.each(['mac', 'win'] as const)('fills the %s native frame without a rounded content clip', platform => {

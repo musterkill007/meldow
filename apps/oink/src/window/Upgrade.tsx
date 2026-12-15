@@ -4,7 +4,7 @@ import type { DialogProps } from 'oink-ui';
 import { usePackageDrag, usePackageDropReceiver } from './PackageDrop';
 import { ProgressFill } from './ProgressFill';
 export { localPackagePath } from './PackageDrop';
-import { api, shell } from '../api/client';
+import { api } from '../api/client';
 import { ApiFailure } from '../api/transport';
 import { problemText } from '../i18n';
 import { agent, useAgent } from '../api/store';
@@ -55,7 +55,7 @@ function useUpdateCommand() {
   return {pending,send,failed,reason};
 }
 const inProgress=(phase:UpdatePhase|undefined)=>phase==='downloading'||phase==='verifying';
-const dialogTitle=(candidate:UpdateStatus['candidate']|undefined)=>candidate?tr('升级到 {0} ({1})', candidate.version.replace(/-inhouse\.(?:[0-9a-f]{8}|[0-9]+)$/,''), candidate.build):tr('更新 Oink');
+const dialogTitle=(candidate:UpdateStatus['candidate']|undefined)=>candidate?tr('升级到 {0} ({1})', candidate.version.replace(/-inhouse\.(?:[0-9a-f]{8}|[0-9]+)$/,''), candidate.build):tr('更新 Meldow');
 
 // Verification (Sparkle extraction) reports its own progress from zero; the
 // download is complete by then, so the bar stays full until Ready.
@@ -81,14 +81,14 @@ const localErrors:Partial<Record<UpdateError,MessageKey>>={
   policy:'安装包确认已失效。请重新拖入安装包并重试。',
   transaction:'另一更新正在进行，或更新事务已失效。请重新确认后重试。',
   storage:'无法保存更新状态。请检查磁盘空间和写入权限。',
-  not_configured:'此版本未启用在线更新。请拖入本地安装包或前往发布页面下载安装。',
+  not_configured:'此版本未启用在线更新，请将本地安装包拖入主窗口。',
   metadata:'更新请求或安装包元数据无效。请重新拖入安装包。',
   busy:'无法准备安装。请确认系统集成可用且没有其他安装程序运行，然后重试。',
-  wrong_product:'此安装包不是 Oink。',wrong_architecture:'此安装包不支持这台设备的架构。',downgrade:'无法降级。请使用相同或更新的版本和构建。',
+  wrong_product:'此安装包不是 Meldow。',wrong_architecture:'此安装包不支持这台设备的架构。',downgrade:'无法降级。请使用相同或更新的版本和构建。',
   package_unavailable:'无法读取或下载此安装包。请检查源设备和文件提供服务是否可用。',
-  verification_timeout:'安装包验证超时。Oink 仍在运行，请重试。',
+  verification_timeout:'安装包验证超时。Meldow 仍在运行，请重试。',
   corrupt_package:'安装包已损坏或不完整。',signature:'安装包签名无效或签名者不受信任。',not_notarized:'此 Mac 应用尚未通过 Apple 公证。',
-  not_writable:'无法在无本机授权的情况下替换此位置的 Oink。',elevation:'管理员授权已取消或失败，Oink 仍在运行。',
+  not_writable:'无法在无本机授权的情况下替换此位置的 Meldow。',elevation:'管理员授权已取消或失败，Meldow 仍在运行。',
 };
 
 /** The update flow as a modal inside the main window. */
@@ -114,8 +114,7 @@ export function UpgradeDialog({container}:{container:HTMLElement|null}) {
   const manual=update?.phase==='disabled';
   const progress=inProgress(update?.phase)&&!failed;
   const ready=update?.phase==='ready';
-  const action=failed?null:manual?<Button variant="accent" leading={<Icon name="external"/>} onClick={()=>{void shell.openUrl('https://github.com/oinkvm/oink/releases').catch(()=>agent.fail('unavailable'));}}>{tr('查看发布版本')}</Button>
-    :update?.phase==='available'?<Button variant="accent" loading={pending} onClick={()=>{void send({type:'download'});}}>{tr('下载更新')}</Button>
+  const action=failed||manual?null:update?.phase==='available'?<Button variant="accent" loading={pending} onClick={()=>{void send({type:'download'});}}>{tr('下载更新')}</Button>
     :ready&&update.candidate?<Button variant="accent" loading={pending} onClick={()=>{void send({type:'install',expected_build:update.candidate!.build});}}>{tr('重启升级')}</Button>
     :progress&&!localPackage?<Button loading={pending} onClick={()=>{void send({type:'cancel'});}}><ProgressFill value={shownProgress(update?.phase,update?.progress)}>{tr('取消下载')}</ProgressFill></Button>:null;
   // Closing a local confirmation discards its private staged copy. A running
@@ -127,11 +126,11 @@ export function UpgradeDialog({container}:{container:HTMLElement|null}) {
     {action}
   </>}>
     {/* Idle has no status line: it neither means an update is ready nor that a check ran. */}
-    {failed?<p role="status">{updatePhaseText('failed')}</p>:manual?<p>{tr('此版本需要手动下载并安装更新。')}</p>:!update?<p role="status">{tr('正在读取…')}</p>:update.phase!=='idle'&&update.phase!=='ready'&&<p role="status">{updatePhaseText(update.phase)}</p>}
+    {failed?<p role="status">{updatePhaseText('failed')}</p>:manual?<p>{tr('将本机适用的 Meldow 安装包拖入主窗口，核对版本后再安装。')}</p>:!update?<p role="status">{tr('正在读取…')}</p>:update.phase!=='idle'&&update.phase!=='ready'&&<p role="status">{updatePhaseText(update.phase)}</p>}
     {!!update?.blockers.length&&<ul>{update.blockers.map(b=><li key={b}>{blockerText(b)}</li>)}</ul>}
-    {(failed||update?.error&&update.error!=='not_configured')&&<p role="alert">{reason&&!localErrors[reason as UpdateError]?problemText(reason):tr(localErrors[(reason??update?.error) as UpdateError]||'无法完成更新，请重试或前往发布页面下载安装。')}</p>}
+    {(failed||update?.error&&update.error!=='not_configured')&&<p role="alert">{reason&&!localErrors[reason as UpdateError]?problemText(reason):tr(localErrors[(reason??update?.error) as UpdateError]||'更新未完成，请重试或拖入本地安装包。')}</p>}
     {update?.candidate?.notes&&<ul className="upgrade-notes">{releaseNotesForLanguage(update.candidate.notes,language).split('\n').filter(line=>line.trim()).map((line,i)=><li key={i}>{line}</li>)}</ul>}
-    {localPackage&&ready&&boot?.platform==='windows'&&<p>{tr('Oink 无法验证此本地 Windows 安装包的发布者。请仅在信任此文件时继续。')}</p>}
-    {ready&&<p>{tr('安装会立即中断输入、音频和文件共享，并重启 Oink。')}</p>}
+    {localPackage&&ready&&boot?.platform==='windows'&&<p>{tr('Meldow 无法验证此本地 Windows 安装包的发布者。请仅在信任此文件时继续。')}</p>}
+    {ready&&<p>{tr('安装会立即中断输入、音频和文件共享，并重启 Meldow。')}</p>}
   </Dialog>;
 }

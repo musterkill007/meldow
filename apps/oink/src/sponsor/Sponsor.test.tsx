@@ -26,17 +26,13 @@ const remote: SponsorItem[] = [
 beforeEach(() => { vi.mocked(sponsorList).mockReset(); openUrl.mockClear(); setLanguage('en'); });
 afterEach(cleanup);
 
-it('shows the complete built-in list while pending, then replaces it in cloud order', async () => {
+it('does not advertise an upstream service while pending and preserves manifest order', async () => {
   let complete!: (items: SponsorItem[] | null) => void;
   vi.mocked(sponsorList).mockReturnValue(new Promise(resolve => { complete = resolve; }));
   render(<PromoArea />);
-  expect(screen.getAllByRole('menuitem').map(node => node.textContent)).toEqual(['Ko-fi', 'WeChat Pay']);
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Ko-fi' }));
-  expect(openUrl).toHaveBeenCalledWith(fallbackItems[0].action.type === 'link' && fallbackItems[0].action.url);
-  fireEvent.click(screen.getByRole('menuitem', { name: 'WeChat Pay' }));
-  expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('WeChat Pay');
-  expect(screen.getByRole('img').getAttribute('src')).toBe(fallbackItems[1].action.type === 'qr' && fallbackItems[1].action.image);
-  fireEvent.click(screen.getByText('Close'));
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(fallbackItems).toEqual([]);
+  expect(openUrl).not.toHaveBeenCalled();
   await act(async () => complete(remote));
   expect(screen.getAllByRole('menuitem').map(node => node.textContent)).toEqual(['Cloud link', 'Cloud QR']);
   const icon = screen.getAllByRole('menuitem')[0].querySelector('img')!;
@@ -50,10 +46,10 @@ it('shows the complete built-in list while pending, then replaces it in cloud or
   expect(screen.getByText('Scan to support')).toBeTruthy();
 });
 
-it.each([null, []])('keeps the fallback for an unavailable or empty remote list: %s', async items => {
+it.each([null, []])('stays hidden for an unavailable or empty remote list: %s', async items => {
   vi.mocked(sponsorList).mockResolvedValue(items);
   render(<PromoArea />); await act(async () => {});
-  expect(screen.getAllByRole('menuitem').map(node => node.textContent)).toEqual(['Ko-fi', 'WeChat Pay']);
+  expect(screen.queryByRole('menu')).toBeNull();
 });
 
 it('updates names and dialog captions immediately on locale changes and falls back to default', async () => {
@@ -71,20 +67,19 @@ it('updates names and dialog captions immediately on locale changes and falls ba
   expect(localized({ default: 'Default', locales: { ko: '한국어' } }, 'ko')).toBe('한국어');
 });
 
-it('returns to a usable fallback on a late image error and retains the white QR box', async () => {
+it('shows the white QR box and hides a broken preview without another sponsor', async () => {
   vi.mocked(sponsorList).mockResolvedValue(remote);
   const style = document.createElement('style');
   style.textContent = readFileSync('src/sponsor/sponsor.css', 'utf8'); document.head.append(style);
   render(<div data-theme="dark"><PromoArea /></div>); await act(async () => {});
   fireEvent.click(screen.getByRole('menuitem', { name: 'Cloud QR' }));
-  fireEvent.error(screen.getByRole('img'));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.getByRole('menuitem', { name: 'Ko-fi' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'WeChat Pay' }));
   const image = screen.getByRole('img');
   expect(getComputedStyle(image).backgroundColor).toBe('rgb(255, 255, 255)');
   expect(getComputedStyle(image).width).toBe('220px');
   expect(getComputedStyle(image).height).toBe('220px');
+  fireEvent.error(image);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('menu')).toBeNull();
   style.remove();
 });
 
@@ -92,5 +87,5 @@ it('preserves the hide-sponsor preference', async () => {
   vi.mocked(sponsorList).mockResolvedValue(remote);
   render(<PromoArea sponsor={false} />); await act(async () => {});
   expect(screen.queryByRole('menu')).toBeNull();
-  expect(screen.getByRole('button', { name: 'GitHub' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'GitHub' })).toBeNull();
 });

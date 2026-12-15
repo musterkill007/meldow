@@ -156,7 +156,7 @@ body { margin: 0; background: var(--ok-bg); color: var(--ok-text); font-family: 
 .win[data-platform="win"] .win__titlebar .win__nav-toggle { align-self: flex-start; margin-top: 14px; }
 
 
-.win__lockup { flex: none; align-self: flex-start; display: block; height: 28px; width: auto; aspect-ratio: 226 / 80; margin: 16px 0 0 -6px; }   
+.win__lockup { flex: none; align-self: flex-start; display: block; height: 28px; width: auto; aspect-ratio: 304 / 80; margin: 16px 0 0 -4px; }
 .win__lockup-ink { fill: #1B1E28; stroke: #1B1E28; }
 .win__lockup-word { stroke: #1B1E28; }
 .win__lockup-word .win__lockup-dot { fill: #1B1E28; stroke: none; }
@@ -554,7 +554,7 @@ body { margin: 0; background: var(--ok-bg); color: var(--ok-text); font-family: 
 
 
 .about__doodle {
-  position: absolute; left: 0; right: 0; bottom: 6px; width: 100%; height: auto; z-index: 0; pointer-events: none;
+  flex: none; width: min(100%, 260px); margin: auto auto 4px; height: auto; pointer-events: none;
   fill: none; stroke: color-mix(in srgb, var(--ok-text-3) 42%, transparent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
 }
 .about__doodle .about__fill { fill: var(--ok-surface); }
@@ -562,16 +562,18 @@ body { margin: 0; background: var(--ok-bg); color: var(--ok-text); font-family: 
 
 .about__main {
   position: relative; z-index: 1; flex: 1; min-height: 0;
-  display: flex; flex-direction: column; align-items: center; padding: 18px 24px 0;
+  display: flex; flex-direction: column; align-items: center; padding: 8px 20px 0; overflow-y: auto;
   animation: nav-in var(--ok-spring-soft-dur) var(--ok-spring-soft) backwards; --from: -16px;
 }
+.about__main > * { flex-shrink: 0; }
+.about__origin { margin: 12px 0 3px; text-align: center; font: 450 12.5px/1.5 var(--ok-font); color: var(--ok-text-2); }
 .about__main .app-icon { filter: drop-shadow(0 6px 14px rgb(20 22 30 / .18)); }
-.about__word { display: block; height: 30px; width: auto; margin-top: 18px; color: var(--ok-text); }
+.about__word { display: block; height: 26px; width: auto; margin-top: 10px; color: var(--ok-text); }
 .about__ver { margin: 10px 0 0; font: 500 12.5px/1 var(--ok-font-mono); color: var(--ok-text-2); }
-.about__repo { margin-top: 18px; }
+.about__repo { margin-top: 8px; }
 .about__gh { width: 16px; height: 16px; fill: currentColor; }
 .about__oss { margin-top: 2px; color: var(--ok-text-2); }
-.about__copy { margin: 10px 0 0; font: 450 11.5px/1 var(--ok-font); color: var(--ok-text-3); }
+.about__copy { margin: 4px 0 0; font: 450 11.5px/1 var(--ok-font); color: var(--ok-text-3); }
 
 .about__licenses {
   position: relative; z-index: 1; flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 4px 16px 16px;

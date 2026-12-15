@@ -5,7 +5,14 @@ import { AppIcon } from './DesktopWindow';
 import type { Platform, StageSize } from './DesktopWindow';
 import { shell } from '../api/client';
 import { inTauri } from '../api/transport';
-import { tr } from '../i18n';
+import { tr, useLanguage, type Language } from '../i18n';
+const sourceNotice = {
+  'zh-Hans': 'Meldow 是基于 Oink 独立维护的修改版，重新设计了多设备工作台和扩展屏。',
+  en: 'Meldow is an independently maintained modification of Oink with a redesigned workspace and extended displays.',
+  ja: 'Meldow は Oink を基に、ワークスペースと拡張画面を再設計した独立開発の改変版です。',
+  ko: 'Meldow는 Oink를 바탕으로 작업 공간과 확장 화면을 새로 설계한 독립 유지 관리 수정 버전입니다.',
+} satisfies Record<Language, string>;
+
 const REPO = 'https://github.com/oinkvm/oink';
 interface LicenseComponent {
     id: string;
@@ -56,6 +63,7 @@ export function AboutWindow({ platform, open, front, version, build, stage, onFr
     onFront: () => void;
     onClose: () => void;
 }) {
+  const language = useLanguage();
   const close = (
     platform === 'mac' ? (
       <div className="mac-lights">
@@ -104,7 +112,7 @@ export function AboutWindow({ platform, open, front, version, build, stage, onFr
         }
     };
     void stage;
-    return <div className="win about" data-platform={platform} data-active={front ? '' : undefined} data-front="" role="dialog" aria-label={tr('关于 Oink')} style={{ left: 0, top: 0, width: '100%', height: '100%' }} onPointerDownCapture={onFront} onKeyDown={e => { if (e.key === 'Escape')
+    return <div className="win about" data-platform={platform} data-active={front ? '' : undefined} data-front="" role="dialog" aria-label={tr('关于 Meldow')} style={{ left: 0, top: 0, width: '100%', height: '100%' }} onPointerDownCapture={onFront} onKeyDown={e => { if (e.key === 'Escape')
         onClose(); }}>
     <div className="win__titlebar about__bar" data-tauri-drag-region>
       <span hidden={inTauri && platform === 'win'} style={inTauri && platform === 'mac' ? {visibility:'hidden',pointerEvents:'none'} : undefined}>{close}</span>
@@ -113,16 +121,18 @@ export function AboutWindow({ platform, open, front, version, build, stage, onFr
     else
         setPage('main'); }}><Icon name="arrow-left"/></Button><span>{tr('开源软件引用')}</span></span>}
     </div>
-    {page === 'main' && <Doodle />}
-    {page === 'main' ? <div className="about__main">
-      <AppIcon platform={platform} size={76}/><Wordmark className="about__word" /><p className="about__ver">{build==null?tr('版本 {0}', version):tr('版本 {0} ({1})', version, build)}</p>
-      <Button className="about__repo" variant="ghost" size="sm" onClick={() => { void shell.openUrl(REPO); }} leading={<svg className="about__gh" viewBox="0 0 16 16" aria-hidden><path d={GITHUB}/></svg>}>github.com/oinkvm/oink</Button>
+    {page === 'main' ? <div className="about__main ok-scroll">
+      <AppIcon platform={platform} size={58}/><Wordmark className="about__word" /><p className="about__ver">{build==null?tr('版本 {0}', version):tr('版本 {0} ({1})', version, build)}</p>
+      <p className="about__origin">{sourceNotice[language]}</p>
+      <p className="about__copy">Oink © 2026 Hachiwii · 928ee3e</p>
+      <p className="about__copy">Meldow contributors · 2026-12-15</p>
+      <Button className="about__repo" variant="ghost" size="sm" onClick={() => { void shell.openUrl(REPO); }} leading={<svg className="about__gh" viewBox="0 0 16 16" aria-hidden><path d={GITHUB}/></svg>}>oinkvm/oink</Button>
       <Button className="about__oss" variant="ghost" size="sm" trailing={<Icon name="chevron-right"/>} onClick={() => setPage('licenses')}>{tr('开源软件引用')}</Button>
-      <Button variant="ghost" size="sm" onClick={() => { const generation=++termsGeneration.current; setPage('licenses'); setSelected('product'); setTerms(''); setError(false); void Promise.all(['LICENSE', 'LICENSE-ADDITIONAL-TERMS.md'].map(p => shell.attribution(p))).then(texts => {if(termsGeneration.current===generation)setTerms(texts.join('\n\n'));}).catch(() => {if(termsGeneration.current===generation)setError(true);}); }}>GPL-3.0 · {tr('附加条款')}</Button>
-      <p className="about__copy">© 2026 Hachiwii</p>
+      <Button variant="ghost" size="sm" onClick={() => { const generation=++termsGeneration.current; setPage('licenses'); setSelected('product'); setTerms(''); setError(false); void Promise.all(['LICENSE', 'LICENSE-ADDITIONAL-TERMS.md'].map(p => shell.attribution(p))).then(texts => {if(termsGeneration.current===generation)setTerms(texts.join('\n\n'));}).catch(() => {if(termsGeneration.current===generation)setError(true);}); }}>GPL-3.0-only · {tr('附加条款')}</Button>
+      <Doodle />
     </div> : <div className="about__licenses ok-scroll">
       {error && <p role="alert">{tr('无法读取许可文件')}</p>}
-      {selected ? <pre className="license-text">{terms || tr('正在读取…')}</pre> : <><p className="about__lead">{tr('Oink 使用了以下开源软件，感谢它们的作者。')}</p>
+      {selected ? <pre className="license-text">{terms || tr('正在读取…')}</pre> : <><p className="about__lead">{tr('Meldow 使用了以下开源软件，感谢它们的作者。')}</p>
         {!inventory && <p role="status">{tr('正在读取…')}</p>}
         <ul>{inventory?.components.map(l => <li key={l.id}>
           <button type="button" className="about__license-link ok-focusable" onClick={() => { void showTerms(l); }}><span className="about__lic-name">{l.name}<span className="about__lic-ver">{l.version}</span></span><span className="about__lic-note">{l.copyright.join(' · ') || l.name} · {l.scope.join(', ')}</span></button>

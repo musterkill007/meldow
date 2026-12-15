@@ -13,9 +13,9 @@ function Receiver({receive}:{receive:(path:string)=>void}) {usePackageDropReceiv
 it('retains the named Enter decision on position-only Over and filters the eventual drop',async()=>{
  const receive=vi.fn();const view=render(<Receiver receive={receive}/>);
  await waitFor(()=>expect(events.wry).not.toBeNull());
- act(()=>events.wry!({payload:{type:'enter',paths:['/Oink.dmg']}}));expect(screen.getByText('drag')).toBeTruthy();
+ act(()=>events.wry!({payload:{type:'enter',paths:['/Meldow.dmg']}}));expect(screen.getByText('drag')).toBeTruthy();
  act(()=>events.wry!({payload:{type:'over',position:{x:1,y:2}}}));expect(screen.getByText('drag')).toBeTruthy();
- act(()=>events.wry!({payload:{type:'drop',paths:['/Oink.dmg']}}));expect(receive).toHaveBeenCalledExactlyOnceWith('/Oink.dmg');expect(screen.getByText('normal')).toBeTruthy();
+ act(()=>events.wry!({payload:{type:'drop',paths:['/Meldow.dmg']}}));expect(receive).toHaveBeenCalledExactlyOnceWith('/Meldow.dmg');expect(screen.getByText('normal')).toBeTruthy();
  act(()=>events.wry!({payload:{type:'enter',paths:['/notes.txt']}}));expect(screen.getByText('normal')).toBeTruthy();
  act(()=>events.wry!({payload:{type:'drop',paths:['/notes.txt']}}));expect(receive).toHaveBeenCalledTimes(1);
  view.unmount();events.stops.forEach(stop=>expect(stop).toHaveBeenCalledOnce());
@@ -24,21 +24,21 @@ it('receives the native promise/file-URL path and clears hover on exit or drop',
  const receive=vi.fn();render(<Receiver receive={receive}/>);
  await waitFor(()=>expect(events.native.has('local-package-drop')).toBe(true));
  act(()=>events.native.get('local-package-drag')!({payload:true}));expect(screen.getByText('drag')).toBeTruthy();
- act(()=>events.native.get('local-package-drop')!({payload:'/received/Oink.dmg'}));expect(screen.getByText('normal')).toBeTruthy();expect(receive).toHaveBeenCalledExactlyOnceWith('/received/Oink.dmg');
+ act(()=>events.native.get('local-package-drop')!({payload:'/received/Meldow.dmg'}));expect(screen.getByText('normal')).toBeTruthy();expect(receive).toHaveBeenCalledExactlyOnceWith('/received/Meldow.dmg');
  act(()=>events.native.get('local-package-drag')!({payload:true}));
  act(()=>events.wry!({payload:{type:'leave'}}));expect(screen.getByText('normal')).toBeTruthy();
 });
 it('filters single package names for the receiving platform during drag-over and drop',()=>{
-  expect(localPackagePath(['/Oink.DMG'],'mac')).toBe('/Oink.DMG');
-  expect(localPackagePath(['C:\\Oink.MSI'],'win')).toBe('C:\\Oink.MSI');
+  expect(localPackagePath(['/Meldow.DMG'],'mac')).toBe('/Meldow.DMG');
+  expect(localPackagePath(['C:\\Meldow.MSI'],'win')).toBe('C:\\Meldow.MSI');
   for(const platform of ['mac','win'] as const) {
     expect(localPackagePath(['/one.dmg','/two.msi'],platform)).toBeNull();
     expect(packageDragAllowed(['/readme.txt'],platform)).toBe(false);
     expect(packageDragAllowed([],platform)).toBe(true);
     expect(packageDragAllowed(null,platform)).toBe(true);
   }
-  expect(packageDragAllowed(['/Oink.msi'],'mac')).toBe(false);
-  expect(packageDragAllowed(['/Oink.dmg'],'win')).toBe(false);
+  expect(packageDragAllowed(['/Meldow.msi'],'mac')).toBe(false);
+  expect(packageDragAllowed(['/Meldow.dmg'],'win')).toBe(false);
 });
 it.each(['zh-Hans','en','ja','ko'] as const)('shows platform-specific copy in %s',language=>{
   setLanguage(language);const view=render(<PackageDropArea platform="mac"/>);

@@ -16,12 +16,12 @@ describe('native macOS titlebar',()=>{
     vi.spyOn(shell,'titlebarCenter').mockResolvedValue(50);
     vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({top:24,height:44} as DOMRect);
     const noop=()=>{};
-    const {container}=render(<OinkProvider><DesktopWindow platform="mac" state={{maximized:false,minimized:false,closed:false}} active title="Oink" onMinimize={noop} onToggleMaximize={noop} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
+    const {container}=render(<OinkProvider><DesktopWindow platform="mac" state={{maximized:false,minimized:false,closed:false}} active title="Meldow" onMinimize={noop} onToggleMaximize={noop} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
     await waitFor(()=>expect(container.querySelector<HTMLElement>('.win__titlebar')!.style.getPropertyValue('--native-controls-offset')).toBe('4px'));
   });
   it('reserves the native control space on the same toolbar row as the sidebar toggle',()=>{
     const noop=()=>{};
-    const {container}=render(<OinkProvider><DesktopWindow platform="mac" state={{maximized:false,minimized:false,closed:false}} active title="Oink" onMinimize={noop} onToggleMaximize={noop} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
+    const {container}=render(<OinkProvider><DesktopWindow platform="mac" state={{maximized:false,minimized:false,closed:false}} active title="Meldow" onMinimize={noop} onToggleMaximize={noop} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
     const lights=container.querySelector<HTMLElement>('.mac-lights')!;
     const toggle=screen.getByRole('button',{expanded:true});
     expect(lights.style.visibility).toBe('hidden');
@@ -36,7 +36,7 @@ describe('Windows titlebar isolation',()=>{
   it('keeps Windows controls and never requests macOS frame alignment',()=>{
     const query=vi.spyOn(shell,'titlebarCenter').mockResolvedValue(50);
     const noop=()=>{};
-    const {container}=render(<OinkProvider><DesktopWindow platform="win" state={{maximized:false,minimized:false,closed:false}} active title="Oink" onMinimize={noop} onToggleMaximize={noop} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
+    const {container}=render(<OinkProvider><DesktopWindow platform="win" state={{maximized:false,minimized:false,closed:false}} active title="Meldow" onMinimize={noop} onToggleMaximize={noop} onClose={noop} onActivate={noop} navOpen onToggleNav={noop} nav={()=>null}>Canvas</DesktopWindow></OinkProvider>);
     expect(container.querySelector('.mac-lights')).toBeNull();
     expect(container.querySelectorAll('.win-cap')).toHaveLength(3);
     expect(container.querySelector<HTMLElement>('.win__titlebar')!.style.getPropertyValue('--native-controls-offset')).toBe('');

@@ -60,7 +60,7 @@ it.each([
 it('clicking Install submits once immediately despite active-sharing observations',async()=>{
   mainWindow();act(()=>openUpdateDialog());
   expect(screen.queryByText('Ready to install')).toBeNull();
-  expect(screen.getByText('Installation immediately interrupts input, audio and file sharing, then restarts Oink.')).toBeTruthy();
+  expect(screen.getByText('Installation immediately interrupts input, audio and file sharing, then restarts Meldow.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Restart to update'}));
   await waitFor(()=>expect(mock.update).toHaveBeenCalledExactlyOnceWith({type:'install',expected_build:31}));
   expect(screen.queryByText('Waiting for idle')).toBeNull();
@@ -76,23 +76,23 @@ it('shows an Install rejection as a failed update when native code restores the 
   mainWindow();act(()=>openUpdateDialog());
   fireEvent.click(screen.getByRole('button',{name:'Restart to update'}));
   await waitFor(()=>expect(within(dialog()!).getByRole('status').textContent).toBe('Update failed'));
-  expect(within(dialog()!).getByRole('alert').textContent).toContain('Could not complete the update');
+  expect(within(dialog()!).getByRole('alert').textContent).toContain('The update didn’t finish');
 });
 it('shows a local inspection IPC rejection in the dialog instead of retaining Verifying',async()=>{
   mock.boot={platform:'windows'};mock.status={...base,phase:'verifying',candidate:null};
   mock.update.mockRejectedValueOnce(new Error('connection timed out'));
   mainWindow();act(()=>mock.receive!('C:\\Oink44.msi'));
   await waitFor(()=>expect(within(dialog()!).getByRole('status').textContent).toBe('Update failed'));
-  expect(within(dialog()!).getByRole('alert').textContent).toContain('Could not complete the update');
+  expect(within(dialog()!).getByRole('alert').textContent).toContain('The update didn’t finish');
   expect(buttons()).toEqual(['Close']);expect(mock.fail).not.toHaveBeenCalled();
-  act(()=>mock.receive!('C:\\Oink-new.msi'));
+  act(()=>mock.receive!('C:\\Meldow-new.msi'));
   await waitFor(()=>expect(within(dialog()!).queryByRole('alert')).toBeNull());
   expect(within(dialog()!).getByRole('status').textContent).toBe('Verifying');
 });
 it('shows the verification deadline as a terminal dialog error',()=>{
   mock.boot={platform:'windows'};mock.status={...base,phase:'failed',candidate:null,error:'verification_timeout'};
   mainWindow();act(()=>openUpdateDialog());
-  expect(within(dialog()!).getByRole('alert').textContent).toBe('Package verification timed out. Oink is still running; please retry.');
+  expect(within(dialog()!).getByRole('alert').textContent).toBe('Package verification timed out. Meldow is still running; please retry.');
   expect(buttons()).toEqual(['Close']);
 });
 
@@ -123,15 +123,14 @@ describe('phase content and button labels',()=>{
     expect(buttons()).toEqual(labels);
     expect(new Set(buttons()).size).toBe(labels.length);
     if(mock.status.candidate)expect(within(dialog()!).getByText('Fixes')).toBeTruthy();
-    if(phase==='failed')expect(within(dialog()!).getByRole('alert').textContent).toBe('Could not complete the update. Retry or install from the releases page.');
+    if(phase==='failed')expect(within(dialog()!).getByRole('alert').textContent).toBe('The update didn’t finish. Try again or drop a local installer into the window.');
   });
-  it('manual builds offer the releases page',()=>{
+  it('manual builds accept local installers without sending people to the upstream release channel',()=>{
     mock.status={...base,phase:'disabled',candidate:null,progress:null};
     mainWindow();act(()=>openUpdateDialog());
-    expect(within(dialog()!).getByText('Download and install updates manually for this version.')).toBeTruthy();
-    expect(buttons()).toEqual(['Cancel','View releases']);
-    fireEvent.click(screen.getByRole('button',{name:'View releases'}));
-    expect(mock.openUrl).toHaveBeenCalledWith('https://github.com/oinkvm/oink/releases');
+    expect(within(dialog()!).getByText('Drag the Meldow installer for this computer into the main window. Check the version before installing.')).toBeTruthy();
+    expect(buttons()).toEqual(['Close']);
+    expect(mock.openUrl).not.toHaveBeenCalled();
   });
 });
 
@@ -240,9 +239,9 @@ it('consumes a restored failure when dismissed so a later candidate can become R
 // this same path selection. Unrelated files never request an updater command.
 it('selects exactly one local or received installer path', async()=>{
   const {localPackagePath}=await import('./Upgrade');
-  expect(localPackagePath(['/received/Oink.DMG'])).toBe('/received/Oink.DMG');
-  expect(localPackagePath(['C:\\received\\Oink.msi'])).toBe('C:\\received\\Oink.msi');
-  expect(localPackagePath(['/received/Oink.zip'])).toBeNull();
+  expect(localPackagePath(['/received/Meldow.DMG'])).toBe('/received/Meldow.DMG');
+  expect(localPackagePath(['C:\\received\\Meldow.msi'])).toBe('C:\\received\\Meldow.msi');
+  expect(localPackagePath(['/received/Meldow.zip'])).toBeNull();
   expect(localPackagePath(['/one.dmg','/two.dmg'])).toBeNull();
 });
 it.each(['package_unavailable','wrong_product','wrong_architecture','downgrade','corrupt_package','signature','not_notarized','not_writable','elevation'] as const)('shows a specific local package error for %s',async error=>{
@@ -259,7 +258,7 @@ it('uses the same ready dialog and notes for a restored local candidate',()=>{
   expect(screen.getByRole('dialog').textContent).toContain('Update to 0.1.1 (31)');
   expect(screen.getByText('Fixes')).toBeTruthy();
   expect(screen.queryByText(/Windows requests administrator/)).toBeNull();
-  expect(screen.getByText(/Oink cannot authenticate this local Windows package/)).toBeTruthy();
+  expect(screen.getByText(/Meldow cannot authenticate this local Windows package/)).toBeTruthy();
 });
 it('does not offer download cancellation after a local install was authorized',()=>{
   mock.status={...base,phase:'verifying',candidate:{...base.candidate!,local_package:true}};
@@ -295,7 +294,7 @@ it.each(['policy','storage','not_configured','transaction','busy'] as const)('sh
   fireEvent.click(screen.getByRole('button',{name:'Restart to update'}));
   await waitFor(()=>expect(within(dialog()!).getByRole('status').textContent).toBe('Update failed'));
   const text=within(dialog()!).getByRole('alert').textContent;
-  expect(text).not.toContain('Could not complete the update');
+  expect(text).not.toContain('The update didn’t finish');
   expect(text).not.toContain('Backend service failed');
   expect(mock.update).toHaveBeenCalledExactlyOnceWith({type:'install',expected_build:candidate.build});
   expect(mock.fail).not.toHaveBeenCalled();

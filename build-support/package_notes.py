@@ -125,7 +125,7 @@ def write(path, value):
 
 def embed_macos(notes_file, resources):
     resources = Path(resources);resources.mkdir(parents=True,exist_ok=True)
-    shutil.copyfile(notes_file,resources/'oink-update-notes.json')
+    shutil.copyfile(notes_file,resources/'meldow-update-notes.json')
 
 
 def verify_windows_embedding(tables, notes_file):
