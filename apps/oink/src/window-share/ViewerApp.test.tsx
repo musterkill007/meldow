@@ -326,6 +326,7 @@ it('leaves a natively presented stream to the window: no page receiver, no secon
   expect(Peer.instances).toHaveLength(0);
   expect(native.answer).not.toHaveBeenCalled();
   expect(view.getByRole('status').textContent).toBe('Connecting to the extended display…');
+  expect(view.queryByText('800 × 600')).toBeNull();
   // The window answered: the session is ready, and its picture arrives.
   await publishSession({ ...session(), state: 'ready', offer_sdp: null });
   expect(Peer.instances).toHaveLength(0);
@@ -337,6 +338,7 @@ it('leaves a natively presented stream to the window: no page receiver, no secon
   expect(native.bounds.mock.calls.at(-1)?.[0]).toMatchObject({
     media_ready: true, geometry_revision: 1, rect: { x: 0, y: 0, width: 800, height: 600 },
   });
+  expect(view.getByText('800 × 600')).toBeTruthy();
   // The source resized: the picture of the previous geometry no longer admits input.
   const resized = { ...session().geometry, revision: 2, width: 1600, height: 900, rtp_timestamp: 9000 };
   await publishSession({ ...session(), state: 'ready', offer_sdp: null, geometry: resized });

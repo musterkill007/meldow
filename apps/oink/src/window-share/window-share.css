@@ -9,15 +9,36 @@
 .window-picker__item small { font-size: 11px; opacity: .6; }
 .window-picker__error { color: #b94444; overflow-wrap: anywhere; }
 html[data-view="viewer"], html[data-view="viewer"] body, html[data-view="viewer"] #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-.window-viewer { width: 100%; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) 44px; background: #151515; color: #e9e9e9; user-select: none; }
+.window-viewer { width: 100%; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) 44px; background: #202125; color: #e9e9e9; user-select: none; }
 .window-viewer__stage { min-height: 0; min-width: 0; position: relative; overflow: hidden; background: #080808; }
 .window-viewer__stage video { display: block; width: 100%; height: 100%; object-fit: contain; }
-.window-viewer__status { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 24px; background: #151515; text-align: center; }
+.window-viewer__status { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 24px; background: #202125; text-align: center; }
 .window-viewer__status p { margin: 0; font-size: 13px; }
-.window-viewer__status .window-viewer__detail { max-width: 560px; font-size: 12px; opacity: .6; overflow-wrap: anywhere; }
+.window-viewer__status .window-viewer__detail { max-width: 560px; font-size: 12px; opacity: .78; overflow-wrap: anywhere; }
 .window-viewer__toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 0 12px; font-size: 12px; }
 .window-viewer[data-fullscreen="true"] { position: relative; grid-template-rows: minmax(0, 1fr); }
-.window-viewer[data-fullscreen="true"] .window-viewer__toolbar { position: absolute; inset: auto 0 0; height: 44px; background: #151515; }
+.window-viewer[data-fullscreen="true"] .window-viewer__toolbar { position: absolute; inset: auto 0 0; height: 44px; background: #202125; }
 .window-viewer__toolbar[hidden] { display: none; }
 .window-viewer__toolbar > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }
 .window-viewer__actions { display: flex; gap: 8px; flex: none; }
+
+/* The native picture and full-screen hit testing share this exact toolbar height. */
+.window-viewer__toolbar {
+  min-width: 0; border-top: 1px solid #ffffff1c; box-sizing: border-box;
+  color: #f2f2f1; font-family: var(--ok-font);
+}
+.window-viewer .window-viewer__toolbar > :is(.window-viewer__source, .window-viewer__actions) { opacity: 1; }
+.window-viewer__source { display: flex; align-items: center; min-width: 0; gap: 9px; font-weight: 600; }
+.window-viewer__source > svg { flex: none; width: 20px; height: 17px; }
+.window-viewer__source bdi { overflow: hidden; text-overflow: ellipsis; }
+.window-viewer__size { font: 450 11px/1.4 ui-monospace, Consolas, monospace; color: #bdc1c9; }
+.window-viewer__mark { width: 42px; height: 36px; margin-bottom: 4px; }
+.window-viewer__status p { text-align: center; line-height: 1.55; }
+.window-viewer .window-viewer__actions .ok-btn { border-radius: 8px; }
+.window-viewer .window-viewer__actions .window-viewer__stop { color: #ffab91; background: #ff704121; }
+.window-viewer .window-viewer__actions .window-viewer__stop:hover { background: #ff704139; }
+@media (max-width: 740px) {
+  .window-viewer__size { display: none; }
+  .window-viewer__toolbar { gap: 6px; padding-inline: 7px; }
+  .window-viewer__actions { gap: 5px; }
+}

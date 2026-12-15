@@ -59,7 +59,7 @@ pub(crate) struct UserActivity {
 impl UserActivity {
     pub fn new() -> Result<Self, InputError> {
         Self::with_declaration(|id| {
-            let name = CFString::from_static_str("Oink user input");
+            let name = CFString::from_static_str("Meldow user input");
             // SAFETY: valid CFString and writable assertion ID for this call.
             let r =
                 unsafe { IOPMAssertionDeclareUserActivity((&*name as *const CFString).cast(), USER_ACTIVE_LOCAL, id) };

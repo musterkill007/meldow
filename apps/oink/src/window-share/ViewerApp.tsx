@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, OinkProvider, Segmented } from 'oink-ui';
 import { setLanguage, tr, useLanguage } from '../i18n';
+import { Mark } from '../brand/Brand';
+import { DEFAULT_ACCENT } from '../settings/appearance';
 import { shell } from '../api/client';
 import { revealWhenReady } from '../window/ready';
 import { viewer } from './api';
@@ -244,7 +246,7 @@ export function ViewerApp() {
     : session?.state === 'closed' ? (display ? tr('扩展屏已结束') : tr('窗口共享已结束'))
     : !showing ? (display ? tr('正在连接扩展屏…') : tr('正在连接共享窗口…')) : null);
   const name = session ? (display ? tr('{0} 的扩展屏', session.source_window.app_name) : session.source_window.app_name) : 'Meldow';
-  return <OinkProvider defaultTheme="dark" locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer" data-fullscreen={fullscreen}>
+  return <OinkProvider defaultTheme="dark" defaultAccent={DEFAULT_ACCENT.value} locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer" data-fullscreen={fullscreen}>
     <div className="window-viewer__stage" ref={stage}>
       <video ref={video} autoPlay muted playsInline disablePictureInPicture
         aria-label={display ? name : session?.source_window.title || tr('共享窗口')}
@@ -252,12 +254,18 @@ export function ViewerApp() {
         onResize={publishBounds} onLoadedMetadata={publishBounds}
         onContextMenu={event => event.preventDefault()} />
       {status && <div className="window-viewer__status" role={error || session?.state === 'failed' ? 'alert' : 'status'}>
+        <svg className="window-viewer__mark" viewBox="0 0 52 44" aria-hidden><Mark/></svg>
         <p>{status}</p>
         {session?.error && <p className="window-viewer__detail">{shareErrorText(session.error)}</p>}
       </div>}
     </div>
     <footer ref={toolbar} className="window-viewer__toolbar" hidden={fullscreen && !overlay}>
-      <span title={display ? name : session?.source_window.title}>{name}</span>
+      <span className="window-viewer__source" title={display ? name : session?.source_window.title}>
+        <svg viewBox="0 0 52 44" aria-hidden><Mark/></svg>
+        <bdi>{name}</bdi>
+        {display && session && !ended && showing && shownRevision === session.geometry.revision &&
+          <span className="window-viewer__size">{session.geometry.width} × {session.geometry.height}</span>}
+      </span>
       {!inputCompatible && <span role="status">{tr('请更新系统浏览器组件以启用窗口控制')}</span>}
       <span className="window-viewer__actions">
         {display && <Segmented<ViewerTransport> size="sm" aria-label={tr('传输分辨率')} value={transport} disabled={ended}
@@ -266,7 +274,7 @@ export function ViewerApp() {
         {(!ended || fullscreen) && <Button size="sm" onClick={() => changeFullscreen(!fullscreen)}>
           {fullscreen ? tr('退出全屏') : tr('全屏')}
         </Button>}
-        <Button size="sm" onClick={() => { void viewer.stop().catch(() => { void shell.close(); }); }}>
+        <Button size="sm" className="window-viewer__stop" onClick={() => { void viewer.stop().catch(() => { void shell.close(); }); }}>
           {ended ? tr('关闭') : display ? tr('停止扩展屏') : tr('停止共享窗口')}
         </Button>
       </span>

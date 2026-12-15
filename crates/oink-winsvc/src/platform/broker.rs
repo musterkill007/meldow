@@ -397,7 +397,7 @@ impl crate::prelogin_route::Helper for Child {
                 eprintln!("Meldow helper exit code unavailable: {}", io::Error::last_os_error());
             } else if exit != 0 {
                 eprintln!(
-                    "Oink helper exited during handoff: session={} code={exit:#010x}",
+                    "Meldow helper exited during handoff: session={} code={exit:#010x}",
                     self.target.session
                 );
             }
