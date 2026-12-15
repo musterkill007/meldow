@@ -5,6 +5,7 @@ import { cornerPoint, opposite, resizeFromCorner } from './geometry';
 import { edgeProjections, sameProjections, tolerance } from './facing';
 import { presentCards } from '../devices/project';
 import type { DeviceCardsView } from '../api/cards';
+import type { DisplaySessions } from './extensions';
 
 const screen = (display: string, bounds: Rect): Screen => ({
     key: { device: 'computer', display },
@@ -36,6 +37,97 @@ const layout = (screens: Screen[]): Layout => ({
     geometry: { screens, bounds: { x: 0, y: 0, w: 4, h: 3 } },
 });
 const placement: Placement = { device: 'computer', origin: { x: 5, y: 6 }, scale: .002 };
+
+describe('live extended desktops', () => {
+    const source = { id: 'computer', group: 'self', name: 'Desk Mac' } as const;
+    const viewer = { id: 'viewer', group: 'online', name: 'Studio' } as const;
+    const second = { id: 'other', group: 'online', name: 'Laptop' } as const;
+    const session = {
+        id: '1234', display: true, direction: 'source', state: 'ready',
+        peer: viewer.id, source_display_key: 'screen-2',
+    } as const;
+    const live: DisplaySessions = { localDeviceId: source.id, sessions: [session] };
+    const tile = (owner: string, key: string, virtual: boolean, x = 0): Screen => {
+        const value = screen(key, { x, y: 0, w: 1000, h: 600 });
+        return {
+            ...value,
+            key: { device: owner, display: key },
+            display: { ...value.display, name: 'Meldow Virtual Display', is_virtual: virtual },
+        };
+    };
+    const physical = [tile(source.id, 'a', false), tile(viewer.id, 'screen-2', false), tile(second.id, 'c', false)];
+    const extended = tile(source.id, 'screen-2', true, 1000);
+    const generic = tile(source.id, 'other-virtual', true, 1000);
+    const cards = [source, viewer, second];
+    const renderTiles = (native: Screen[], context: DisplaySessions = live) =>
+        presentScreens(renderLayout(layout(native), {}), cards, context);
+
+    it('does not synthesize or replace tiles while the OS adds and removes one virtual display', () => {
+        const before = renderTiles(physical);
+        const current = renderTiles([...physical, extended]);
+        const after = renderTiles(physical);
+        expect([before.length, current.length, after.length]).toEqual([3, 4, 3]);
+        expect(current.slice(0, 3).map(s => s.id)).toEqual(before.map(s => s.id));
+        expect(after).toEqual(before);
+        expect(before.some(s => s.extension)).toBe(false);
+        expect(current.map(s => s.extension?.sessionId)).toEqual([undefined, undefined, undefined, '1234']);
+        expect(current[3].extension).toMatchObject({
+            sourceId: source.id, viewerId: viewer.id, sourceName: source.name, viewerName: viewer.name, state: 'ready',
+        });
+        expect(layoutPlacements(layout(physical), before)).toEqual(layoutPlacements(layout([...physical, extended]), current));
+    });
+
+    it('resolves the same source when the viewing device owns the local window', () => {
+        const sessionFromViewer = { ...session, peer: source.id, direction: 'viewer' as const };
+        const current = presentScreens(renderLayout(layout([...physical, extended]), {}), [
+            { ...viewer, group: 'self' }, { ...source, group: 'online' }, second,
+        ], { localDeviceId: viewer.id, sessions: [sessionFromViewer] });
+        expect(current.find(s => s.extension)?.device).toBe(source.id);
+        expect(current[3].extension).toEqual(renderTiles([extended])[0].extension);
+    });
+
+    it('ignores identical product names, coordinates and keys belonging to another device', () => {
+        const impostor = tile(second.id, 'screen-2', true, 1000);
+        expect(renderTiles([...physical, generic, impostor]).every(s => !s.extension)).toBe(true);
+        const current = renderTiles([...physical, generic, impostor, extended]);
+        expect(current.filter(s => s.extension).map(s => s.id)).toEqual(['computer:screen-2']);
+        expect(current.filter(s => s.virtual)).toHaveLength(3);
+        const wrongKey = { ...extended, display: { ...extended.display, key: 'not-the-layout-key' } };
+        expect(renderTiles([wrongKey])[0].extension).toBeUndefined();
+        const sameKeyPhysical = tile(source.id, 'screen-2', false, 1000);
+        expect(renderTiles([sameKeyPhysical])[0].extension).toBeUndefined();
+        expect(renderTiles([extended, sameKeyPhysical]).every(s => !s.extension)).toBe(true);
+    });
+
+    it('associates different sessions independently and rejects ambiguous sessions in any order', () => {
+        const other = { ...session, id: '4321', peer: second.id, source_display_key: generic.key.display };
+        const both = renderTiles([extended, generic], { ...live, sessions: [other, session] });
+        expect(both.map(s => s.extension?.viewerName)).toEqual([viewer.name, second.name]);
+        const collision = { ...other, source_display_key: extended.key.display };
+        for (const sessions of [[session, collision], [collision, session], [session, { ...other, id: session.id }]]) {
+            expect(renderTiles([extended, generic], { ...live, sessions }).every(s => !s.extension)).toBe(true);
+        }
+    });
+
+    it('always recomputes session status and names, including when reusing a screen from history', () => {
+        const prior = renderTiles([extended], { ...live, sessions: [{ ...session, state: 'connecting' }] });
+        expect(prior[0].extension?.state).toBe('connecting');
+        const latest = presentScreens(prior, [source, { ...viewer, name: 'Renamed' }], live);
+        expect(latest[0].extension).toMatchObject({ state: 'ready', viewerName: 'Renamed' });
+        expect(presentScreens(latest, cards)[0].extension).toBeUndefined();
+        expect(presentScreens(latest, [source], live)[0].extension).toBeUndefined();
+        expect(presentScreens(latest, [source, { ...viewer, group: 'offline' }], live)[0].extension).toBeUndefined();
+        expect(presentScreens(latest, cards, { ...live, localDeviceId: viewer.id })[0].extension).toBeUndefined();
+        for (const patch of [
+            { state: 'closed' as const }, { state: 'failed' as const }, { display: false }, { peer: source.id },
+            { source_display_key: null }, { source_display_key: undefined }, { source_display_key: '' },
+            { source_display_key: 'unknown' }, { direction: 'viewer' as const },
+        ]) {
+            expect(presentScreens(latest, cards, { ...live, sessions: [{ ...session, ...patch }] })[0].extension).toBeUndefined();
+        }
+        expect(latest[0].extension?.viewerName).toBe('Renamed');
+    });
+});
 
 it.each(['disconnected','connecting','address_stale'] as const)('uses the device-list offline group for %s and follows reconnect across history',reason=>{
     const value=layout([screen('a',{x:0,y:0,w:1000,h:600}),screen('b',{x:1000,y:0,w:800,h:600})]);

@@ -1,0 +1,85 @@
+/* Keep the painted surface and the pointer hit area aligned with the
+   arrangement. Only the contents of a tile respond to the available room. */
+.arr .scr__content {
+  min-width: 0;
+  width: 100%;
+}
+.arr .scr__label {
+  min-width: 0;
+  gap: 3px;
+  padding: 6px 10px;
+  color: var(--ok-text);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 9%);
+}
+.arr .scr__name { min-width: 0; }
+.arr .scr__res { color: var(--ok-text-2); }
+.arr .scr__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--ok-text-2);
+  font: 550 11px/1.3 var(--ok-font);
+}
+.arr .scr__kind svg { flex: none; }
+.arr .scr__route {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.arr .scr__route > :first-child { text-align: end; }
+.arr .scr__route > svg { color: var(--ok-accent-text); }
+.arr .scr__connecting {
+  color: var(--ok-text-2);
+  font-weight: 450;
+}
+.arr .scr[data-screen-kind="extension"] .scr__body {
+  background-color: color-mix(in srgb, var(--ok-accent, #ed5a34) 14%, var(--ok-card));
+}
+.arr .scr[data-screen-kind="extension"] .scr__label {
+  gap: 5px;
+  padding: 9px 12px;
+}
+.arr .scr[data-screen-kind="extension"] .scr__kind {
+  color: var(--ok-accent-text);
+  font-weight: 650;
+}
+.arr .scr[data-extension-state="connecting"] .scr__kind svg {
+  stroke-dasharray: 3 3;
+}
+.arr[data-interacting="screen"] .scr[data-active="screen"] { cursor: grabbing; }
+.arr .scr:focus-visible .scr__label { outline: 2px solid var(--ok-accent); outline-offset: 2px; }
+
+@container (max-height: 101px) or (max-width: 160px) {
+  .arr .scr[data-screen-kind="extension"] .scr__label { gap: 3px; padding: 5px 8px; }
+  .arr .scr__kind ~ .scr__res { display: none; }
+}
+@container (max-width: 222px) {
+  .arr .scr__connecting { display: none; }
+}
+@container (max-width: 156px) {
+  .arr .scr__kind > span { display: none; }
+  .arr .scr__route { column-gap: 3px; }
+}
+@container (max-width: 112px) or (max-height: 56px) {
+  .arr .scr__kind ~ .scr__route, .arr .scr__kind ~ .scr__name { display: none; }
+}
+@container (max-width: 112px) {
+  .arr .scr__res { display: none; }
+}
+@container (max-height: 44px) {
+  .arr .scr__offline { display: none; }
+}
+@container (max-width: 64px) {
+  .arr .scr:not([data-screen-kind="physical"]) .scr__label { display: flex; padding: 3px; }
+}
+@container (max-height: 22px) or (max-width: 30px) {
+  .arr .scr__content { display: none; }
+}
+@media (forced-colors: active) {
+  .arr .scr__label { outline: 1px solid CanvasText; }
+  .arr .scr__kind { color: CanvasText; }
+}

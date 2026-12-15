@@ -1,6 +1,7 @@
 import type { Layout, Placement } from '../api/types';
 import type { Screen } from './geometry';
 import type { Device } from '../devices/types';
+import { displayExtensions, type DisplaySessions } from './extensions';
 
 // A fixed renderer scale keeps drag arithmetic precise; API values remain in the ratio plane.
 export const RENDER_SCALE = 4096;
@@ -23,6 +24,8 @@ export function renderLayout(
     return {
       id,
       device: screen.key.device,
+      displayKey: screen.key.display === screen.display.key ? screen.key.display : undefined,
+      virtual: screen.display.is_virtual,
       name: screen.device_name,
       x: origin.x * RENDER_SCALE,
       y: origin.y * RENDER_SCALE,
@@ -41,13 +44,20 @@ export function renderLayout(
 // Resolve card presentation after history so names and connectivity stay live.
 export function presentScreens(
   screens: Screen[],
-    devices: ReadonlyArray<Pick<Device, 'id' | 'name' | 'group'>>,
+  devices: ReadonlyArray<Pick<Device, 'id' | 'name' | 'group'>>,
+  live?: DisplaySessions,
 ): Screen[] {
-    const cards = new Map(devices.map(device => [device.id, device]));
-    return screens.map(screen => {
-        const device = cards.get(screen.device ?? '');
-        return { ...screen, name: device?.name ?? screen.name, offline: device?.group === 'offline' };
-    });
+  const cards = new Map(devices.map(device => [device.id, device]));
+  const extensions = displayExtensions(screens, cards, live);
+  return screens.map(screen => {
+    const device = cards.get(screen.device ?? '');
+    return {
+      ...screen,
+      name: device?.name ?? screen.name,
+      offline: device?.group === 'offline',
+      extension: extensions.get(screen) ?? undefined,
+    };
+  });
 }
 
 /** Empty drawing input captures the backend's current group placements. */

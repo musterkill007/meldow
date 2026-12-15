@@ -1,4 +1,5 @@
 import { facing, overlaps, tolerance } from './facing';
+import type { DisplayExtension } from './extensions';
 export { overlaps } from './facing';
 
 export interface Rect {
@@ -17,6 +18,10 @@ export interface Screen extends Rect {
     image?: string;
     offline?: boolean;
     device?: string;
+    displayKey?: string;
+    virtual?: boolean;
+    /** Live presentation only, never persisted as part of an arrangement. */
+    extension?: DisplayExtension;
     groupSize?: number;
 }
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';

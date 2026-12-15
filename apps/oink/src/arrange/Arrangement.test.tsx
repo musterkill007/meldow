@@ -76,6 +76,135 @@ afterEach(()=>{cleanup();viewport={width:900,height:600};});
 const screens:Screen[]=[{id:'one',name:'Display',x:0,y:0,w:1000,h:600,wallpaper:0}];
 const settings={showHotZones:false,snapping:false,compact:false,padding:48,step:10};
 
+describe('physical and extended displays on one canvas', () => {
+  const source: Screen = { ...screens[0], id: 'a:main', device: 'a', name: 'Mac {0}' };
+  const viewer: Screen = { ...source, id: 'b:main', device: 'b', name: 'Studio', x: 2000 };
+  const extra: Screen = { ...source, id: 'c:main', device: 'c', name: 'Third', y: 600 };
+  const extension = {
+    sessionId: 'session', state: 'ready', sourceId: 'a', sourceName: source.name,
+    viewerId: 'b', viewerName: viewer.name,
+  } as const;
+  const extended: Screen = { ...source, id: 'a:added', displayKey: 'added', virtual: true, x: 1000, extension };
+  const tiles = [source, extended, viewer, extra];
+  const props = () => ({
+    screens: tiles, settings, selectedId: extended.id, onSelect: vi.fn(),
+    onScreensChange: vi.fn(), onScreenMove: vi.fn(), screenEditable: (s: Screen) => s.extension?.state === 'ready',
+  });
+  const start = (tile: Element) => {
+    fireEvent.pointerDown(tile, { button: 0, clientX: 440, clientY: 280 });
+    fireEvent.pointerMove(tile, { clientX: 440, clientY: 318 });
+  };
+  beforeEach(() => setLanguage('en'));
+  afterEach(() => setLanguage('en'));
+
+  it.each([
+    ['zh-Hans', '扩展屏', '虚拟屏', '连接中'],
+    ['en', 'Extended display', 'Virtual display', 'Connecting'],
+    ['ja', '拡張ディスプレイ', '仮想ディスプレイ', '接続中'],
+    ['ko', '확장 디스플레이', '가상 디스플레이', '연결 중'],
+  ])('keeps both endpoint names and the screen role in %s at narrow sizes', (locale, label, unbound, connecting) => {
+    setLanguage(locale);
+    viewport = { width: 320, height: 215 };
+    const input = props();
+    const original = [source, viewer, extra];
+    const { container, rerender } = render(<Arrangement {...input} screens={original}/>);
+    const buttons = () => container.querySelectorAll('.scr[role="button"]');
+    expect(buttons()).toHaveLength(3);
+    const physical = [...buttons()];
+    rerender(<Arrangement {...input} screens={[...original, { ...extended, extension: undefined }]}/>);
+    expect(buttons()).toHaveLength(4);
+    const tile = buttons()[3];
+    expect(tile.getAttribute('aria-label')).toContain(unbound);
+    expect(tile.getAttribute('data-screen-kind')).toBe('virtual');
+    expect(tile.querySelector('.scr__route')).toBeNull();
+    rerender(<Arrangement {...input} screens={[...original, { ...extended, extension: { ...extension, state: 'connecting' } }]}/>);
+    expect(tile.getAttribute('aria-label')).toContain(connecting);
+    rerender(<Arrangement {...input} screens={[...original, extended]}/>);
+    expect(tile.getAttribute('data-screen-kind')).toBe('extension');
+    expect(tile.getAttribute('data-extension-state')).toBe('ready');
+    for (const text of [label, source.name, viewer.name]) {
+      expect(tile.getAttribute('aria-label')).toContain(text);
+      expect(tile.getAttribute('title')).toContain(text);
+      expect(tile.textContent).toContain(text);
+    }
+    expect(tile.querySelector('.scr__selection')).toBeTruthy();
+    expect(physical[0].querySelector('.scr__selection')).toBeNull();
+    rerender(<Arrangement {...input} screens={original}/>);
+    expect([...buttons()]).toEqual(physical);
+    expect(input.onScreenMove).not.toHaveBeenCalled();
+    expect(input.onScreensChange).not.toHaveBeenCalled();
+  });
+
+  it('reuses native drag, keyboard, repeat drag and whole-device selection for the authorized tile', () => {
+    const input = props();
+    const { container } = render(<Arrangement {...input}/>);
+    const tile = container.querySelector('[data-screen-kind="extension"]')!;
+    for (let n = 0; n < 2; n++) {
+      start(tile);
+      expect(container.querySelectorAll('[data-active="screen"]')).toHaveLength(1);
+      expect(tile.getAttribute('data-active')).toBe('screen');
+      fireEvent.pointerUp(tile);
+      expect(input.onScreenMove).toHaveBeenLastCalledWith({
+        type: 'end', id: extended.id, cancelled: false, label: 'Move Extended display · Studio', compact: false,
+      });
+    }
+    fireEvent.keyDown(document.body, {key: 'ArrowDown', shiftKey: true});
+    expect(input.onScreenMove.mock.calls.at(-2)?.[0]).toMatchObject({type: 'drag', id: extended.id});
+    expect(input.onScreenMove.mock.calls.at(-1)?.[0]).toMatchObject({type: 'end', id: extended.id, cancelled: false});
+    expect(input.onScreenMove.mock.calls.every(([move]) => move.id === extended.id)).toBe(true);
+    expect(input.onScreensChange).not.toHaveBeenCalled();
+    fireEvent.doubleClick(tile);
+    expect(input.onSelect).toHaveBeenLastCalledWith(extended.id, 'device');
+  });
+
+  it('keeps the ordinary computer rigid when its physical screen is dragged', () => {
+    const input = props();
+    const { container } = render(<Arrangement {...input} selectedId={null}/>);
+    const physical = container.querySelector('[data-screen-kind="physical"]')!;
+    // The third computer touches the bottom edge. Move away from it.
+    fireEvent.pointerDown(physical, { button: 0, clientX: 200, clientY: 280 });
+    fireEvent.pointerMove(physical, { clientX: 200, clientY: 242 });
+    fireEvent.pointerUp(physical);
+    expect(input.onScreenMove).not.toHaveBeenCalled();
+    const moved = input.onScreensChange.mock.lastCall?.[0] as Screen[];
+    expect(moved[0].y).not.toBe(source.y);
+    expect(moved[1].y).toBe(moved[0].y);
+    expect(moved[2]).toEqual(viewer);
+    expect(moved[3]).toEqual(extra);
+  });
+
+  it('keeps the group selection while outlining individually movable screens regardless of order', () => {
+    const input = props();
+    const view = (screens: Screen[]) => <Arrangement {...input} screens={screens}
+      selectedGroup={new Set([source.id, extended.id, viewer.id])}/>;
+    const { container, rerender } = render(view(tiles));
+    for (const order of [tiles, [...tiles].reverse()]) {
+      rerender(view(order));
+      const outlines = Array.from(container.querySelectorAll('[data-outline]'), el => el.getAttribute('data-outline'));
+      expect(outlines.sort()).toEqual(['a', extended.id, 'b']);
+      expect(container.querySelectorAll('.scr__group-border')).toHaveLength(1);
+    }
+  });
+
+  it.each(['revoked','replaced','lost','viewer'] as const)('cancels obsolete native movement when the session is %s', reason => {
+    const input = props();
+    const { container, rerender } = render(<Arrangement {...input}/>);
+    const tile = container.querySelector('[data-screen-kind="extension"]')!;
+    start(tile);
+    const next = reason === 'lost' ? undefined : {
+      ...extension,
+      sessionId: reason === 'replaced' ? 'replacement' : extension.sessionId,
+      viewerId: reason === 'viewer' ? 'c' : extension.viewerId,
+    };
+    rerender(<Arrangement {...input} screens={[source, { ...extended, extension: next }, viewer, extra]}
+      screenEditable={() => reason !== 'revoked'}/>);
+    fireEvent.pointerUp(tile);
+    expect(input.onScreenMove).toHaveBeenLastCalledWith({type: 'end', id: extended.id, cancelled: true});
+    expect(input.onScreensChange).not.toHaveBeenCalled();
+    expect(container.querySelector('.arr')?.hasAttribute('data-interacting')).toBe(false);
+  });
+});
+
 it.each(['win', 'mac'] as const)('keeps HTML dragstart from taking over screen pointer gestures on %s', platform => {
   const tiles = ['local', 'peer', 'offline'].map((device, i) => ({
     ...screens[0], id: device, device, x: i * 1200, image: `wallpaper-${device}.png`, offline: i === 2,
