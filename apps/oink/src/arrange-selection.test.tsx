@@ -50,7 +50,7 @@ beforeEach(() => {
 afterEach(() => { backend.harness?.stop(); cleanup(); agent.reset(); localStorage.clear(); });
 
 function setup(sync = false, compact = true) {
-  if (!compact) localStorage.setItem('oink:prefs', JSON.stringify({ compact_layout: false }));
+  if (!compact) localStorage.setItem('meldow:prefs', JSON.stringify({ compact_layout: false }));
   const h = backend.harness = profileHarness({ snapshot: layoutProfilesFixtureSnapshot(), devices: devices(sync) });
   agent.adopt('layout', h.fixture.layout());
   render(<App/>);

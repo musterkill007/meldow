@@ -403,7 +403,7 @@ fn partial_preference_commands_persist_only_explicit_local_choices() {
     assert_eq!(applied["device_options_cbor"], before["device_options_cbor"]);
     assert!(!remote.input_settings().unwrap().forward_wheel_by_lines);
     assert!(remote.input_settings().unwrap().forward_injected_input);
-    assert_eq!(remote.ui_preferences().unwrap().theme_accent.light.as_str(), "#FF6B8E");
+    assert_eq!(remote.ui_preferences().unwrap().theme_accent.light.as_str(), "#ED5A34");
     assert!(!remote.clipboard_settings().unwrap().send);
     let wire = serde_json::to_value(remote.clipboard_settings().unwrap()).unwrap();
     for key in ["text", "rich_text", "images", "files", "custom"] {

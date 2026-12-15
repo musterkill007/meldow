@@ -46,7 +46,7 @@ beforeAll(() => {
 beforeEach(() => {
   setLanguage('en');
   // Compaction off: these tests isolate snapping.
-  localStorage.setItem('oink:prefs', JSON.stringify({ compact_layout: false }));
+  localStorage.setItem('meldow:prefs', JSON.stringify({ compact_layout: false }));
   agent.adopt('boot', { platform: 'macos', version: '0.1.0', build: null, backend: 'agent' });
   agent.adopt('cards', cards);
 });

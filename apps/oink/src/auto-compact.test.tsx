@@ -77,16 +77,16 @@ it('sits at the end of the toolbar after undo and redo, defaults on and persists
   // The current layout profile's menu and + lead the toolbar.
   expect(names).toEqual(['Current layout: Default layout', 'New layout', 'Undo', 'Redo', 'Auto-compact']);
   expect(toggle().getAttribute('aria-pressed')).toBe('true');
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
   fireEvent.click(toggle());
   expect(toggle().getAttribute('aria-pressed')).toBe('false');
-  expect(JSON.parse(localStorage.getItem('oink:prefs')!)).toEqual({ compact_layout: false });
+  expect(JSON.parse(localStorage.getItem('meldow:prefs')!)).toEqual({ compact_layout: false });
   unmount();
   render(<App/>);
   expect(toggle().getAttribute('aria-pressed')).toBe('false');
   fireEvent.click(toggle());
   expect(toggle().getAttribute('aria-pressed')).toBe('true');
-  expect(JSON.parse(localStorage.getItem('oink:prefs')!)).toEqual({ compact_layout: true });
+  expect(JSON.parse(localStorage.getItem('meldow:prefs')!)).toEqual({ compact_layout: true });
 });
 
 it('draws two arrows folding in on a dashed centre line (Lucide fold-horizontal)', () => {

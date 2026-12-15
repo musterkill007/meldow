@@ -188,7 +188,10 @@ export function RequestRow({ req, collapsed, onExpand, onAccept, onReject }: {
         <Button size="sm" iconOnly className="peer__btn peer__btn--reject" aria-label={tr('拒绝 {0} 的配对请求', req.name)} onClick={onReject}>
           <Icon name="x"/>
         </Button>
-        <Tooltip content={req.sourceCount===null?tr('接受后，对方的整个设备组将加入当前设备组'):tr('接受后，对方设备组的约 {0} 台设备将加入当前设备组', req.sourceCount)}><Button size="sm" iconOnly className="peer__btn peer__btn--accept" aria-label={tr('接受 {0} 的配对请求', req.name)} onClick={onAccept}>
+        <Tooltip content={req.sourceCount === null
+          ? tr('接受后，「{0}」所在组的全部设备将加入本组。', req.name)
+          : tr('接受后，「{1}」所在组的约 {0} 台设备将加入本组。', req.sourceCount, req.name)}>
+          <Button size="sm" iconOnly className="peer__btn peer__btn--accept" aria-label={tr('接受 {0} 的配对请求', req.name)} onClick={onAccept}>
           <Icon name="check"/>
         </Button></Tooltip>
       </span>

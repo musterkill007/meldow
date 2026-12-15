@@ -3,7 +3,7 @@ import { api, ApiFailure } from '../api/client';
 import { agent, useAgent } from '../api/store';
 import { pairingApi, pairingCursor, savePairingCursor } from '../api/pairing';
 import type { PairView, PairingEvent } from '../api/pairing';
-import { DEFAULT_PORT } from './data';
+import { pairingPort } from './data';
 import type { IncomingRequest, Peer } from './data';
 import { problemText, tr } from '../i18n';
 import { speed, toast } from 'oink-ui';
@@ -25,6 +25,8 @@ async function editBlock(device:string,blocked:boolean) {
 }
 export function usePairing(activeWindow = true) {
   const state=useAgent();
+  // The local listener may have fallen back to an arbitrary free port.
+  const defaultPort = pairingPort();
   const localDevice=state.overview?.this_device.id;
   const [dialog,setDialog]=useState<PairDialogState>({open:false,mode:'manual',session:null,key:0});
   const [input,setInput]=useState('');
@@ -87,7 +89,7 @@ export function usePairing(activeWindow = true) {
       void pairingApi.ack(id).then(()=>agent.consumePairingEvent(id)).catch(()=>agent.fail('unavailable'));
     }
   },[state.pairingEvents,activeWindow,localDevice]);
-  const blocked:Peer[]=state.blocked?.entries.map(b=>({compatible:null,id:b.device,device:b.device,deviceId:fingerprint(b.device),name:b.name??fingerprint(b.device),os:b.os==='macos'?'mac':b.os==='windows'?'win':b.os==='linux'?'linux':'other',ip:'',port:DEFAULT_PORT}))??[];
+  const blocked:Peer[]=state.blocked?.entries.map(b=>({compatible:null,id:b.device,device:b.device,deviceId:fingerprint(b.device),name:b.name??fingerprint(b.device),os:b.os==='macos'?'mac':b.os==='windows'?'win':b.os==='linux'?'linux':'other',ip:'',port:defaultPort}))??[];
   const members=new Set(state.cards?.cards.map(card=>card.device));
   const nearby:Peer[]=state.nearby?.rows.filter(peer=>!members.has(peer.device)).map(p=>({compatible:p.compatible,problem:p.problem?pairProblemText(p.problem):p.compatible?undefined:tr('协议版本不兼容'),id:p.device,device:p.device,name:p.name,os:p.os==='macos'?'mac':p.os==='windows'?'win':p.os==='linux'?'linux':'other',deviceId:fingerprint(p.device),ip:addressText(p.selected),port:p.selected.port}))??[];
   const requests:IncomingRequest[]=state.pairings?.requests.map(p=>({...presentPeer(p.peer),id:p.id,sourceCount:p.source_count??null,targetCount:p.target_count,revision:p.revision}))??[];
@@ -154,6 +156,6 @@ export function usePairing(activeWindow = true) {
     const status:PairStatus=terminal?.id===session.pairId?terminal.status:view?.phase===7?'success':view&&view.phase>=8?'failed':!view||view.phase===0||!verified?'connecting':view.phase>=3||view.feedback==='correct'?'verifying':view.feedback==='wrong'?'wrong':view.phase===1&&!codes[view.id]?'connecting':'input';
     session={...session,peer:verified?presentPeer(verified):session.peer,dir:view?.direction==='incoming'?'in':session.dir,code:codes[session.pairId]??'',input,status:submitting&&status!=='success'&&status!=='failed'?'verifying':status,wrongs:view?3-view.attempts_left:0,reason:terminal?.id===session.pairId?terminal.reason:view?.terminal?pairProblemText(view.terminal):undefined};
   }
-  return {requests,nearby,blocked,dialog:{...dialog,session},actions,defaultPort:DEFAULT_PORT};
+  return {requests,nearby,blocked,dialog:{...dialog,session},actions,defaultPort};
 }
 export type Pairing=ReturnType<typeof usePairing>;

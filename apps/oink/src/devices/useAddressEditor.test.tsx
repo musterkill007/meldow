@@ -18,7 +18,7 @@ beforeAll(()=>{
 beforeEach(()=>{vi.resetAllMocks();setLanguage('en');});
 afterEach(cleanup);
 describe('offline address editing',()=>{
-  it('prefers stored addresses over the advertised port and falls back to the Meldow port',async()=>{
+  it('prefers saved or advertised peer ports and never substitutes the local fallback port',async()=>{
     const {result}=renderHook(useAddressEditor);
     memberAddresses.mockResolvedValue([]);
     try {
@@ -26,7 +26,9 @@ describe('offline address editing',()=>{
       expect(result.current.device?.port).toBe(47570);
       agent.adopt('network',{addresses:[],port:52123});
       await act(()=>result.current.open({...device,port:0}));
-      expect(result.current.device?.port).toBe(52123);
+      expect(result.current.device?.port).toBe(47570);
+      await act(()=>result.current.open({...device,port:50888}));
+      expect(result.current.device?.port).toBe(50888);
       memberAddresses.mockResolvedValue(['192.0.2.5:55555']);
       await act(()=>result.current.open({...device,port:0}));
       expect(result.current.device?.port).toBe(55555);

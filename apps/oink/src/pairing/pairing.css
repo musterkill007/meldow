@@ -210,6 +210,7 @@
 .pair__note .ok-icon { display: inline-block; width: 14px; height: 14px; margin-inline-end: 5px; vertical-align: -0.2em; }
 
 .pair__peer {
+  overflow-wrap: anywhere;
   text-decoration: underline dashed; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
   text-underline-offset: 3px; text-decoration-thickness: 1px; cursor: help; border-radius: 3px; outline: none;
 }

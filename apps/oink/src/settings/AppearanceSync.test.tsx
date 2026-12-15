@@ -13,7 +13,7 @@ beforeAll(() => {
 afterEach(cleanup);
 const presentation = { motion: 'reduced' } as PresentationPreferences;
 
-it('starts pink before preferences arrive, then honours explicit blue and custom mode colours', () => {
+it('starts with Meldow coral, then honours explicit presets and custom mode colours', () => {
   const seen: string[] = [];
   function Probe() {
     const { accent } = useOink();
@@ -24,9 +24,13 @@ it('starts pink before preferences arrive, then honours explicit blue and custom
     <AppearanceSync local={local} presentation={presentation}/><Probe/>
   </OinkProvider>;
   const { rerender } = render(view(null));
-  expect(seen).toEqual(['pink']);
-  expect(document.documentElement.dataset.accent).toBe('pink');
+  expect(seen).toEqual(['#ed5a34']);
+  expect(document.documentElement.dataset.accent).toBe('custom');
   const saved = { theme_mode: 'light', theme_accent: { light: '#2E7BFF', dark: '#2E7BFF' } } as LocalPreferences;
+  rerender(view({ ...saved, theme_accent: { light: '#FF6B8E', dark: '#FF6B8E' } }));
+  expect(seen.at(-1)).toBe('pink');
+  rerender(view({ ...saved, theme_accent: { light: '#ED5A34', dark: '#ED5A34' } }));
+  expect(seen.at(-1)).toBe('#ed5a34');
   rerender(view(saved));
   expect(seen.at(-1)).toBe('blue');
   rerender(view({ ...saved, theme_mode: 'dark', theme_accent: { light: '#123456', dark: '#ABCDEF' } }));

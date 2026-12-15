@@ -124,15 +124,16 @@ export function PairBody({ session: s, pairing }: {
 function PairNote({ peer }: {
     peer: Peer;
 }) {
+    const name = peer.name || tr('此设备');
     const device = <Tooltip content={<span className="pair__peer-tip">
         <span>{tr("IP 地址")}</span><span>{formatAddress(peer)}</span>
         <span>{tr("设备 ID")}</span><span>{peer.deviceId}</span>
       </span>}>
-      <span className="pair__peer" tabIndex={0} aria-label={tr('此设备：IP 地址 {0}，设备 ID {1}', formatAddress(peer), peer.deviceId)}>{tr("此设备")}</span>
+      <span className="pair__peer" tabIndex={0} aria-label={tr('{0} 的 IP 地址为 {1}，设备 ID 为 {2}', name, formatAddress(peer), peer.deviceId)}><bdi>{name}</bdi></span>
     </Tooltip>;
     return (<p className="pair__note">
       <Icon name="info"/>
-      <span>{trNodes('完成配对后，对方可以远程操控本机，请确保信任{0}', device)}</span>
+      <span>{trNodes('配对后，组内设备可以控制本机。请确认你信任「{0}」及其所在组。', device)}</span>
     </p>);
 }
 function CodeEntry({ s, pairing }: {
@@ -158,7 +159,7 @@ function CodeEntry({ s, pairing }: {
     }, [s.status]);
     return (<div className="pair__code-area" ref={wrap}>
       <div className="pair__shake" ref={shake}>
-        <PinInput length={6} type="numeric" autoFocus aria-label={tr('对方屏幕上显示的配对码')} value={s.input} onChange={actions.setInput} onComplete={actions.submit} disabled={busy} invalid={s.status === 'wrong'} className="pair__pin"/>
+        <PinInput length={6} type="numeric" autoFocus aria-label={tr('「{0}」显示的配对码', s.peer.name)} value={s.input} onChange={actions.setInput} onComplete={actions.submit} disabled={busy} invalid={s.status === 'wrong'} className="pair__pin"/>
       </div>
       <PairStatus s={s}/>
     </div>);
@@ -198,7 +199,7 @@ function PairStatus({ s }: {
         body = <><Icon name="x-circle"/>{tr('配对码不正确，请重新输入')}</>;
     }
     else
-        body = s.dir === 'in' ? null : <Dots label={tr('等待对方输入')}/>;
+        body = s.dir === 'in' ? null : <Dots label={tr('等待在「{0}」输入配对码', s.peer.name)}/>;
     return (<div className="pair__status" data-tone={tone} data-shown={body ? '' : undefined}>
       <div>
         <p className="pair__status-line" aria-live="polite">

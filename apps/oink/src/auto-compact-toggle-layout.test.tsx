@@ -74,7 +74,7 @@ it('keeps the floating computer and the row unchanged when auto-compact is turne
 });
 
 it('only updates the preference on the first turn-on when the stored preference was off', async () => {
-  localStorage.setItem('oink:prefs', JSON.stringify({ compact_layout: false }));
+  localStorage.setItem('meldow:prefs', JSON.stringify({ compact_layout: false }));
   render(<App/>);
   expect(toggle().getAttribute('aria-pressed')).toBe('false');
   await flip();

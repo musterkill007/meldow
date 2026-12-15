@@ -31,6 +31,6 @@ export const pairingApi = {
   ack: (event_id:string) => pairCall<null>('ack_pairing_event',{event_id}),
 };
 // A reset creates a new device identity and restarts the journal's event IDs.
-const cursorKey=(device:string)=>`oink:pairing-cursor:${device}`;
+const cursorKey=(device:string)=>`meldow:pairing-cursor:${device}`;
 export function savePairingCursor(device:string,id:string):void {localStorage.setItem(cursorKey(device),id);}
 export function pairingCursor(device:string):string { try { const value=localStorage.getItem(cursorKey(device)); return value && /^\d+$/.test(value) ? value : '0'; } catch { return '0'; } }

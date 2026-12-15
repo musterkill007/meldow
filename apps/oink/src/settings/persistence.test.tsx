@@ -46,7 +46,7 @@ it.each(['macos','windows'])('persists a separate custom map through preset chan
   expect(stored[target].keyboard.table).toContainEqual({from:0x700e0,to:0});
   expect(stored[target].keyboard.caps_tap_hold).toEqual({tap:0,hold:0});
   if(mac)expect(stored[target].keyboard.table).toContainEqual({from:0xff0003,to:0});
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
 });
 it('keeps the stored touchpad preference while injection is temporarily unavailable', async()=>{
   mocks.state.input={...(mocks.state.input as object),accept_contacts:false,touchpad_injection_enabled:true,contacts_injection_available:false};
@@ -62,7 +62,7 @@ it('defaults external input forwarding off and persists only its local input pat
   expect(result.current.canEdit('forwardInjectedInput')).toBe(true);
   await act(async()=>result.current.set('forwardInjectedInput',true));
   expect(mocks.input).toHaveBeenCalledExactlyOnceWith({forward_injected_input:true});
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
 });
 it.each([false,true])('Settings reflects the onboarding-confirmed login=%s and can edit it afterwards',async enabled=>{
   mocks.state.launch={state:'disabled',problem:null,configured:false};
@@ -100,16 +100,25 @@ it.each(['clipboard','audio','input'] as const)('sends only the changed %s prefe
 it('persists only edited presentation fields',()=>{
   const {result}=renderHook(usePreferences);
   act(()=>result.current.savePresentation({motion:'reduced'}));
-  expect(JSON.parse(localStorage.getItem('oink:prefs')!)).toEqual({motion:'reduced'});
+  expect(JSON.parse(localStorage.getItem('meldow:prefs')!)).toEqual({motion:'reduced'});
+});
+it('keeps existing presentation preferences from other apps isolated',()=>{
+  const previous = JSON.stringify({motion:'full', compact_layout:false});
+  localStorage.setItem('oink:prefs', previous);
+  const {result}=renderHook(usePreferences);
+  expect(result.current.presentation).toMatchObject({motion:'auto', compact_layout:true});
+  act(()=>result.current.savePresentation({motion:'reduced'}));
+  expect(localStorage.getItem('oink:prefs')).toBe(previous);
+  expect(JSON.parse(localStorage.getItem('meldow:prefs')!)).toEqual({motion:'reduced'});
 });
 it('defaults sponsor visibility without persisting it, then retains only explicit overrides',()=>{
   const {result,unmount}=renderHook(usePreferences);
   expect(result.current.presentation.hide_sponsor).toBe(false);
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
   act(()=>result.current.savePresentation({hide_sponsor:true}));
-  expect(JSON.parse(localStorage.getItem('oink:prefs')!)).toEqual({hide_sponsor:true});
+  expect(JSON.parse(localStorage.getItem('meldow:prefs')!)).toEqual({hide_sponsor:true});
   act(()=>result.current.savePresentation({motion:'reduced'}));
-  expect(JSON.parse(localStorage.getItem('oink:prefs')!)).toEqual({hide_sponsor:true,motion:'reduced'});
+  expect(JSON.parse(localStorage.getItem('meldow:prefs')!)).toEqual({hide_sponsor:true,motion:'reduced'});
   unmount();
   const reloaded=renderHook(usePreferences);
   expect(reloaded.result.current.presentation.hide_sponsor).toBe(true);
@@ -133,7 +142,7 @@ it.each(['disabled','minimal','default','verbose'] as const)('persists notificat
   await act(async()=>result.current.set('notificationLevel',level));
   expect(mocks.call).toHaveBeenCalledWith('set_ui_preferences',{settings:{notification_level:level}});
   expect(mocks.input).not.toHaveBeenCalled();
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
 });
 
 it('reads the default-on receiver preference and sends only its edited field',async()=>{
@@ -174,7 +183,7 @@ it('keeps per-device shortcut overrides in the local input settings API',async()
   await act(async()=>result.current.set('shortcuts',{...result.current.prefs.shortcuts,'move:self':{on:false,keys:'Control+Alt+1'}}));
   expect(mocks.input).toHaveBeenCalledExactlyOnceWith({hotkeys:[{...h,enabled:false}]});
   expect(mocks.call).not.toHaveBeenCalled();
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
 });
 it('lets an unassigned OFF device enable its recorder without inventing an empty key',async()=>{
   const h={action:'move_pointer_to',device:'overflow',keys:[],enabled:false};
@@ -218,7 +227,7 @@ it('reloads the DS_Store preference from the device clipboard settings without a
   expect(mocks.clipboard).toHaveBeenCalledExactlyOnceWith({remove_ds_store:false});
   expect(mocks.transform).not.toHaveBeenCalled();
   expect(mocks.call).not.toHaveBeenCalled();
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
   reloaded.unmount();
   mocks.state={...mocks.state,clipboard:null};
   const unavailable=renderHook(usePreferences);
@@ -247,7 +256,7 @@ it('defaults foreground capture off for old settings and saves only the local ed
   }
   expect(mocks.transform).not.toHaveBeenCalled();
   expect(mocks.call).not.toHaveBeenCalled();
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
 });
 
 it.each(['macos','windows'])('defaults source wheel lines on and persists only its local patch on %s', async platform => {
@@ -258,7 +267,7 @@ it.each(['macos','windows'])('defaults source wheel lines on and persists only i
   await act(async()=>result.current.set('forwardWheelByLines',false));
   expect(mocks.input).toHaveBeenCalledExactlyOnceWith({forward_wheel_by_lines:false});
   expect(mocks.transform).not.toHaveBeenCalled();
-  expect(localStorage.getItem('oink:prefs')).toBeNull();
+  expect(localStorage.getItem('meldow:prefs')).toBeNull();
   unmount();
   mocks.state={...mocks.state,input:{...(mocks.state.input as object),forward_wheel_by_lines:false}};
   const reloaded=renderHook(usePreferences);

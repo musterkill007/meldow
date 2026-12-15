@@ -39,14 +39,16 @@ describe('pairing completion', () => {
     expect(accept).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled();
   });
   it('handles reused event IDs after a fresh device reset instead of silently acknowledging success', async () => {
-    localStorage.setItem('oink:pairing-cursor', '9');
-    localStorage.setItem('oink:pairing-cursor:old-identity', '9');
+    localStorage.setItem('meldow:pairing-cursor', '9');
+    localStorage.setItem('meldow:pairing-cursor:old-identity', '9');
+    localStorage.setItem('oink:pairing-cursor:new-identity', '9');
     const { result } = renderHook(() => usePairing());
     await act(async () => { agent.receive(complete); });
     expect(result.current.dialog.session?.status).toBe('success');
     expect(toast).toHaveBeenCalledOnce();
     expect(pairingApi.subscribe).toHaveBeenCalledWith('0');
-    expect(localStorage.getItem('oink:pairing-cursor:new-identity')).toBe('1');
+    expect(localStorage.getItem('meldow:pairing-cursor:new-identity')).toBe('1');
+    expect(localStorage.getItem('oink:pairing-cursor:new-identity')).toBe('9');
   });
   it('lets completion win while the last code submission is still in flight', async () => {
     let resolve!: (value: { type: 'accepted' }) => void;

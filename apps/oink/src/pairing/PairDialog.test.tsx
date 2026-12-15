@@ -21,10 +21,11 @@ describe('pairing trust note', () => {
     agent.adopt('pairings', { revision: '1', requests: [], sessions: [view] });
     render(<OinkProvider defaultMotion="reduced"><Dialog /></OinkProvider>);
     await waitFor(() => expect(document.querySelector('.pair__note')?.textContent).toBe(language === 'en'
-      ? 'After pairing, the peer can control this device remotely. Make sure you trust this device'
-      : '完成配对后，对方可以远程操控本机，请确保信任此设备'));
+      ? 'Devices in the group can control this computer after pairing. Only continue if you trust Peer and its group.'
+      : '配对后，组内设备可以控制本机。请确认你信任「Peer」及其所在组。'));
     const trigger = document.querySelector('.pair__peer')!;
-    expect(trigger.textContent).toBe(language === 'en' ? 'this device' : '此设备');
+    expect(trigger.textContent).toBe('Peer');
+    expect(trigger.getAttribute('aria-label')).toContain('Peer');
     expect(trigger.getAttribute('tabindex')).toBe('0');
     expect(trigger.getAttribute('aria-label')).toContain('192.0.2.1:47470');
   });
@@ -34,7 +35,7 @@ describe('pairing trust note', () => {
 it('opens the manual-IP result context menu and blocks that peer', async () => {
   const peer = { id: 'peer', device: 'peer', name: 'Peer', compatible: true, os: 'mac', ip: '192.0.2.1', port: 47470, deviceId: 'AAAA-BBBB-CCCC' };
   const block = vi.fn().mockResolvedValue(undefined);
-  const pairing = { defaultPort: 47470, actions: { search: vi.fn().mockResolvedValue(peer), pairFound: vi.fn(), block } } as unknown as Pairing;
+  const pairing = { defaultPort: 47570, actions: { search: vi.fn().mockResolvedValue(peer), pairFound: vi.fn(), block } } as unknown as Pairing;
   render(<OinkProvider defaultMotion="reduced"><ManualSearch pairing={pairing}/></OinkProvider>);
   fireEvent.change(screen.getByRole('textbox', { name: 'IP address' }), { target: { value: '192.0.2.1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Search' }));

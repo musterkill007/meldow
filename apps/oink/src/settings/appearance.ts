@@ -1,13 +1,17 @@
 import { tr } from '../i18n';
-import type { AccentPreset } from 'oink-ui';
-export const DEFAULT_ACCENT = { value: 'pink', color: '#FF6B8E', dark: '#FF6B8E' } as const;
+import type { Accent } from 'oink-ui';
+const coral = '#ed5a34';
+export const DEFAULT_ACCENT = { value: coral, color: coral, dark: coral } as const;
 export const ACCENT_SWATCHES: Array<{
-    value: AccentPreset;
+    value: Accent;
     color: string;
     dark: string;
     label: string;
 }> = [
     { ...DEFAULT_ACCENT, get label() {
+            return tr('珊瑚橙');
+        } },
+    { value: 'pink', color: '#FF6B8E', dark: '#FF6B8E', get label() {
             return tr('粉');
         } },
     { value: 'orange', color: '#FF7A2F', dark: '#FF7A2F', get label() {

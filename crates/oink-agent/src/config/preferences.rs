@@ -261,11 +261,11 @@ mod tests {
 
 impl Default for ThemeAccent {
     fn default() -> Self {
-        // The UI kit's pink preset uses the same opaque accent in both modes.
-        let pink = ThemeColor::try_from("#FF6B8E".to_owned()).expect("pink preset");
+        // Keep the initial workspace accent consistent with the desktop palette.
+        let accent = ThemeColor::try_from("#ED5A34".to_owned()).expect("Meldow accent");
         Self {
-            light: pink.clone(),
-            dark: pink,
+            light: accent.clone(),
+            dark: accent,
         }
     }
 }

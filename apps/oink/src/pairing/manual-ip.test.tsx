@@ -14,7 +14,7 @@ afterEach(cleanup);
 
 it('leaves the manual IP box without placeholder text', () => {
   setLanguage('en');
-  const pairing = { actions: { search: vi.fn() }, defaultPort: 47470 } as unknown as Pairing;
+  const pairing = { actions: { search: vi.fn() }, defaultPort: 47570 } as unknown as Pairing;
   render(<OinkProvider defaultMotion="reduced"><ManualSearch pairing={pairing}/></OinkProvider>);
   expect(screen.getByLabelText(/^IP address/).hasAttribute('placeholder')).toBe(false);
 });
@@ -22,7 +22,7 @@ it('leaves the manual IP box without placeholder text', () => {
 it('accepts an explicit IP:port and sends the declared remote port', async () => {
   setLanguage('en');
   const search=vi.fn().mockRejectedValue(new Error('probe finished'));
-  const pairing={actions:{search},defaultPort:47470} as unknown as Pairing;
+  const pairing={actions:{search},defaultPort:47570} as unknown as Pairing;
   render(<OinkProvider defaultMotion="reduced"><ManualSearch pairing={pairing}/></OinkProvider>);
   fireEvent.change(screen.getByLabelText(/^IP address/),{target:{value:'192.0.2.20:54321'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));

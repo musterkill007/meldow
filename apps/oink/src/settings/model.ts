@@ -13,16 +13,17 @@ export interface ReportStatus { configured:boolean;delivery_disabled:boolean;con
 const hid = (usage:number) => (7 << 16) | usage;
 const usage: Record<string,number> = {control:hid(224),ctrl:hid(224),shift:hid(225),option:hid(226),alt:hid(226),command:hid(227),win:hid(227),caps:hid(57),fn:0xff0003,none:0,rightCtrl:hid(228),rightShift:hid(229),rightAlt:hid(230),rightWin:hid(231)};
 const keyCode = (key:string) => usage[key] ?? Number(key.replace(/^hid:/,''));
+const presentationKey = 'meldow:prefs';
 function storePresentation(current: PresentationPreferences, patch: Partial<PresentationPreferences>): PresentationPreferences {
   let stored: Partial<PresentationPreferences> = {};
-  try { stored = JSON.parse(localStorage.getItem('oink:prefs') ?? '{}'); } catch { /* Start with no explicit overrides. */ }
+  try { stored = JSON.parse(localStorage.getItem(presentationKey) ?? '{}'); } catch { /* Start with no explicit overrides. */ }
   const next = {...stored,...patch};
-  try { localStorage.setItem('oink:prefs', JSON.stringify(next)); }
+  try { localStorage.setItem(presentationKey, JSON.stringify(next)); }
   catch { return {...current,...patch}; } // Unavailable storage keeps the edit for this session only.
   return readPresentation();
 }
 function readPresentation(): PresentationPreferences {
-  try { const stored = JSON.parse(localStorage.getItem('oink:prefs') ?? '{}'); return { motion: ['auto','reduced','full'].includes(stored.motion) ? stored.motion : 'auto', hide_sponsor: stored.hide_sponsor === true, compact_layout: stored.compact_layout !== false }; }
+  try { const stored = JSON.parse(localStorage.getItem(presentationKey) ?? '{}'); return { motion: ['auto','reduced','full'].includes(stored.motion) ? stored.motion : 'auto', hide_sponsor: stored.hide_sponsor === true, compact_layout: stored.compact_layout !== false }; }
   catch { return {motion:'auto',hide_sponsor:false,compact_layout:true}; }
 }
 export function editTransform(current: InputTransform, platform: 'mac'|'win', prefs: Prefs, reverseWheel?: boolean): InputTransform {

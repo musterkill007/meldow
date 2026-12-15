@@ -419,7 +419,7 @@ pub fn system_device_name() -> String {
     if let Some(n) = command_output("scutil", &["--get", "ComputerName"]) {
         return n;
     }
-    command_output("hostname", &[]).unwrap_or_else(|| "Oink device".to_string())
+    command_output("hostname", &[]).unwrap_or_else(|| "Meldow device".to_string())
 }
 
 fn command_output(cmd: &str, args: &[&str]) -> Option<String> {
@@ -1075,8 +1075,8 @@ mod tests {
         assert_eq!(s.routing.event_frequency, s.event_frequency);
         assert_eq!(s.routing.cursor_trail_duration_ms, s.cursor_trail_duration_ms);
         assert_eq!(s.log_max_mb.bytes(), 1_024_000_000);
-        assert_eq!(s.theme_accent.light.as_str(), "#FF6B8E");
-        assert_eq!(s.theme_accent.dark.as_str(), "#FF6B8E");
+        assert_eq!(s.theme_accent.light.as_str(), "#ED5A34");
+        assert_eq!(s.theme_accent.dark.as_str(), "#ED5A34");
         config.save().unwrap();
         let raw = stored(dir.path());
         assert_eq!(raw["schema"], 1);
