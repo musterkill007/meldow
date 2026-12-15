@@ -28,7 +28,12 @@ On the Mac, choose **Open extended display** for an online Windows PC. Drag Mac 
 
 ## Switch builds or roll back
 
-This build uses its own identity (`app.meldow.workspace`) and data directory. Pair again on first use. Keep the previous application and its data intact, including any existing `Meldow.app`. Run only one build at a time. To switch back, stop the extended display, quit this build on every device and reopen the previous build with its original data.
+This build uses its own identity (`app.meldow.workspace`) and data directory. Pair again on first use.
+
+1. Before installing, back up the previous installer and a copy of the app in a separate location. Keep its pairing data intact.
+2. If asked to replace an existing `Meldow.app` or another installation with the same name, cancel. Use a separate test location or a test computer.
+3. Before switching, quit the previous app and verify that its backup is stored separately. Run only one build at a time.
+4. To roll back, stop the extended display, quit this build on every device and reopen the previous build with its original data.
 
 ## Build from source
 
