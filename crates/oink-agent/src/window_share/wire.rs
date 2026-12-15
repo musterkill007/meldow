@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Action {
+    /// Windows asks the paired Mac for a blank extended display. The source
+    /// selects and owns the screen and decides whether access is permitted.
+    RequestDisplay {
+        id: String,
+    },
     Offer {
         id: String,
         window: WindowInfo,
@@ -38,7 +43,8 @@ pub(crate) enum Action {
 impl Action {
     pub(crate) fn id(&self) -> &str {
         match self {
-            Self::Offer { id, .. }
+            Self::RequestDisplay { id }
+            | Self::Offer { id, .. }
             | Self::Answer { id, .. }
             | Self::Geometry { id, .. }
             | Self::ViewerSize { id, .. }
@@ -49,6 +55,7 @@ impl Action {
     pub(crate) fn valid(&self) -> bool {
         valid_session_id(self.id())
             && match self {
+                Self::RequestDisplay { .. } => true,
                 Self::Offer {
                     window, geometry, sdp, ..
                 } => window.valid() && geometry.valid() && valid_sdp(sdp),
@@ -91,6 +98,23 @@ pub(crate) fn decode(message: Message) -> v1::Result<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn display_requests_carry_only_a_session_id_and_never_select_a_source_display() {
+        let action = Action::RequestDisplay { id: "a".repeat(32) };
+        assert_eq!(decode(encode(&action).unwrap()).unwrap(), action);
+        let mut value = serde_json::to_value(action).unwrap();
+        value["source_display_key"] = serde_json::json!("external");
+        assert!(serde_json::from_value::<Action>(value).is_err());
+        assert!(
+            encode(&Action::RequestDisplay {
+                id: "../request".into()
+            })
+            .is_err()
+        );
+        assert!(!v1::registry::BASELINE.contains(&DISPLAY_REQUEST_CAPABILITY));
+        assert!(v1::registry::CAPABILITIES.contains(&DISPLAY_REQUEST_CAPABILITY));
+    }
+
     #[test]
     fn geometry_keeps_legacy_shape_and_rejects_surrogate_display_keys() {
         let geometry = WindowGeometry {

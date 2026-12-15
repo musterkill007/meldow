@@ -7,6 +7,8 @@ pub(super) struct Snapshot {
     latest: Option<WindowSession>,
     stop_requested: bool,
     revoked: bool,
+    source_requested_by_viewer: bool,
+    request_revoked: bool,
 }
 
 impl Snapshot {
@@ -31,10 +33,12 @@ impl Snapshot {
         view.source_display_key.clone()
     }
 
-    pub(super) fn publish(&mut self, view: &WindowSession) -> WindowSession {
+    pub(super) fn publish(&mut self, view: &WindowSession, viewer_initiated: bool) -> WindowSession {
         if self.latest.as_ref().is_none_or(|s| s.id != view.id) {
             self.stop_requested = false;
             self.revoked = false;
+            self.request_revoked = false;
+            self.source_requested_by_viewer = viewer_initiated && view.direction == WindowDirection::Source;
         }
         let mut visible = view.clone();
         if self.revoked || !view.display || view.state != WindowState::Ready || view.error.is_some() {
@@ -49,6 +53,28 @@ impl Snapshot {
             view.source_display_key = None;
             self.revoked = true;
         }
+    }
+
+    pub(super) fn revoke_request(&mut self, peer: DeviceId) -> Option<String> {
+        if !self.source_requested_by_viewer || self.request_revoked {
+            return None;
+        }
+        let view = self
+            .latest
+            .as_ref()
+            .filter(|s| s.peer == peer && matches!(s.state, WindowState::Connecting | WindowState::Ready))?;
+        let id = view.id.clone();
+        self.request_revoked = true;
+        self.revoke(&id);
+        Some(id)
+    }
+
+    pub(super) fn request_revoked(&self) -> bool {
+        self.request_revoked
+    }
+
+    pub(super) fn input_blocked(&self, id: &str) -> bool {
+        self.revoked || self.latest.as_ref().is_none_or(|s| s.id != id)
     }
 
     pub(super) fn stop(&mut self, id: &str) -> ApiResult<bool> {

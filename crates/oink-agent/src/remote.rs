@@ -437,6 +437,12 @@ impl AgentApi for RemoteApi {
     fn window_share_peers(&self) -> ApiResult<Vec<DeviceKey>> {
         self.call(Request::WindowSharePeers)
     }
+    fn window_share_sources(&self) -> ApiResult<Vec<DeviceKey>> {
+        self.call(Request::WindowShareSources)
+    }
+    fn window_share_request(&self, peer: DeviceKey) -> ApiResult<oink_foundation::window_share::WindowSession> {
+        self.call(Request::WindowShareRequest { peer })
+    }
     fn window_share_start(&self, peer: DeviceKey) -> ApiResult<oink_foundation::window_share::WindowSession> {
         self.call(Request::WindowShareStart { peer })
     }

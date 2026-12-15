@@ -79,6 +79,9 @@ impl Node {
         let scopes = edit(&mut entries, peer, expected, allowed)?;
         self.update_settings(|prefs| prefs.display_request_scopes = scopes)
             .map_err(|err| unavailable(err.to_string()))?;
+        if !allowed && let Some(handle) = self.inner.window_share.get() {
+            handle.revoke_display_request(peer.0);
+        }
         Ok(entries)
     }
 

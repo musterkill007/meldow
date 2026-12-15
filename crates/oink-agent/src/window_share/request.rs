@@ -1,0 +1,269 @@
+//! Windows may initiate a session, but only the Mac creates a display, starts
+//! capture and authorizes the return input path. Requests carry no screen ID.
+use super::*;
+
+pub(super) const UNSUPPORTED: &str =
+    "display_request_unsupported: select a connected Mac that supports display requests";
+pub(super) const BUSY: &str = "display_request_busy: another display session is already active";
+pub(super) const DENIED: &str = "display_request_denied: allow this viewer in the Mac's display sharing settings";
+pub(super) const REVOKED: &str = "display_request_revoked: the Mac stopped sharing with this viewer";
+pub(super) const INTERRUPTED: &str = "display_request_interrupted: the direct connection was interrupted";
+pub(super) const TIMEOUT: &str = "display_request_timeout: the display did not connect in time";
+const RECORDING: &str = "screen_recording_permission_required: allow Meldow to record the screen on the Mac";
+
+#[cfg(target_os = "macos")]
+fn recording_allowed() -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGPreflightScreenCaptureAccess() -> bool;
+    }
+    // SAFETY: This read-only preflight takes no arguments. It cannot request
+    // authorization or open the system settings interface on behalf of a peer.
+    unsafe { CGPreflightScreenCaptureAccess() }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn recording_allowed() -> bool {
+    false
+}
+
+fn preflight(allowed: bool, recording: impl FnOnce() -> bool) -> Result<(), String> {
+    if !allowed {
+        return Err(REVOKED.into());
+    }
+    if !recording() {
+        return Err(RECORDING.into());
+    }
+    Ok(())
+}
+
+pub(super) fn verify_remote_source(node: &Node, peer: DeviceId) -> Result<(), String> {
+    preflight(node.allows_display_request(peer), recording_allowed)
+}
+
+impl Handle {
+    /// Only direct, negotiated Mac sources appear on a Windows viewer.
+    pub fn display_sources(&self) -> Vec<DeviceId> {
+        lock(&self.sources).clone()
+    }
+
+    pub fn request_display(&self, peer: DeviceId) -> ApiResult<WindowSession> {
+        if !cfg!(windows) || !self.display_sources().contains(&peer) {
+            return Err(ApiError::Unsupported {
+                message: UNSUPPORTED.into(),
+            });
+        }
+        self.request(|reply| Command::RequestDisplay { peer, reply })
+    }
+
+    /// Called after the source owner withdraws a grant. Release held input and
+    /// withdraw the binding even when the command queue or native work is busy.
+    pub(crate) fn revoke_display_request(&self, peer: DeviceId) {
+        let revoked = lock(&self.snapshot).revoke_request(peer);
+        if let Some(session_id) = revoked {
+            if let Some(input) = self.input.upgrade() {
+                input.send(InputCommand::WindowShareRelease { session_id });
+            }
+            self.wake.notify_one();
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn pending_offer(&self) -> bool {
+        self.viewer_initiated
+            && self.view.direction == WindowDirection::Viewer
+            && self.view.state == WindowState::Connecting
+            && self.view.offer_sdp.is_none()
+    }
+
+    pub(super) fn accept_requested_offer(
+        &mut self,
+        peer: DeviceId,
+        id: &str,
+        window: WindowInfo,
+        geometry: WindowGeometry,
+        sdp: String,
+    ) -> bool {
+        if !self.pending_offer() || self.view.id != id || self.view.peer != peer {
+            return false;
+        }
+        self.view.source_window = window;
+        self.view.geometry = geometry;
+        self.view.offer_sdp = Some(sdp);
+        self.opened = Instant::now();
+        true
+    }
+}
+
+impl Owner {
+    pub(super) fn request_display(&mut self, peer: DeviceId) -> ApiResult<WindowSession> {
+        if self.session.is_some() {
+            return Err(state_error(BUSY));
+        }
+        if !self.streams.display_source(peer) {
+            return Err(unavailable(INTERRUPTED));
+        }
+        let id = session_id()?;
+        let view = placeholder(peer, id.clone(), &self.node.device_name(peer), WindowDirection::Viewer);
+        self.streams
+            .send(peer, &Action::RequestDisplay { id })
+            .map_err(|_| unavailable(INTERRUPTED))?;
+        self.session = Some(Session::new(view.clone(), true));
+        self.publish();
+        Ok(view)
+    }
+
+    pub(super) async fn accept_request(&mut self, peer: DeviceId, id: String) {
+        // A retransmission of the live request cannot replace or cancel it.
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.view.peer == peer && s.view.id == id)
+        {
+            return;
+        }
+        let reason = if !cfg!(target_os = "macos") || !self.streams.display_request(peer) {
+            UNSUPPORTED
+        } else if self.retired.contains(&id) {
+            INTERRUPTED
+        } else if !self.node.allows_display_request(peer) {
+            DENIED
+        } else if self.session.is_some() {
+            BUSY
+        } else if self.begin(peer, Some(id.clone())).await.is_ok() {
+            return;
+        } else {
+            INTERRUPTED
+        };
+        let _ = self.streams.send(
+            peer,
+            &Action::Close {
+                id,
+                reason: Some(reason.into()),
+            },
+        );
+    }
+
+    pub(super) fn access_failure(&self) -> Option<&'static str> {
+        let session = self.session.as_ref()?;
+        let view = &session.view;
+        if !view.display {
+            return None;
+        }
+        if session.viewer_initiated && !self.streams.display_request(view.peer) {
+            return Some(INTERRUPTED);
+        }
+        if view.direction == WindowDirection::Source {
+            if session.viewer_initiated {
+                if lock(&self.handle.snapshot).request_revoked() || !self.node.allows_display_request(view.peer) {
+                    return Some(REVOKED);
+                }
+            } else if !lock(&self.node.inner.config).settings.screen_shared {
+                return Some(INTERRUPTED);
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(direction: WindowDirection) -> WindowSession {
+        placeholder(DeviceId([4; 32]), "a".repeat(32), "Mac", direction)
+    }
+
+    #[test]
+    fn remote_source_requires_existing_consent_before_any_capture_preflight() {
+        assert_eq!(
+            preflight(false, || panic!("access withdrawn before preflight")),
+            Err(REVOKED.into())
+        );
+        assert_eq!(preflight(true, || false), Err(RECORDING.into()));
+        assert_eq!(preflight(true, || true), Ok(()));
+    }
+
+    #[test]
+    fn pending_viewer_requires_its_own_peer_id_and_first_offer() {
+        let original = view(WindowDirection::Viewer);
+        let mut pending = Session::new(original.clone(), true);
+        assert!(pending.pending_offer());
+        assert!(pending.view.offer_sdp.is_none());
+        assert_eq!(pending.view.state, WindowState::Connecting);
+        let offer = |session: &mut Session, peer, id: &str| {
+            let mut geometry = original.geometry;
+            geometry.revision += 1;
+            session.accept_requested_offer(peer, id, original.source_window.clone(), geometry, "v=0\r\n".into())
+        };
+        assert!(!offer(&mut pending, DeviceId([8; 32]), &original.id));
+        assert!(!offer(&mut pending, original.peer, &"b".repeat(32)));
+        assert_eq!(pending.view, original);
+        assert!(offer(&mut pending, original.peer, &original.id));
+        assert_eq!(pending.view.offer_sdp.as_deref(), Some("v=0\r\n"));
+        assert_eq!(pending.view.geometry.revision, 2);
+        assert!(!pending.pending_offer());
+        assert!(!offer(&mut pending, original.peer, &original.id));
+        let mut source = Session::new(view(WindowDirection::Source), true);
+        assert!(!offer(&mut source, original.peer, &original.id));
+        assert!(source.view.offer_sdp.is_none());
+    }
+
+    #[tokio::test]
+    async fn revocation_interrupts_only_a_viewer_initiated_source_even_with_a_full_command_queue() {
+        let (tx, _rx) = mpsc::channel(1);
+        let handle = Handle {
+            tx,
+            snapshot: Default::default(),
+            peers: Default::default(),
+            sources: Default::default(),
+            input: Default::default(),
+            surface_generation: Default::default(),
+            surface_gate: Default::default(),
+            wake: Default::default(),
+        };
+        let mut source = view(WindowDirection::Source);
+        source.state = WindowState::Ready;
+        source.source_display_key = Some("12345678-90AB-CDEF-0123-456789ABCDEF".into());
+        assert!(
+            handle
+                .tx
+                .try_send(Command::Answered {
+                    id: source.id.clone(),
+                    result: Ok(()),
+                })
+                .is_ok()
+        );
+        lock(&handle.snapshot).publish(&source, false);
+        handle.revoke_display_request(source.peer);
+        assert_eq!(handle.sessions(), vec![source.clone()]);
+        source.id = "b".repeat(32);
+        lock(&handle.snapshot).publish(&source, true);
+        handle.revoke_display_request(DeviceId([8; 32]));
+        assert_eq!(handle.sessions(), vec![source.clone()]);
+        handle.revoke_display_request(source.peer);
+        assert_eq!(handle.sessions()[0].source_display_key, None);
+        assert!(lock(&handle.snapshot).input_blocked(&source.id));
+        assert!(lock(&handle.snapshot).request_revoked());
+        assert!(
+            lock(&handle.snapshot)
+                .publish(&source, true)
+                .source_display_key
+                .is_none()
+        );
+        tokio::time::timeout(Duration::from_millis(100), handle.wake.notified())
+            .await
+            .unwrap();
+
+        let mut next = view(WindowDirection::Source);
+        next.id = "c".repeat(32);
+        lock(&handle.snapshot).publish(&next, true);
+        assert!(!lock(&handle.snapshot).request_revoked());
+        handle.revoke_display_request(next.peer);
+        assert!(lock(&handle.snapshot).request_revoked());
+        next.state = WindowState::Ready;
+        next.source_display_key = source.source_display_key;
+        assert!(lock(&handle.snapshot).publish(&next, true).source_display_key.is_none());
+    }
+}

@@ -19,6 +19,8 @@ pub const FLEXIBLE_VIDEO_CAPABILITY: &str = "oink.display-geometry/1";
 pub const REFRESH_CAPABILITY: &str = "oink.display-refresh/1";
 /// The source may identify its virtual display in the acknowledged geometry.
 pub const DISPLAY_KEY_CAPABILITY: &str = "meldow.display-key/1";
+/// A Windows viewer may ask an authorized Mac source to open a display.
+pub const DISPLAY_REQUEST_CAPABILITY: &str = "meldow.display-request/1";
 pub const DEFAULT_VIDEO_FPS: u32 = 60;
 pub const MAX_VIDEO_FPS: u32 = 240;
 pub const MAX_VIDEO_EDGE: u32 = 4096;

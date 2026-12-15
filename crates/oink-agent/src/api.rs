@@ -1827,6 +1827,15 @@ pub trait AgentApi: Send + Sync {
     fn window_share_peers(&self) -> ApiResult<Vec<DeviceKey>> {
         Ok(Vec::new())
     }
+    /// Paired desktop sources that can accept a request from this display.
+    fn window_share_sources(&self) -> ApiResult<Vec<DeviceKey>> {
+        Ok(Vec::new())
+    }
+    fn window_share_request(&self, _peer: DeviceKey) -> ApiResult<oink_foundation::window_share::WindowSession> {
+        Err(ApiError::Unsupported {
+            message: "Display requests unavailable".into(),
+        })
+    }
     /// Opens an empty extended display shown on `peer`.
     fn window_share_start(&self, _peer: DeviceKey) -> ApiResult<oink_foundation::window_share::WindowSession> {
         Err(ApiError::Unsupported {
@@ -2179,6 +2188,10 @@ pub enum Request {
         allowed: bool,
     },
     WindowSharePeers,
+    WindowShareSources,
+    WindowShareRequest {
+        peer: DeviceKey,
+    },
     WindowShareStart {
         peer: DeviceKey,
     },
@@ -2569,6 +2582,8 @@ pub fn dispatch<A: AgentApi + ?Sized>(api: &A, req: Request) -> ApiResult<Reply>
             .set_window_display_access(peer, scope, allowed)
             .map(Reply::WindowDisplayAccess),
         R::WindowSharePeers => api.window_share_peers().map(Reply::WindowSharePeers),
+        R::WindowShareSources => api.window_share_sources().map(Reply::WindowSharePeers),
+        R::WindowShareRequest { peer } => api.window_share_request(peer).map(Reply::WindowShareSession),
         R::WindowShareStart { peer } => api.window_share_start(peer).map(Reply::WindowShareSession),
         R::WindowShareSessions => api.window_share_sessions().map(Reply::WindowShareSessions),
         R::WindowShareAnswer { session_id, sdp } => unit(api.window_share_answer(session_id, sdp)),

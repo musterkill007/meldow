@@ -133,6 +133,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oink.display-geometry/1",
     "oink.display-refresh/1",
     "meldow.display-key/1",
+    "meldow.display-request/1",
 ];
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Stream {

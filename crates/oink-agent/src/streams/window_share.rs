@@ -76,8 +76,32 @@ impl WindowStreams {
     pub fn display_key(&self, peer: DeviceId) -> bool {
         self.extends(peer) && self.agreed(peer, oink_foundation::window_share::DISPLAY_KEY_CAPABILITY)
     }
+    pub fn display_request(&self, peer: DeviceId) -> bool {
+        !self.paused
+            && self.extends(peer)
+            && self.agreed(peer, oink_foundation::window_share::DISPLAY_REQUEST_CAPABILITY)
+            && self
+                .links
+                .links()
+                .by_peer(peer)
+                .is_some_and(|link| link.path == oink_network::link::LinkPath::Direct && link.remote_address.is_some())
+    }
+    pub fn display_source(&self, peer: DeviceId) -> bool {
+        cfg!(windows)
+            && self.display_request(peer)
+            && self
+                .config
+                .members()
+                .members
+                .iter()
+                .any(|m| !m.is_self && m.device == peer && m.online && m.os == "macos")
+    }
+    pub fn display_sources(&self) -> Vec<DeviceId> {
+        self.peers.keys().copied().filter(|p| self.display_source(*p)).collect()
+    }
     fn permits(&self, peer: DeviceId, action: &Action) -> bool {
         match action {
+            Action::RequestDisplay { .. } => self.display_request(peer),
             Action::Geometry {
                 source_display_key: Some(_),
                 ..

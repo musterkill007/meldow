@@ -821,6 +821,21 @@ impl AgentApi for Node {
             .map(|h| h.display_peers().into_iter().map(DeviceKey::from).collect())
             .unwrap_or_default())
     }
+    fn window_share_sources(&self) -> ApiResult<Vec<DeviceKey>> {
+        Ok(self
+            .inner
+            .window_share
+            .get()
+            .map(|h| h.display_sources().into_iter().map(DeviceKey::from).collect())
+            .unwrap_or_default())
+    }
+    fn window_share_request(&self, peer: DeviceKey) -> ApiResult<oink_foundation::window_share::WindowSession> {
+        self.inner
+            .window_share
+            .get()
+            .ok_or_else(|| unavailable("Window sharing is not running"))?
+            .request_display(peer.0)
+    }
     fn window_share_start(&self, peer: DeviceKey) -> ApiResult<oink_foundation::window_share::WindowSession> {
         self.inner
             .window_share
