@@ -19,6 +19,7 @@ import { PermissionRow } from '../permissions/PermissionRow';
 import { PermissionControl } from '../permissions/PermissionControl';
 import { useGrant } from './useGrant';
 import { UninstallControl } from './UninstallControl';
+import { PrivacyNotice } from './PrivacyNotice';
 import { UpdateCheck, UpdatePreferences, manualUpdates } from './UpdatePreferences';
 import { SHORTCUTS, deviceShortcuts, ShortcutRecorder, spokenKeys } from './Shortcuts';
 import type { ShortcutId } from './Shortcuts';
@@ -232,18 +233,16 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
         const sw = (k: keyof Prefs) => ({ node: <Switch aria-label={label} checked={prefs[k] as boolean} onChange={toggle(k, label)}/> });
         switch (item.id) {
             case 'crashReports': {
-                const description = text(item.desc, platform);
-                const privacy = 'https://github.com/oinkvm/oink/blob/main/PRIVACY.md';
+                const description = api.report?.configured === false || api.report?.delivery_disabled
+                    ? tr('此版本不会发送崩溃或性能报告。')
+                    : text(item.desc, platform);
                 return {
-                    desc: <>{description}{' '}<a href={privacy} onClick={event => {
-                        event.preventDefault();
-                        void shell.openUrl(privacy).catch(() => agent.fail('unavailable'));
-                    }}>{tr('隐私政策')}</a></>,
+                    desc: <>{description}{' '}<PrivacyNotice label={tr('隐私政策')}/></>,
                     node: <Switch aria-label={label} checked={prefs.crashReports} onChange={toggle('crashReports', label)}/>,
                 };
             }
             case 'launchAtLogin': {
-                // Windows: launch at login also runs Oink at the sign-in screen with this
+                // Windows: launch at login also runs Meldow at the sign-in screen with this
                 // user's device identity; that machine-level part may still need approval.
                 const machine = api.launchStatus?.state === 'enabled' ? api.launchStatus.prelogin?.state : undefined;
                 const machineDesc = machine === 'off' ? tr('登录前可用需要管理员授权') : machine === 'other_user' ? tr('登录前可用正在使用另一位用户的身份') : undefined;
@@ -306,7 +305,7 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
                     desc: <span className="setp__mono">v{version}</span>,
                     node: <UpdateCheck status={agentState.update} open={open}/>,
                 };
-            case 'updates': return { desc: manualUpdates(agentState.update) ? tr('此版本需要手动下载并安装更新。') : undefined, node: <UpdatePreferences status={agentState.update} label={label}/> };
+            case 'updates': return { desc: manualUpdates(agentState.update) ? tr('将本机适用的 Meldow 安装包拖入主窗口，核对版本后再安装。') : undefined, node: <UpdatePreferences status={agentState.update} label={label}/> };
             case 'about':
                 return { node: <Button size="sm" onClick={onAbout}>{tr('查看')}</Button> };
             case 'language':
@@ -455,11 +454,12 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
             const items = s.items.filter((i) => keep === 'all' || keep.has(i.id));
             return (<section key={s.id} className="setp__sec" data-section={s.id} aria-labelledby={`${uid}-${s.id}`}>
               <h2 className="setp__title" id={`${uid}-${s.id}`}>{hl(s.title, query)}</h2>
-              {s.id === 'permissions' && <p className="setp__lead">{tr('Oink 需要这些系统权限。没有授权的，对应的共享功能不可用。')}</p>}
+              {s.id === 'permissions' && <p className="setp__lead">{tr('这里显示本机的系统权限。请为需要的共享功能授权。')}</p>}
               <Group className="setp__card" aria-busy={api.pending}>
                 {items.length === 0 && <p className="setp__none">{tr('暂无可调整的设置')}</p>}
                 {items.map((i) => {
-                    const label = text(i.label, platform);
+                    const label = i.id === 'updates' && manualUpdates(agentState.update)
+                        ? tr('手动更新') : text(i.label, platform);
                     const c = control(i, label);
                     const desc = c.desc ?? (i.desc ? hl(text(i.desc, platform), query) : undefined);
                     const node = api.canEdit(i.id) || ['touchpadInject','nativeMultifinger','macScrollFeel'].includes(i.id) ? c.node : <span className="setp__note">{tr('不可用')}</span>;

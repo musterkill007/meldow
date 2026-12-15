@@ -59,7 +59,7 @@ it.each(['en','zh-Hans','ja','ko'] as const)('explains the unmanaged VB-CABLE in
  await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(true));
  // The wrapper receives hover because the uninstall button is intentionally disabled.
  fireEvent.pointerEnter(button.parentElement!,{pointerType:'mouse'});
- const copy={en:'VB-CABLE is installed but is not managed by Oink','zh-Hans':'VB-CABLE 已安装，但不由 Oink 管理',ja:'VB-CABLE はインストールされていますが、Oink では管理されていません',ko:'VB-CABLE이 설치되어 있지만 Oink에서 관리하지 않습니다'};
+ const copy={en:'VB-CABLE is installed but is not managed by Meldow','zh-Hans':'VB-CABLE 已安装，但不由 Meldow 管理',ja:'VB-CABLE はインストールされていますが、Meldow では管理されていません',ko:'VB-CABLE이 설치되어 있지만 Meldow에서 관리하지 않습니다'};
  await waitFor(()=>expect(screen.getByRole('tooltip').textContent).toBe(copy[language]));
 });
 
@@ -244,5 +244,5 @@ it('explains the explicit unmanaged state',async()=>{
  const button=await screen.findByRole('button',{name:'卸载'});
  await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(true));
  fireEvent.pointerEnter(button.parentElement!,{pointerType:'mouse'});
- await waitFor(()=>expect(screen.getByRole('tooltip').textContent).toBe('VB-CABLE 已安装，但不由 Oink 管理'));
+ await waitFor(()=>expect(screen.getByRole('tooltip').textContent).toBe('VB-CABLE 已安装，但不由 Meldow 管理'));
 });

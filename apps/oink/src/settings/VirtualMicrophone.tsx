@@ -10,7 +10,7 @@ import { ProgressFill } from '../window/ProgressFill';
 
 export function VirtualMicrophoneDescription({windows}:{windows:boolean}) {
     return <>
-        <span className="setp__microphone-description">{tr('安装后，在应用中选择 {0}，即可使用其他设备共享的麦克风',windows?'CABLE Output':'Oink Microphone')}</span>
+        <span className="setp__microphone-description">{tr('安装后，在应用中选择 {0}，即可使用其他设备共享的麦克风',windows?'CABLE Output':'Meldow Microphone')}</span>
         {windows&&<span className="setp__microphone-description">{trNodes('使用 VB-CABLE：访问{0}查看许可证条款和捐赠',
             <a className="setp__microphone-link ok-focusable" href="https://www.vb-cable.com" onClick={event=>{
                 event.preventDefault();
@@ -158,14 +158,14 @@ export function VirtualMicrophone({windows,active}:{windows:boolean;active:boole
         finally {setRequesting(false);}
     };
     const progress=statusOperation??(requesting?requested.current:null)??completed;
-    // Ownership markers exist only after Oink's own install; a successful
+    // Ownership markers exist only after Meldow's own install; a successful
     // uninstall removes them even while a pending-removal device stays present.
     const restart=windows&&!progress&&!!status?.restart_required;
     return <div className="setp__btns" ref={root}>
         {progress?<OperationProgress windows={windows} operation={progress} step={statusOperation?status?.step:null} startedAt={status?.step_started_at_ms} complete={!statusOperation&&!requesting}/>
             :restart?<span className="setp__vmic-stack"><Button size="sm" onClick={()=>setConfirming(true)}>{tr('重启')}</Button><span className="setp__vmic-caption">{status?.last_operation!=='uninstall'?tr('重启后完成安装'):tr('重启后完成卸载')}</span></span>
             :<>
-                <Tooltip interactive={false} disabled={!unmanaged} content={tr('VB-CABLE 已安装，但不由 Oink 管理')}>
+                <Tooltip interactive={false} disabled={!unmanaged} content={tr('VB-CABLE 已安装，但不由 Meldow 管理')}>
                     <span><Button size="sm" disabled={!status||unmanaged||status.state==='unsupported'} onClick={()=>{void act(installed?'uninstall':'install');}}>{installed?tr('卸载'):tr('安装')}</Button></span>
                 </Tooltip>
                 {status?.state==='version_mismatch'&&<Button size="sm" onClick={()=>{void act('install');}}>{tr('更新')}</Button>}

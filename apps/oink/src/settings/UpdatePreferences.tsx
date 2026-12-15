@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Button, Switch } from 'oink-ui';
-import { api, shell } from '../api/client';
+import { api } from '../api/client';
 import { openUpdateDialog } from '../window/Upgrade';
 import { agent } from '../api/store';
 import type { UpdatePreferences as Preferences, UpdateStatus } from '../api/update';
 import { tr } from '../i18n';
-
-const RELEASES='https://github.com/oinkvm/oink/releases';
 
 /**
  * Settings → Check for updates. The inline result answers only a check the
@@ -26,22 +24,23 @@ export function UpdateCheck({status,open}:{status:UpdateStatus|null;open:boolean
     return ()=>document.removeEventListener('visibilitychange',hidden);
   },[]);
   useEffect(()=>{
-    if(!replied||!status||status.phase==='checking')return;
+    if(!replied||status?.phase==='checking')return;
     setReplied(false);setChecking(false);
-    if(status.phase==='failed'||status.error)setResult('failed');
+    if(!status||status.phase==='disabled')setResult(null);
+    else if(status.phase==='failed'||status.error)setResult('failed');
     else if(status.candidate)openUpdateDialog();
     else setResult('current');
   },[replied,status]);
   const check=async()=>{
     setResult(null);
-    if(!status||status.phase==='disabled'){await shell.openUrl(RELEASES).catch(()=>agent.fail('unavailable'));return;}
+    if(manualUpdates(status)){openUpdateDialog();return;}
     setChecking(true);
     try{await agent.query('update',()=>api.update({type:'check'}));setReplied(true);}
     catch{setChecking(false);setResult('failed');}
   };
   return <span className="setp__btns">
-    {result&&<span className="setp__size" role="status" data-update-result="">{tr(result==='current'?'已是最新版本':'更新失败')}</span>}
-    <Button size="sm" loading={checking} disabled={checking} onClick={()=>{void check();}}>{tr('检查更新')}</Button>
+    {!manualUpdates(status)&&result&&<span className="setp__size" role="status" data-update-result="">{tr(result==='current'?'已是最新版本':'更新失败')}</span>}
+    <Button size="sm" loading={checking} disabled={checking} onClick={()=>{void check();}}>{tr(manualUpdates(status)?'手动更新':'检查更新')}</Button>
   </span>;
 }
 

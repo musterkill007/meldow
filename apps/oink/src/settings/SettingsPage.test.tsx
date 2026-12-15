@@ -57,7 +57,7 @@ it.each([
   agent.adopt('update', { ...status, phase: 'disabled' } as unknown as UpdateStatus);
   rerender(view());
   expect(within(row).queryByRole('switch')).toBeNull();
-  expect(row.querySelector('.ok-row__desc')?.textContent).toBe(language === 'en' ? 'Download and install updates manually for this version.' : '此版本需要手动下载并安装更新。');
+  expect(row.querySelector('.ok-row__desc')?.textContent).toBe(language === 'en' ? 'Drag the Meldow installer for this computer into the main window. Check the version before installing.' : '将本机适用的 Meldow 安装包拖入主窗口，核对版本后再安装。');
   agent.adopt('update', null);
 });
 
@@ -207,7 +207,7 @@ it('uses a standard microphone row with secondary copy and a stable anchor', asy
   vi.spyOn(backend, 'microphonePluginStatus').mockResolvedValue({state:'not_installed',operation:'idle',input_loaded:false,error_kind:null,last_operation_succeeded:null,last_operation:null});
   const { container } = render(view());
   const row = container.querySelector<HTMLElement>('[data-item="virtualMicrophone"]')!;
-  expect(row.querySelector('.ok-row__desc')?.textContent).toBe('安装后，在应用中选择 Oink Microphone，即可使用其他设备共享的麦克风');
+  expect(row.querySelector('.ok-row__desc')?.textContent).toBe('安装后，在应用中选择 Meldow Microphone，即可使用其他设备共享的麦克风');
   expect(row.id).toBe('settings-virtual-microphone');
   expect(row.classList.contains('ok-row--stack')).toBe(false);
   await waitFor(() => expect(within(row).getByRole('button', {name:'安装'}).hasAttribute('disabled')).toBe(false));
@@ -268,8 +268,8 @@ it.each(['mac', 'win'] as const)('renders the window shortcut off and recovery s
   const update = vi.spyOn(prefs, 'set');
   const { container } = render(view(platform));
   const windowRow = container.querySelector<HTMLElement>('[data-item="sc-openWindow"]')!;
-  expect(windowRow.textContent).toContain('Open the Oink window');
-  expect(windowRow.textContent).toContain('Open or bring up the Oink window on this device');
+  expect(windowRow.textContent).toContain('Open the Meldow window');
+  expect(windowRow.textContent).toContain('Open or bring up the Meldow window on this device');
   const toggle = within(windowRow).getByRole('switch');
   expect((toggle as HTMLInputElement).checked).toBe(false);
   expect(toggle.hasAttribute('disabled')).toBe(false);

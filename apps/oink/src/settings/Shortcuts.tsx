@@ -16,8 +16,8 @@ export const SHORTCUTS: Array<{
     keywords: string;
 }> = [
     { id: 'openWindow',
-      get label() { return tr('打开 Oink 窗口'); },
-      get desc() { return tr('打开或切换到本机的 Oink 窗口'); },
+      get label() { return tr('打开 Meldow 窗口'); },
+      get desc() { return tr('打开或切换到本机的 Meldow 窗口'); },
       get keywords() { return tr('窗口 打开 主界面 显示'); } },
     { id: 'keyboardRelease',
       get label() { return tr('解除本机键盘和鼠标禁用'); },

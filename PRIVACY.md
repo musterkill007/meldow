@@ -1,36 +1,27 @@
-# Oink privacy notice
+# Meldow privacy notice
 
-Crash and performance reporting is **off by default**. If you opt in, Oink sends
-limited reports to **Sentry, our processor, in its EU data region** to help diagnose
-faults and improve performance. Reports may be queued and sent later, including
-after restarting Oink. Builds without reporting configured send no reports.
+Effective 15 December 2026
 
-- **Crash reports:** app version/build, broad OS version, affected Oink component,
-  crash category and optional numeric exception code, and available code locations
-  (shipped-build debug IDs and instruction offsets, or numeric source locations).
-- **Performance reports:** sampled durations and timing histograms for input,
-  connections, drag and drop, and audio, with fixed categories such as platform,
-  direct/relay connection, transport, and codec, plus app/build and broad OS version.
-- Both use fresh random report identifiers and an occurrence time rounded to the
-  hour; performance reports also include measured durations. There is no persistent
-  installation or device identifier.
+## Devices and sharing
 
-These reports never include screen, clipboard, keyboard/mouse, audio, or file
-content; file paths, user/device/host names; logs or breadcrumbs; error-message
-text; or raw crash dumps, memory, or local variables. Raw crash data is processed
-locally into the limited fields above. Oink includes no IP address in the payload
-and explicitly disables Sentry's IP inference. Sentry still sees the connection's
-IP address when receiving HTTPS traffic.
+Meldow keeps its device identity, trusted group, preferences and workspace layouts on this computer. It advertises discovery information on the local network. Nearby devices may see a device name and network address. Verify the pairing code on devices you trust before adding them to a group.
 
-Reports are retained **up to 90 days, per the Sentry project's retention**. Local
-diagnostics stay on your devices; Oink can gather diagnostics from paired devices
-into a local bundle. Bundles are uploaded to us only when you choose to share them;
-enabling reports does not upload them.
+Group members use authenticated, encrypted connections. A connection may pass through another device in the group. Based on the sharing settings and system permissions, participating devices can exchange keyboard and pointer events, clipboard content, files, audio or the selected window or extended desktop. Check the destination and stop sharing sensitive content before leaving a device unattended.
 
-Turn reporting off at **Settings → Diagnostics → Send crash and performance reports**.
-This stops collection and sending and clears pending local reports. It cannot
-recall reports already sent.
+## Local data
 
-At startup, Oink downloads the sponsor QR image from oink.hachiwii.com; this request contains no personal data beyond the IP address any web request reveals.
+Transferred files, on-demand file caches and local diagnostic logs can remain after a session. Check the receiving folder, cache and diagnostic settings on each device. Removing a device from a group does not delete copies already received.
 
-Contact: [legal@hachiwii.com](mailto:legal@hachiwii.com).
+A diagnostic export can include data gathered from paired devices. Check the exported files before sharing them. Exporting creates a local bundle. It does not automatically send the bundle to the developers.
+
+## Optional reports and online services
+
+Crash and performance reporting is off by default. This build has no reporting endpoint, online update feed or sponsor service configured. Opening an external link in the browser reveals the connection address to that site.
+
+In a build configured for optional diagnostics, opting in allows limited reports to be sent to the configured Sentry project in its EU region. Reports may wait locally until a later launch. The receiving service can see the network address.
+
+- Crash reports include the build, operating system family and version, affected component, fault category and numeric code locations when available.
+- Performance reports include timing summaries and transport or codec categories. Reports use fresh identifiers and an approximate event time.
+- The report payload excludes screen, input, clipboard, file and audio content, raw dumps, paths, names, logs and persistent device identifiers.
+
+Turn off reporting in Settings under Diagnostics to stop sending and clear pending reports. This cannot withdraw reports that were already sent.

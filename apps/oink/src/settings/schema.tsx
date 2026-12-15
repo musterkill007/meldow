@@ -51,7 +51,7 @@ export const SECTIONS: SectionMeta[] = [
             { id: 'launchAtLogin', get label() {
                     return tr('开机自动启动');
                 }, get desc() {
-                    return tr('登录系统后自动打开 Oink，在后台保持连接');
+                    return tr('登录系统后自动打开 Meldow，在后台保持连接');
                 }, get keywords() { return tr('登录 启动项 自启'); } },
             {
                 id: 'showInMenuBar', label: (p) => (p === 'mac' ? tr('在菜单栏展示') : tr('在系统托盘展示')),
@@ -67,12 +67,12 @@ export const SECTIONS: SectionMeta[] = [
             { id: 'confirmQuit', get label() {
                     return tr('退出前确认');
                 }, get desc() {
-                    return tr('从主界面退出 Oink 时二次确认');
+                    return tr('从主界面退出 Meldow 时二次确认');
                 }, get keywords() { return tr('退出 关闭 确认 在退出前确认 退出前确认'); } },
             { id: 'escStop', get label() {
                     return tr('长按 Esc 5 秒暂停设备组共享');
                 }, get desc() {
-                    return tr('Oink 故障或找不到指针时，强制暂停共享');
+                    return tr('Meldow 故障或找不到指针时，强制暂停共享');
                 }, get keywords() { return tr('esc 紧急 暂停 停止 全组 设备组 长按 Esc 5 秒暂停全组共享'); } },
             { id: 'blocklist', get label() {
                     return tr('屏蔽名单');
@@ -83,12 +83,12 @@ export const SECTIONS: SectionMeta[] = [
                     return tr('当前版本');
                 }, get keywords() { return tr('版本 更新 升级 检查'); } },
             { id: 'about', get label() {
-                    return tr('关于 Oink');
+                    return tr('关于 Meldow');
                 }, get desc() {
-                    return tr('版本、项目主页、开源软件引用');
+                    return tr('版本信息和开源软件许可');
                 }, get keywords() { return tr('about 关于 版本 开源 许可 github'); } },
             { id: 'updates', get label() { return tr('自动检查更新'); }, get desc() { return tr('在后台定时检查新版本并提示升级'); }, get keywords() { return tr('版本 更新 升级 检查 自动 后台 软件更新'); } },
-            { id: 'uninstall', only: 'mac', get label() { return tr('卸载 Oink'); }, get desc() { return tr('移除 Oink 及其数据、权限和系统组件'); }, get keywords() { return tr('卸载 移除 删除 废纸篓 清除 数据 权限 卸载 Oink…'); } },
+            { id: 'uninstall', only: 'mac', get label() { return tr('卸载 Meldow'); }, get desc() { return tr('移除 Meldow 及其数据、权限和系统组件'); }, get keywords() { return tr('卸载 移除 删除 废纸篓 清除 数据 权限 卸载 Meldow…'); } },
         ],
     },
     {
@@ -149,8 +149,8 @@ export const SECTIONS: SectionMeta[] = [
                 desc: (p) => (p === 'mac' ? tr('用这台 Mac 的键盘控制 Windows 设备时，修饰键怎么对应') : tr('用这台电脑的键盘控制 Mac 时，修饰键怎么对应')),
                 get keywords() { return tr('键盘 修饰键 快捷键 command option control ctrl alt win caps lock 大写 中英 输入法 映射'); },
             },
-            { id: 'takeForegroundOnLeave', only: 'win', get label() { return tr('指针离开时接管前台'); }, get desc() { return tr('指针离开本机时，接管前台应用，避免本机运行读取物理按键的应用时，按键同时在两边生效。若部分应用在指针离开后行为异常，可关闭此开关。'); }, get keywords() { return tr('前台 窗口 游戏 捕获 点击 按键 全屏'); } },
-            { id: 'forwardInjectedInput', only: 'win', get label() { return tr('转发程序注入的输入'); }, get desc() { return tr('关闭时，用本机控制其它设备时，本机其它程序注入的输入不转发至被控设备'); }, get keywords() { return tr('程序 注入 输入 转发 模拟 自动化 宏 辅助功能 SendInput computer use'); } },
+            { id: 'takeForegroundOnLeave', only: 'win', get label() { return tr('指针离开时接管前台'); }, get desc() { return tr('指针切换到其他设备时，让 Meldow 进入前台，避免本机应用同时响应按键。若应用表现异常，可关闭此项。'); }, get keywords() { return tr('前台 窗口 游戏 捕获 点击 按键 全屏'); } },
+            { id: 'forwardInjectedInput', only: 'win', get label() { return tr('转发程序注入的输入'); }, get desc() { return tr('关闭后，本机其他程序模拟的按键和鼠标操作不会发送到受控设备。'); }, get keywords() { return tr('程序 注入 输入 转发 模拟 自动化 宏 辅助功能 SendInput computer use'); } },
             { id: 'pollLimit', get label() {
                     return tr('指针事件频率上限');
                 }, get desc() {
@@ -183,14 +183,14 @@ export const SECTIONS: SectionMeta[] = [
         },
         icon: <ClipboardIcon />,
         items: [
-            { id: 'clipReceive', get label() { return tr('接收其它设备复制的内容'); }, get desc() { return tr('在其它设备上复制的内容，可以在本机粘贴'); } },
-            { id: 'clipSend', get label() { return tr('同步复制的内容给其它设备'); }, get desc() { return tr('本机复制的内容，可以在其它设备上粘贴'); } },
-            {id:'receivedFiles',get label(){return tr('收到的文件');},get desc(){return tr('从其它设备粘贴或拖拽到本机的文件');},get keywords(){return tr('收到 接收 文件 文件夹 粘贴 拖拽 管理 删除 空间 Finder Explorer');}},
+            { id: 'clipReceive', get label() { return tr('接收组内剪贴板内容'); }, get desc() { return tr('在本机粘贴组内其他设备复制的内容'); } },
+            { id: 'clipSend', get label() { return tr('共享本机剪贴板'); }, get desc() { return tr('在组内其他设备上粘贴本机复制的内容'); } },
+            {id:'receivedFiles',get label(){return tr('收到的文件');},get desc(){return tr('从组内设备粘贴或拖入本机的文件');},get keywords(){return tr('收到 接收 文件 文件夹 粘贴 拖拽 管理 删除 空间 Finder Explorer');}},
             {id:'receivedCleanup',get label(){return tr('自动清理收到的文件');},get desc(){return tr('释放磁盘空间。仍在原设备上的文件可以再次下载，其他文件会被删除');},get keywords(){return tr('自动 清理 收到 文件 7天 30天 从不');}},
             { id: 'cache', get label() {
                     return tr('缓存文件');
-                }, get desc() { return tr('Oink 为传输临时保存的数据'); }, get keywords() { return tr('缓存 清理 空间 磁盘 cache 目录'); } },
-            { id: 'removeDsStore', only: 'mac', get label() { return tr('自动移除 .DS_Store'); }, get desc() { return tr('在向其它操作系统设备复制或拖拽文件夹时，移除其中的 .DS_Store'); } },
+                }, get desc() { return tr('Meldow 为传输临时保存的数据'); }, get keywords() { return tr('缓存 清理 空间 磁盘 cache 目录'); } },
+            { id: 'removeDsStore', only: 'mac', get label() { return tr('自动忽略 .DS_Store'); }, get desc() { return tr('向非 Mac 设备复制或拖放文件夹时，跳过其中的 .DS_Store，保留本机原件。'); } },
 
         ],
     },
@@ -201,16 +201,16 @@ export const SECTIONS: SectionMeta[] = [
         },
         icon: <SpeakerIcon />,
         items: [
-            { id: 'audioEncodingQuality', get label() { return tr('音频质量'); }, get desc() { return tr('决定转发音频到其它设备时使用的编码参数，更高质量可能引入更大延迟或带宽需求'); } },
+            { id: 'audioEncodingQuality', get label() { return tr('音频质量'); }, get desc() { return tr('设置本机转发声音的音质。音质越高，延迟或带宽占用可能越大。'); } },
             { id: 'audioDevice', get label() {
                     return tr('音频输出设备');
                 }, get desc() {
-                    return tr('音频转发到本机时，用哪个设备播放');
+                    return tr('本机作为音频出口时，用所选扬声器或耳机播放组内设备发来的声音');
                 }, get keywords() { return tr('扬声器 耳机 声音 出口'); } },
             { id: 'keepLocalPlayback', get label() {
                     return tr('转发同时保持本机播放');
                 }, get desc() {
-                    return tr('音频发送到其他设备时，本机扬声器/耳机保持播放');
+                    return tr('本机作为声音来源时，转发到音频出口的同时也在本机播放');
                 }, get keywords() { return tr('转发 声音 本机'); } },
             { id: 'virtualMicrophone', get label() { return tr('虚拟麦克风'); }, get keywords() { return tr('麦克风'); } },
             { id: 'microphoneInput', get label() { return tr('共享的麦克风'); }, get desc() { return tr('选择本机共享到其他设备的麦克风'); }, get keywords() { return tr('麦克风 输入 录音 来源 系统默认'); } },
@@ -234,12 +234,12 @@ export const SECTIONS: SectionMeta[] = [
             { id: 'perm-accessibility', get label() {
                     return tr('辅助功能');
                 }, get desc() {
-                    return tr('用于向本机注入键鼠事件');
+                    return tr('允许组内设备用键鼠操作本机');
                 }, get keywords() { return tr('权限 鼠标 隐私'); } },
             { id: 'perm-input', get label() {
                     return tr('输入监控');
                 }, get desc() {
-                    return tr('用于控制其它设备');
+                    return tr('用本机键鼠控制组内其他设备');
                 }, get keywords() { return tr('权限 键盘 隐私'); } },
             { id: 'perm-network', get label() {
                     return tr('本地网络');
@@ -249,13 +249,13 @@ export const SECTIONS: SectionMeta[] = [
             { id: 'perm-files', get label() {
                     return tr('文件提供服务');
                 }, get desc() {
-                    return tr('用于向本机粘贴和拖拽文件');
+                    return tr('接收从组内设备粘贴或拖入的文件');
                 }, get keywords() { return tr('权限 文件 隐私'); } },
             { id: 'microphonePermission', get label() { return tr('麦克风'); }, get desc() { return tr('将本机麦克风共享给其他设备；仅在使用时采集'); } },
             { id: 'perm-audio', get label() {
                     return tr('系统音频录制');
                 }, get desc() {
-                    return tr('用于转发音频到其它设备');
+                    return tr('将这台 Mac 的系统声音转发到音频出口');
                 }, get keywords() { return tr('权限 声音 录音 隐私 音频录制 系统音频录制'); } },
         ],
     },
@@ -290,7 +290,7 @@ export const SECTIONS: SectionMeta[] = [
             { id: 'crashReports', get label() {
                     return tr('上报崩溃记录和性能数据');
                 }, get desc() {
-                    return tr('发生崩溃或卡顿时发送技术信息，帮助改进 Oink；不包含屏幕内容、输入的文字和文件');
+                    return tr('发生崩溃或卡顿时发送技术信息，帮助改进 Meldow；不包含屏幕内容、输入的文字和文件');
                 }, get keywords() { return tr('崩溃 隐私 上报 统计'); } },
             { id: 'latency', get label() {
                     return tr('连接质量');

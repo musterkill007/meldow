@@ -1,0 +1,26 @@
+.privacy-link {
+  border: 0;
+  border-radius: 3px;
+  padding: 0;
+  color: var(--ok-accent-text);
+  background: none;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.privacy-notice {
+  max-height: min(48vh, 400px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-inline-end: 8px;
+  font: 400 13px/1.6 var(--ok-font);
+  color: var(--ok-text-2);
+  text-align: start;
+  user-select: text;
+}
+.privacy-notice h3 { font: 600 14px/1.4 var(--ok-font); color: var(--ok-text); }
+.privacy-notice ul { padding-inline-start: 1.25em; }
+.privacy-notice > :first-child { margin-top: 0; }
+.privacy-notice > :last-child { margin-bottom: 0; }

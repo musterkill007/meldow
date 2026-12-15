@@ -34,10 +34,10 @@ async function skip() {
 }
 
 it.each([
-  ['zh-Hans', 'Oink 需要依靠系统权限来实现共享功能，缺少权限会影响部分功能可用性。'],
-  ['en', 'Oink needs system permissions for sharing. Some features are unavailable without them.'],
-  ['ja', 'Oink の共有機能にはシステムの権限が必要です。権限がないと一部の機能を利用できません。'],
-  ['ko', 'Oink의 공유 기능에는 시스템 권한이 필요하며, 권한이 없으면 일부 기능을 사용할 수 없습니다.'],
+  ['zh-Hans', '按需为这台 Mac 授权。跳过的权限可稍后在 Meldow 设置中开启。'],
+  ['en', 'Grant access for the features you use on this Mac. You can finish later in Meldow Settings.'],
+  ['ja', 'この Mac で使う機能に必要な権限を許可します。後から Meldow の設定でも許可できます。'],
+  ['ko', '이 Mac에서 사용할 기능에 필요한 권한을 허용하세요. 나중에 Meldow 설정에서도 허용할 수 있습니다.'],
 ])('keeps only the permission summary in the %s subtitle', (lang, subtitle) => {
   setLanguage(lang);
   const {view}=fixture(); render(view());
@@ -52,7 +52,7 @@ it('puts the macOS switch first in the shared permission list and applies only o
   const rows = document.querySelectorAll('.ob-perms__card > .permission-row');
   expect([...rows].map(row => row.querySelector('.ok-row__label')?.textContent)).toEqual(['Launch at login', 'Accessibility', 'Input Monitoring', 'File Provider']);
   expect(rows[0].contains(toggle)).toBe(true);
-  expect(rows[0].querySelector('.ok-row__desc')?.textContent).toBe('Starts Oink in the background at startup');
+  expect(rows[0].querySelector('.ok-row__desc')?.textContent).toBe('Starts Meldow in the background at startup');
   fireEvent.click(toggle);
   expect(save).not.toHaveBeenCalled(); expect(props.onGrant).not.toHaveBeenCalled();
   expect(screen.queryByText('All permissions granted')).toBeNull();

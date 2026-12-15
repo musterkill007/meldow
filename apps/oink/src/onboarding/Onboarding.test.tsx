@@ -27,7 +27,7 @@ afterEach(cleanup);
 function fixture(extras: Partial<OnboardingProps> = {}) {
   const actions = { accept: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined), dismiss: vi.fn(), exited: vi.fn(), connect: vi.fn(), refresh: vi.fn(), setInput: vi.fn(), submit: vi.fn(), search: vi.fn(), pairFound: vi.fn() };
   const props: OnboardingProps = {
-    platform: 'win', pairing: { requests: [], nearby: [], dialog: { open: false, mode: 'manual', session: null, key: 0 }, actions, defaultPort: 47470 } as unknown as Pairing,
+    platform: 'win', pairing: { requests: [], nearby: [], dialog: { open: false, mode: 'manual', session: null, key: 0 }, actions, defaultPort: 47570 } as unknown as Pairing,
     perms: { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'denied', audio: 'not_determined' },
     onGrant: vi.fn(), onOpenSettings: vi.fn(), container: null, onSkip: vi.fn(), onFinish: vi.fn(), leaving: false, connected: false, version: '0.1.0-beta.1',
     preferences: { launchStatus: {state:'disabled',problem:null,configured:false}, confirmLaunchAtLogin: vi.fn().mockResolvedValue(undefined), ready: true, report: {}, chooseReport: vi.fn().mockResolvedValue(undefined), saveLocal: vi.fn().mockResolvedValue(undefined) } as unknown as PrefsApi,
@@ -37,33 +37,40 @@ function fixture(extras: Partial<OnboardingProps> = {}) {
   return { props, actions, view };
 }
 async function next() { fireEvent.click(screen.getByRole('button', { name: 'Next' })); }
-async function telemetry() { await next(); await screen.findByText('Help us improve Oink'); }
-async function connect() { await telemetry(); await next(); await screen.findByText('Connect your other devices'); }
+async function telemetry() { await next(); await screen.findByText('Help us improve Meldow'); }
+async function connect() { await telemetry(); await next(); await screen.findByText('Share a keyboard and mouse'); }
 
 it('persists only explicit accent and appearance edits from the welcome page', async () => {
   const { props, view } = fixture(); render(view());
-  expect(screen.getByRole('radio', { name: 'Pink' }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: 'Coral orange' }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: 'Pink' }).getAttribute('aria-checked')).toBe('false');
   expect(props.preferences.saveLocal).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
   await waitFor(() => expect(props.preferences.saveLocal).toHaveBeenCalledWith({ theme_mode: 'dark' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Blue' }));
   expect(props.preferences.saveLocal).toHaveBeenCalledWith({ theme_accent: { light: '#2E7BFF', dark: '#2E7BFF' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Coral orange' }));
+  expect(props.preferences.saveLocal).toHaveBeenLastCalledWith({ theme_accent: { light: '#ed5a34', dark: '#ed5a34' } });
 });
 
 it.each(['en', 'zh-Hans'] as const)('shows only the crash-report row and opens privacy without changing consent in %s', async language => {
   setLanguage(language); const open = vi.spyOn(shell, 'openUrl').mockResolvedValue();
   const { props, view } = fixture(); render(view());
   fireEvent.click(screen.getByRole('button', { name: language === 'en' ? 'Next' : '下一步' }));
-  const privacy = await screen.findByRole('link', { name: language === 'en' ? 'View privacy policy' : '查看隐私政策' });
+  const privacy = await screen.findByRole('button', { name: language === 'en' ? 'View privacy policy' : '查看隐私政策' });
   expect(document.querySelectorAll('.ob-telemetry__card .ok-row')).toHaveLength(1);
-  expect(screen.queryByText(language === 'en' ? 'Support Oink development' : '赞助 Oink 的开发')).toBeNull();
+  expect(screen.queryByText(language === 'en' ? 'Support Meldow development' : '赞助 Meldow 的开发')).toBeNull();
   expect(screen.queryByRole('button', { name: language === 'en' ? 'WeChat Pay' : '微信支付' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Ko-fi' })).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(document.body.textContent).toContain(language === 'en' ? 'Sentry (EU data centre)' : 'Sentry（欧盟数据中心）');
+  expect(document.body.textContent).toContain(language === 'en' ? 'with your consent' : '仅在你同意后');
   expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false);
   fireEvent.click(privacy);
-  expect(open).toHaveBeenCalledWith('https://github.com/oinkvm/oink/blob/main/PRIVACY.md');
+  const notice = await screen.findByRole('dialog', { name: language === 'en' ? 'Privacy policy' : '隐私政策' });
+  expect(notice.querySelector('article')?.textContent?.trim().length).toBeGreaterThan(50);
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:language === 'en' ? 'Close' : '关闭'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(props.preferences.chooseReport).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: language === 'en' ? 'Next' : '下一步' }));
   await waitFor(() => expect(props.preferences.chooseReport).toHaveBeenCalledWith(false));
@@ -72,7 +79,7 @@ it.each(['en', 'zh-Hans'] as const)('shows only the crash-report row and opens p
 it('goes from welcome straight to crash reports on Windows, leaving launch at login to Settings', async () => {
   const { props, view } = fixture({ platform: 'win' }); render(view());
   await next();
-  await screen.findByText('Help us improve Oink');
+  await screen.findByText('Help us improve Meldow');
   expect(screen.queryByRole('switch', { name: 'Launch at login' })).toBeNull();
   expect(document.querySelector('.ob')?.getAttribute('data-step')).toBe('telemetry');
   expect(props.preferences.confirmLaunchAtLogin).not.toHaveBeenCalled();
@@ -84,9 +91,9 @@ it('waits for consent persistence before continuing, and lets a failed save be r
   render(view()); await telemetry();
   fireEvent.click(screen.getByRole('switch')); await next();
   await waitFor(() => expect(props.preferences.chooseReport).toHaveBeenCalledWith(true));
-  expect(screen.queryByText('Connect your other devices')).toBeNull();
+  expect(screen.queryByText('Share a keyboard and mouse')).toBeNull();
   await waitFor(() => expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false));
-  await next(); await screen.findByText('Connect your other devices');
+  await next(); await screen.findByText('Share a keyboard and mouse');
 });
 
 it('omits inapplicable permissions and reuses the request then Settings grant flow', async () => {
@@ -100,7 +107,7 @@ it('omits inapplicable permissions and reuses the request then Settings grant fl
   fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
   await screen.findByText('Skip remaining permissions');
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-  await screen.findByText('Help us improve Oink');
+  await screen.findByText('Help us improve Meldow');
 });
 
 it.each(['en', 'zh-Hans'] as const)('granting audio permission does not turn on forwarding in %s', async language => {
@@ -109,7 +116,7 @@ it.each(['en', 'zh-Hans'] as const)('granting audio permission does not turn on 
   render(view());
   fireEvent.click(screen.getByRole('button', { name: language === 'en' ? 'Next' : '下一步' }));
   const forwarding = vi.spyOn(api, 'setAudioSettings');
-  const description = await screen.findByText(language === 'en' ? 'Used to forward audio to other devices' : '用于转发音频到其它设备');
+  const description = await screen.findByText(language === 'en' ? 'Send this Mac’s system audio to the group output' : '将这台 Mac 的系统声音转发到音频出口');
   expect(props.onGrant).not.toHaveBeenCalled();
   fireEvent.click(description.closest('.permission-row')!.querySelector('button')!);
   await waitFor(() => expect(props.onGrant).toHaveBeenCalledExactlyOnceWith('audio'));
@@ -119,10 +126,10 @@ it.each(['en', 'zh-Hans'] as const)('granting audio permission does not turn on 
 
 it('confirms login when grants are ready and skips Connect when already connected', async () => {
   const { props, view } = fixture({ platform: 'mac', connected: true, perms: { accessibility: 'granted', input: 'granted', network: 'not_required', files: 'unsupported', audio: 'granted' } });
-  render(view()); await next(); await screen.findByText('Help us improve Oink'); await next();
+  render(view()); await next(); await screen.findByText('Help us improve Meldow'); await next();
   expect(props.preferences.confirmLaunchAtLogin).toHaveBeenCalledWith(true);
   await waitFor(() => expect(props.onFinish).toHaveBeenCalledTimes(1));
-  expect(screen.queryByText('Connect your other devices')).toBeNull();
+  expect(screen.queryByText('Share a keyboard and mouse')).toBeNull();
 });
 
 it('lets completion persistence be retried when Connect is skipped', async () => {

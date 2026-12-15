@@ -31,10 +31,10 @@ it.each(['en','ja','ko','zh-Hans'])('shows default-off external forwarding only 
   const item=sectionsFor('win').flatMap(section=>section.items).find(item=>item.id==='forwardInjectedInput')!;
   if(language==='en') {
     expect(item.label).toBe('Forward injected input');
-    expect(item.desc).toBe('When off, input that other apps on this computer inject stays here while you control another device');
+    expect(item.desc).toBe('When off, simulated keystrokes and mouse actions from local apps stay on this computer.');
   } else if(language==='zh-Hans') {
     expect(item.label).toBe('转发程序注入的输入');
-    expect(item.desc).toBe('关闭时，用本机控制其它设备时，本机其它程序注入的输入不转发至被控设备');
+    expect(item.desc).toBe('关闭后，本机其他程序模拟的按键和鼠标操作不会发送到受控设备。');
   } else expect(item.label).not.toBe('转发程序注入的输入');
   const found=searchSections('win','SendInput').get('input');
   expect(found==='all'||found?.has('forwardInjectedInput')).toBe(true);
@@ -58,7 +58,7 @@ it.each(['en','ja','ko','zh-Hans'])('shows default-off foreground capture only o
   const item=sectionsFor('win').flatMap(section=>section.items).find(item=>item.id==='takeForegroundOnLeave')!;
   if(language==='zh-Hans') {
     expect(item.label).toBe('指针离开时接管前台');
-    expect(item.desc).toBe('指针离开本机时，接管前台应用，避免本机运行读取物理按键的应用时，按键同时在两边生效。若部分应用在指针离开后行为异常，可关闭此开关。');
+    expect(item.desc).toBe('指针切换到其他设备时，让 Meldow 进入前台，避免本机应用同时响应按键。若应用表现异常，可关闭此项。');
   } else {
     expect(item.label).not.toBe('指针离开时接管前台');
     expect(item.desc).not.toContain('指针离开本机时');
@@ -175,7 +175,7 @@ describe('applicable independent permission rows', () => {
     setLanguage(language);
     const { container } = render(view({ ...initial, files: 'restart_required' }));
     const row = container.querySelector('[data-item="perm-files"]')!;
-    expect(row.textContent).toContain(language === 'en' ? 'File service is unavailable. Reopen Oink.' : '文件服务不可用，请重新打开 Oink');
+    expect(row.textContent).toContain(language === 'en' ? 'File service is unavailable. Reopen Meldow.' : '文件服务不可用，请重新打开 Meldow');
     expect(row.querySelector('button')).toBeNull();
   });
   it.each(['mac', 'win'] as const)('opens About from the General View button on %s', platform => {
@@ -187,7 +187,12 @@ describe('applicable independent permission rows', () => {
     expect(onAbout).toHaveBeenCalledOnce();
   });
 
-  it.each(['en', 'zh-Hans'] as const)('opens the crash report privacy notice without changing consent in %s', async language => {
+  it.each([
+    ['en', 'Privacy policy', 'Devices and sharing', 'Close'],
+    ['zh-Hans', '隐私政策', '设备组与共享', '关闭'],
+    ['ja', 'プライバシーポリシー', 'デバイスグループと共有', '閉じる'],
+    ['ko', '개인정보 처리방침', '기기 그룹 및 공유', '닫기'],
+  ] as const)('opens the crash report privacy notice without changing consent in %s', async (language, name, section, close) => {
     setLanguage(language);
     const open = vi.spyOn(shell, 'openUrl').mockResolvedValue();
     const set = vi.spyOn(prefs, 'set');
@@ -196,10 +201,18 @@ describe('applicable independent permission rows', () => {
       const canEdit = vi.spyOn(prefs, 'canEdit').mockReturnValue(editable);
       rerender(view());
       const row = container.querySelector('[data-item="crashReports"]')!;
-      const link = within(row as HTMLElement).getByRole('link', { name: language === 'en' ? 'Privacy policy' : '隐私政策' });
-      expect(link.getAttribute('href')).toBe('https://github.com/oinkvm/oink/blob/main/PRIVACY.md');
+      const link = within(row as HTMLElement).getByRole('button', { name });
       fireEvent.click(link);
-      await waitFor(() => expect(open).toHaveBeenCalledWith('https://github.com/oinkvm/oink/blob/main/PRIVACY.md'));
+      const notice = await within(document.body).findByRole('dialog', { name });
+      const content = within(notice).getByRole('article');
+      expect(content.getAttribute('lang')).toBe(language);
+      expect(within(content).getByRole('heading', {name:section})).toBeTruthy();
+      expect(within(content).getAllByRole('listitem')).toHaveLength(3);
+      expect(content.textContent).toContain('Meldow');
+      expect(within(content).queryByRole('link')).toBeNull();
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.click(within(notice).getByRole('button',{name:close}));
+      await waitFor(() => expect(within(document.body).queryByRole('dialog', {name})).toBeNull());
       expect(set).not.toHaveBeenCalled();
       canEdit.mockRestore();
     }
@@ -273,12 +286,13 @@ describe('applicable independent permission rows', () => {
 
 
 describe('settings actions', () => {
-  it.each(['en','zh-Hans'] as const)('opens Releases in %s', async language => {
+  it.each(['en','zh-Hans'] as const)('keeps manual update guidance in the app in %s', language => {
     setLanguage(language);
     const open = vi.spyOn(shell, 'openUrl').mockResolvedValue();
     const { container } = render(view());
-    fireEvent.click(container.querySelector('[data-item="version"] button')!);
-    await waitFor(() => expect(open).toHaveBeenCalledWith('https://github.com/oinkvm/oink/releases'));
+    expect(container.querySelector('[data-item="version"] button')?.textContent).toBe(language === 'en' ? 'Manual updates' : '手动更新');
+    expect(container.querySelector('[data-item="updates"]')?.textContent).toContain(language === 'en' ? 'Drag the Meldow installer' : '将本机适用的 Meldow 安装包拖入主窗口');
+    expect(open).not.toHaveBeenCalled();
     const input = container.querySelector('[data-item="logMaxMb"] input')!;
     expect(input.closest('.ok-input')?.textContent).toContain('MB');
     open.mockRestore();
@@ -320,10 +334,10 @@ describe('renamed setting search aliases',()=>{
 });
 
 it.each([
-  ['zh-Hans','长按 Esc 5 秒暂停全组共享','暂停全组共享','卸载 Oink…'],
-  ['en','Hold Esc for 5 seconds to pause group sharing','Pause group sharing','Uninstall Oink…'],
-  ['ja','Esc を 5 秒間長押ししてグループ全体の共有を一時停止','グループ全体の共有を一時停止','Oink をアンインストール…'],
-  ['ko','Esc 키를 5초간 길게 눌러 그룹 전체 공유 일시 정지','그룹 전체 공유 일시 정지','Oink 제거…'],
+  ['zh-Hans','长按 Esc 5 秒暂停全组共享','暂停全组共享','卸载 Meldow…'],
+  ['en','Hold Esc for 5 seconds to pause group sharing','Pause group sharing','Uninstall Meldow…'],
+  ['ja','Esc を 5 秒間長押ししてグループ全体の共有を一時停止','グループ全体の共有を一時停止','Meldow をアンインストール…'],
+  ['ko','Esc 키를 5초간 길게 눌러 그룹 전체 공유 일시 정지','그룹 전체 공유 일시 정지','Meldow 제거…'],
 ])('retains complete former names in %s',(lang,esc,pause,uninstall)=>{
   setLanguage(lang);
   for(const [query,id,section] of [[esc,'escStop','general'],[pause,'sc-pauseAll','shortcuts'],[uninstall,'uninstall','general']] as const){

@@ -14,11 +14,11 @@ import type { PermState } from '../settings/SettingsPage';
 import { useGrant } from '../settings/useGrant';
 
 const PERMS: Array<{ id: PermissionId; label: MessageKey; desc: MessageKey }> = [
-  { id: 'accessibility', label: '辅助功能', desc: '用于向本机注入键鼠事件' },
-  { id: 'input', label: '输入监控', desc: '用于控制其它设备' },
+  { id: 'accessibility', label: '辅助功能', desc: '允许组内设备用键鼠操作本机' },
+  { id: 'input', label: '输入监控', desc: '用本机键鼠控制组内其他设备' },
   { id: 'network', label: '本地网络', desc: '用于发现和连接局域网设备' },
-  { id: 'files', label: '文件提供服务', desc: '用于向本机粘贴和拖拽文件' },
-  { id: 'audio', label: '系统音频录制', desc: '用于转发音频到其它设备' },
+  { id: 'files', label: '文件提供服务', desc: '接收从组内设备粘贴或拖入的文件' },
+  { id: 'audio', label: '系统音频录制', desc: '将这台 Mac 的系统声音转发到音频出口' },
 ];
 
 // macOS only: Windows onboarding has no permissions page, launch at login is in Settings.
@@ -85,10 +85,10 @@ export function OnboardingPermissions({ preferences, perms, onGrant, onOpenSetti
         <div className="ob-col">
           <h1 className="ob-title ob-in">{tr('授予必要的系统权限')}</h1>
           <p className="ob-sub ob-in" style={{ '--d': '.05s' } as CSSProperties}>
-            {tr('Oink 需要依靠系统权限来实现共享功能，缺少权限会影响部分功能可用性。')}
+            {tr('按需为这台 Mac 授权。跳过的权限可稍后在 Meldow 设置中开启。')}
           </p>
           <Group className="ob-perms__card ob-in" style={{ '--d': '.1s' } as CSSProperties}>
-            <PermissionRow className="ob-perms__row" label={tr('开机自动启动')} description={tr('开机后静默启动 Oink')}>
+            <PermissionRow className="ob-perms__row" label={tr('开机自动启动')} description={tr('开机后静默启动 Meldow')}>
               <Switch aria-label={tr('开机自动启动')} checked={launch ?? false} disabled={launch === null || saving || preferences.launchStatus?.state === 'unavailable'} onChange={value => { touched.current = true; setLaunch(value); }} />
             </PermissionRow>
             {PERMS.filter(p => perms[p.id] !== 'not_required').map(p => (

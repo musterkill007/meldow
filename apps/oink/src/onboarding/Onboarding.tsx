@@ -6,9 +6,9 @@ import { FoldItem, NearbyRow, RefreshButton } from '../pairing/AddPanel';
 import { ManualSearch, PairBody } from '../pairing/PairDialog';
 import { Morph } from '../pairing/Morph';
 import { agent, useAgent } from '../api/store';
-import { shell } from '../api/client';
+import { PrivacyNotice } from '../settings/PrivacyNotice';
 import { pairingApi } from '../api/pairing';
-import { LANGUAGES, secondaryName, tr, trNodes, useLanguage } from '../i18n';
+import { LANGUAGES, secondaryName, tr, useLanguage } from '../i18n';
 import type { PrefsApi } from '../settings/prefs';
 import type { Pairing } from '../pairing/usePairing';
 import { useListPresence } from '../pairing/useListPresence';
@@ -24,8 +24,6 @@ import './onboarding.css';
 export type OnboardingStep = 'welcome' | 'perms' | 'telemetry' | 'connect';
 
 const EXIT_MS: Record<OnboardingStep, number> = { welcome: FLY_MS, perms: 260, telemetry: 260, connect: 260 };
-
-const PRIVACY_URL = 'https://github.com/oinkvm/oink/blob/main/PRIVACY.md';
 
 export interface OnboardingProps {
   platform: Platform;
@@ -93,7 +91,7 @@ export function Onboarding({ platform, pairing, perms, onGrant, onOpenSettings, 
   };
 
   return (
-    <div className="ob" data-platform={platform} data-step={step} data-leaving={leaving ? '' : undefined} role="region" aria-label={tr('欢迎使用 Oink')}>
+    <div className="ob" data-platform={platform} data-step={step} data-leaving={leaving ? '' : undefined} role="region" aria-label={tr('欢迎使用 Meldow')}>
       {step === 'welcome' && <Welcome leaving={exiting} version={version} preferences={preferences} onNext={next} />}
       {step === 'perms' && <OnboardingPermissions preferences={preferences} perms={perms} onGrant={onGrant} onOpenSettings={onOpenSettings} container={container} leaving={exiting} onDone={next} />}
       {step === 'telemetry' && <Telemetry leaving={exiting} preferences={preferences} onNext={next} />}
@@ -176,14 +174,16 @@ function Telemetry({ leaving, preferences, onNext }: {
     <section className="ob-page ob-telemetry" data-leaving={leaving ? '' : undefined}>
       <div className="ob-main">
         <div className="ob-col">
-          <h1 className="ob-title ob-in">{tr('帮助我们改进 Oink')}</h1>
+          <h1 className="ob-title ob-in">{tr('帮助我们改进 Meldow')}</h1>
           <Group className="ob-perms__card ob-telemetry__card ob-in" style={{ '--d': '.06s' } as CSSProperties}>
             <Row
               label={tr('上报崩溃记录和性能数据')}
               description={
                 <>
-                  {trNodes('崩溃和性能报告发送至 Sentry（欧盟数据中心），不含您的按键和个人信息，{0}',
-                    <a className="ob-a ok-focusable" href={PRIVACY_URL} target="_blank" rel="noreferrer" onClick={e => { e.preventDefault(); void shell.openUrl(PRIVACY_URL).catch(() => agent.fail('unavailable')); }}>{tr('查看隐私政策')}</a>)}
+                  {preferences.report?.configured === false || preferences.report?.delivery_disabled
+                    ? tr('此版本不会发送崩溃或性能报告。')
+                    : tr('仅在你同意后发送技术信息，不包含按键、屏幕或文件内容。')}{' '}
+                  <PrivacyNotice label={tr('查看隐私政策')}/>
                 </>
               }
             >
@@ -243,8 +243,8 @@ function Connect({ pairing, ready, leaving, onSkip, onFinish }: Pick<OnboardingP
               </div>
               <p className="ob-sub ob-pair__lead ob-in" style={{ '--d': '.04s' } as CSSProperties}>
                 {s!.dir === 'in'
-                  ? s!.source === 'request' ? tr('{0} 请求连接本机，输入对方屏幕上显示的 6 位配对码', s!.peer.name) : tr('输入对方屏幕上显示的 6 位配对码')
-                  : tr('在对方的 Oink 里输入下面的配对码')}
+                  ? s!.source === 'request' ? tr('「{0}」请求配对。请在本机输入该设备显示的 6 位配对码。', s!.peer.name) : tr('输入「{0}」显示的 6 位配对码。', s!.peer.name)
+                  : tr('在「{0}」上打开 Meldow，输入下方的配对码。', s!.peer.name)}
               </p>
               <div className="ob-in" style={{ '--d': '.08s' } as CSSProperties}>
                 <PairBody session={s!} pairing={pairing} />
@@ -252,9 +252,9 @@ function Connect({ pairing, ready, leaving, onSkip, onFinish }: Pick<OnboardingP
             </div>
           ) : (
             <>
-              <h1 className="ob-title ob-in">{tr('连接你的其他设备')}</h1>
+              <h1 className="ob-title ob-in">{tr('一套键鼠，控制多台电脑')}</h1>
               <p className="ob-sub ob-in" style={{ '--d': '.05s' } as CSSProperties}>
-                {tr('在另一台电脑上启动 Oink 完成配对，搜索不到时，检查双方的网络和防火墙配置，或尝试手动输入 IP 连接')}
+                {tr('在同一局域网的电脑上分别打开 Meldow，逐台配对。找不到设备时，检查网络和防火墙，或输入 IP 地址。')}
               </p>
               <div className="ob-devs-wrap ob-in" style={{ '--d': '.1s' } as CSSProperties}>
                 <NearbyList pairing={pairing} />
