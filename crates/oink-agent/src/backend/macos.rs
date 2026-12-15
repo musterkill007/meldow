@@ -27,7 +27,7 @@ fn status_icon(look: crate::tray::TrayLook) -> Retained<NSImage> {
         image.addRepresentation(&rep);
     }
     image.setTemplate(true);
-    image.setAccessibilityDescription(Some(&NSString::from_str("Oink")));
+    image.setAccessibilityDescription(Some(&NSString::from_str("Meldow")));
     image
 }
 
@@ -78,7 +78,7 @@ fn ui_helper_identifier(entry: &std::path::Path) -> std::io::Result<Retained<NSS
         .parent()
         .and_then(std::path::Path::parent)
         .ok_or_else(|| std::io::Error::other("application Contents unavailable"))?;
-    let helper = contents.join("Helpers/Oink.app");
+    let helper = contents.join("Helpers/Meldow.app");
     let path = helper
         .to_str()
         .ok_or_else(|| std::io::Error::other("UI helper path is not UTF-8"))?;
@@ -444,10 +444,10 @@ mod tests {
     fn helper_bundle(identifier: Option<&str>) -> (tempfile::TempDir, std::path::PathBuf) {
         let root = tempfile::tempdir().unwrap();
         let contents = root.path().join("Host.app/Contents");
-        let helper = contents.join("Helpers/Oink.app/Contents");
+        let helper = contents.join("Helpers/Meldow.app/Contents");
         std::fs::create_dir_all(helper.join("MacOS")).unwrap();
         std::fs::create_dir_all(contents.join("MacOS")).unwrap();
-        std::fs::write(helper.join("MacOS/oink"), b"").unwrap();
+        std::fs::write(helper.join("MacOS/meldow"), b"").unwrap();
         let identifier = identifier
             .map(|value| format!("<key>CFBundleIdentifier</key><string>{value}</string>"))
             .unwrap_or_default();
@@ -455,18 +455,18 @@ mod tests {
             helper.join("Info.plist"),
             format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
-                 <key>CFBundleExecutable</key><string>oink</string>\
+                 <key>CFBundleExecutable</key><string>meldow</string>\
                  <key>CFBundlePackageType</key><string>APPL</string>{identifier}</dict></plist>"
             ),
         )
         .unwrap();
-        (root, contents.join("MacOS/oink-backend"))
+        (root, contents.join("MacOS/meldow-backend"))
     }
 
     #[test]
     fn activation_identity_comes_from_the_shipped_ui_helper() {
         objc2::rc::autoreleasepool(|_| {
-            for expected in ["com.hachiwii.oink.ui", "com.musterkill007.oinkv.test.ui"] {
+            for expected in ["app.meldow.workspace.ui", "app.meldow.workspace.development.ui"] {
                 let (_root, entry) = helper_bundle(Some(expected));
                 assert_eq!(super::ui_helper_identifier(&entry).unwrap().to_string(), expected);
             }
@@ -481,7 +481,7 @@ mod tests {
                 assert!(super::ui_helper_identifier(&entry).is_err());
             }
             let root = tempfile::tempdir().unwrap();
-            assert!(super::ui_helper_identifier(&root.path().join("Host.app/Contents/MacOS/oink-backend")).is_err());
+            assert!(super::ui_helper_identifier(&root.path().join("Host.app/Contents/MacOS/meldow-backend")).is_err());
         });
     }
 
@@ -510,7 +510,7 @@ mod tests {
                         assert_eq!(rep.size(), objc2_foundation::NSSize::new(16.0, 16.0));
                     }
                     assert_eq!(image.size(), objc2_foundation::NSSize::new(16.0, 16.0));
-                    assert_eq!(image.accessibilityDescription().unwrap().to_string(), "Oink");
+                    assert_eq!(image.accessibilityDescription().unwrap().to_string(), "Meldow");
                 }
             }
         });

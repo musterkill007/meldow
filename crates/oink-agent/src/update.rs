@@ -679,7 +679,7 @@ fn close_mac_clients(token: &Prepared, parent: &Path) -> Result<mac_provider::Su
     // Sparkle 2.9.6 SUPlainInstaller swaps/renames the bundle and waits for its
     // target host itself. Other users, CLI commands and manager invocations are
     // not replacement blockers. Close our UI by its existing event contract.
-    let provider = mac_provider::Suspension::prepare(parent.join("oink-file-provider"), token.expires, &|| {
+    let provider = mac_provider::Suspension::prepare(parent.join("meldow-file-provider"), token.expires, &|| {
         token.validate().is_ok()
     })?;
     token.node.emit(ApiEvent::ExitForUpdate);
@@ -839,10 +839,10 @@ mod tests {
             }
         }
         let directory = tempfile::tempdir().unwrap();
-        let parent = directory.path().join("Oink.app/Contents/MacOS");
+        let parent = directory.path().join("Meldow.app/Contents/MacOS");
         std::fs::create_dir_all(&parent).unwrap();
         let parent = parent.canonicalize().unwrap();
-        let image = parent.join("oink-agent");
+        let image = parent.join("meldow-agent");
         let source = directory.path().join("child.c");
         std::fs::write(
             &source,
@@ -877,7 +877,7 @@ mod tests {
             assert!(Instant::now() < started, "test child did not start");
             std::thread::sleep(Duration::from_millis(1));
         }
-        let manager = parent.join("oink-file-provider");
+        let manager = parent.join("meldow-file-provider");
         std::fs::write(&manager, "#!/bin/sh\necho '[]'\n").unwrap();
         std::fs::set_permissions(&manager, std::fs::Permissions::from_mode(0o700)).unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();

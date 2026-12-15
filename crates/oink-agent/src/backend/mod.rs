@@ -61,8 +61,8 @@ pub(crate) fn node() -> ApiResult<Node> {
 }
 
 /// `CFBundleExecutable` of the macOS bundle: the backend.
-pub const MAC_BACKEND_EXECUTABLE: &str = "oink-backend";
-/// Started by "reopen Oink": wait for the previous instance to release its single
+pub const MAC_BACKEND_EXECUTABLE: &str = "meldow-backend";
+/// Started by "reopen Meldow": wait for the previous instance to release its single
 /// instance lock, then start as if opened by the user.
 pub const REOPEN_FLAG: &str = "--reopen";
 
@@ -73,7 +73,7 @@ pub enum Launch {
     Login,
     /// By the user: show the main window.
     User,
-    /// By "reopen Oink".
+    /// By "reopen Meldow".
     Reopen,
 }
 
@@ -231,7 +231,7 @@ fn deliver_ui(event: ApiEvent) -> std::io::Result<()> {
         .parent()
         .and_then(std::path::Path::parent)
         .ok_or_else(|| std::io::Error::other("application Contents unavailable"))?;
-    let helper = contents.join("Helpers/Oink.app");
+    let helper = contents.join("Helpers/Meldow.app");
     if running {
         if opens_window(&event) {
             // A resident helper needs a LaunchServices activation request as
@@ -276,7 +276,7 @@ fn ui_launch_command(
     // window leaves Regular UI inactive behind the previous app on macOS 26.6.2.
     // A foreground launch lets LaunchServices transfer activation to the helper;
     // panel starts retain LSUIElement/Accessory without creating a normal window.
-    let mut home = std::ffi::OsString::from("OINK_HOME=");
+    let mut home = std::ffi::OsString::from("MELDOW_HOME=");
     home.push(data_dir);
     let mut command = std::process::Command::new("/usr/bin/open");
     if new_instance {
@@ -339,7 +339,7 @@ pub fn reopen() -> ApiResult<()> {
     {
         let _ = node;
         Err(ApiError::Unsupported {
-            message: "这个平台不支持重新打开 Oink".into(),
+            message: "这个平台不支持重新打开 Meldow".into(),
         })
     }
 }
@@ -444,7 +444,7 @@ mod startup_tests {
     #[test]
     fn only_panel_launches_suppress_launchservices_activation() {
         let dir = tempfile::tempdir().unwrap();
-        let helper = dir.path().join("Oink.app");
+        let helper = dir.path().join("Meldow.app");
         for foreground in [false, true] {
             let command = ui_launch_command(&helper, dir.path(), foreground, true);
             assert_eq!(command.get_program(), "/usr/bin/open");
@@ -453,7 +453,7 @@ mod startup_tests {
             assert!(args.contains(&helper.as_os_str()));
             assert_eq!(args.contains(&std::ffi::OsStr::new("-g")), !foreground);
             assert_eq!(args.contains(&std::ffi::OsStr::new("--background")), !foreground);
-            assert!(args.contains(&std::ffi::OsStr::new("OINK_LAUNCHED_AT_LOGIN=0")));
+            assert!(args.contains(&std::ffi::OsStr::new("MELDOW_LAUNCHED_AT_LOGIN=0")));
         }
     }
 
@@ -461,7 +461,7 @@ mod startup_tests {
     #[test]
     fn reopening_a_resident_helper_uses_launchservices_without_creating_another_instance() {
         let dir = tempfile::tempdir().unwrap();
-        let helper = dir.path().join("Oink.app");
+        let helper = dir.path().join("Meldow.app");
         let command = ui_launch_command(&helper, dir.path(), true, false);
         let args: Vec<_> = command.get_args().collect();
         assert!(args.contains(&helper.as_os_str()));

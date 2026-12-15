@@ -1105,7 +1105,7 @@ fn generic_cli_process_calls_api_and_streams_json_events() {
     let invoke = |args: &[&str]| {
         let result = Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
             .args(args)
-            .env("OINK_HOME", dir.path())
+            .env("MELDOW_HOME", dir.path())
             .output()
             .unwrap();
         assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
@@ -1117,7 +1117,7 @@ fn generic_cli_process_calls_api_and_streams_json_events() {
     let mut events = EventProcess(
         Command::new(env!("CARGO_BIN_EXE_meldow-agent"))
             .arg("events")
-            .env("OINK_HOME", dir.path())
+            .env("MELDOW_HOME", dir.path())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()

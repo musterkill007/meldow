@@ -33,7 +33,7 @@ impl Listener {
         }
         // Darwin sun_path is only 104 bytes. The socket itself lives in the data
         // directory; a private short-lived symlink gives bind/connect a short
-        // lookup path, even with a long home or OINK_HOME. No global chdir/umask.
+        // lookup path, even with a long home or MELDOW_HOME. No global chdir/umask.
         let alias = tempfile::Builder::new().prefix("oi-").tempdir_in("/tmp")?;
         std::os::unix::fs::symlink(std::fs::canonicalize(&directory)?, alias.path().join("d"))?;
         let name = format!("{role}-{}.sock", owner.owner.nonce);

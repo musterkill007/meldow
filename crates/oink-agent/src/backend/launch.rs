@@ -206,7 +206,7 @@ pub fn reopen_entry(entry: &Path, data_dir: &Path) -> std::io::Result<()> {
         spawn_detached(
             Command::new(entry)
                 .arg(super::REOPEN_FLAG)
-                .env("OINK_HOME", data_dir)
+                .env("MELDOW_HOME", data_dir)
                 .env_remove(oink_autostart::LOGIN_LAUNCH_ENV),
         )?;
         Ok(())
@@ -218,7 +218,7 @@ pub fn reopen_entry(entry: &Path, data_dir: &Path) -> std::io::Result<()> {
 /// and clear the login-item marker so the main window appears.
 #[cfg(target_os = "macos")]
 pub(crate) fn mac_reopen_command(bundle: &Path, data_dir: &Path) -> Command {
-    let mut home = std::ffi::OsString::from("OINK_HOME=");
+    let mut home = std::ffi::OsString::from("MELDOW_HOME=");
     home.push(data_dir);
     let mut command = Command::new("/usr/bin/open");
     command

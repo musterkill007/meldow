@@ -54,7 +54,7 @@ fn every_role_drains_final_failure_and_panic_before_process_exit() {
             let dir = tempfile::tempdir().unwrap();
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "logs::exit_tests::role_exit_fixture", "--nocapture"])
-                .env("OINK_HOME", dir.path())
+                .env("MELDOW_HOME", dir.path())
                 .env("OINK_LOG_EXIT_FIXTURE", mode)
                 .env("OINK_LOG_ROLE", role)
                 .output()

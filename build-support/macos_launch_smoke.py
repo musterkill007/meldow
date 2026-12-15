@@ -12,7 +12,7 @@ def launch_smoke(backend, seconds=10, environment=None):
     env = dict(os.environ if environment is None else environment)
     with tempfile.TemporaryDirectory(prefix='oink-launch-smoke-') as directory:
         home = Path(directory)
-        env['OINK_HOME'] = str(home)
+        env['MELDOW_HOME'] = str(home)
         # Development builds also support an IPC env override. Ignore inherited
         # overrides so both debug and release smoke use port 0, never the user host.
         env.pop('OINK_IPC_PORT', None)

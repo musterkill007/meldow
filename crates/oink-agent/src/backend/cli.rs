@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::api::{ApiEvent, Request};
 use crate::ipc::{Client, Endpoint, Envelope};
 
-/// `oink-agent call <method> [json-params]`: call any API method by name. `method` and
+/// `meldow-agent call <method> [json-params]`: call any API method by name. `method` and
 /// `params` form an `api::Request` (`{"method": …, "params": …}`); the reply is printed
 /// as JSON. Unknown method or malformed parameters are an error before anything is sent.
 pub fn call(data_dir: &Path, method: &str, params: Option<&str>) -> anyhow::Result<serde_json::Value> {
@@ -20,7 +20,7 @@ pub fn call(data_dir: &Path, method: &str, params: Option<&str>) -> anyhow::Resu
     Client::connect(data_dir)?.call(request)
 }
 
-/// `oink-agent events`: subscribe and print every `ApiEvent` as one JSON line until the
+/// `meldow-agent events`: subscribe and print every `ApiEvent` as one JSON line until the
 /// backend goes away or the process is interrupted.
 pub fn events(data_dir: &Path, out: &mut dyn std::io::Write) -> anyhow::Result<()> {
     let endpoint = Endpoint::read(data_dir)?;
@@ -61,7 +61,7 @@ pub fn events(data_dir: &Path, out: &mut dyn std::io::Write) -> anyhow::Result<(
     }
 }
 
-/// `oink-agent reopen`: does not use `AgentApi::reopen_oink`. Ask the backend to stop,
+/// `meldow-agent reopen`: does not use `AgentApi::reopen_oink`. Ask the backend to stop,
 /// wait for it to exit, then start the entry process (macOS: the backend; Windows: the
 /// tray-and-UI process without the autostart flag, which starts the backend). Works on
 /// Windows when no tray-and-UI process is running.
@@ -69,7 +69,7 @@ pub fn reopen(data_dir: &Path) -> anyhow::Result<()> {
     let executable = std::env::current_exe()?;
     let parent = executable.parent().ok_or_else(|| anyhow::anyhow!("找不到应用目录"))?;
     let entry = parent.join(if cfg!(windows) {
-        "oink.exe"
+        "meldow.exe"
     } else {
         super::MAC_BACKEND_EXECUTABLE
     });

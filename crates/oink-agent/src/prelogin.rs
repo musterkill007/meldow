@@ -2,12 +2,12 @@
 //! login and its identity snapshot export, and the SYSTEM pre-login entry.
 //!
 //! - Launch at login has two layers ([`oink_autostart::set_enabled`]). The machine
-//!   layer here talks to `OinkInput` over this session's launch pipe; claiming
+//!   layer here talks to `MeldowInput` over this session's launch pipe; claiming
 //!   the identity runs the installed CLI through UAC.
 //! - While this user owns the machine identity, the backend exports `device.key`,
 //!   the group state and the routing records to the service after group changes,
 //!   settings edits and at normal exit. The service rejects non-owners.
-//! - `oink.exe --prelogin` runs [`run`]: entry checks, a fresh working copy of
+//! - `meldow.exe --prelogin` runs [`run`]: entry checks, a fresh working copy of
 //!   the snapshot, machine-level roots, then the [`crate::node::Profile::Prelogin`]
 //!   Node without IPC, tray or UI.
 use crate::node::Node;
@@ -246,14 +246,14 @@ mod windows {
     }
 }
 
-/// `oink.exe --prelogin`: returns the process exit code.
+/// `meldow.exe --prelogin`: returns the process exit code.
 #[cfg(windows)]
 pub fn run() -> u8 {
     match run_checked() {
         Ok(()) => 0,
         Err(error) => {
             tracing::error!("pre-login backend failed: {error:#}");
-            eprintln!("Oink pre-login backend: {error:#}");
+            eprintln!("Meldow pre-login backend: {error:#}");
             1
         }
     }

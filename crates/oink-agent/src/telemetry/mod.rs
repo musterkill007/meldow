@@ -314,7 +314,7 @@ impl Owner {
             // Installing the native filter does not arm a panic upload capsule.
             oink_crash::capsule::Capture::install();
             *slot = oink_crash::collector::Collector::start_with_local(
-                &parent.join("oink-crash-collector.exe"),
+                &parent.join("meldow-crash-collector.exe"),
                 &self.dir.join("raw"),
                 consent,
                 self.ingress.build,

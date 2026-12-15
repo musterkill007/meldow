@@ -172,7 +172,7 @@ impl UiCapture {
         {
             oink_crash::capsule::Capture::install();
             self.collector = oink_crash::collector::Collector::start_with_local(
-                &parent.join("oink-crash-collector.exe"),
+                &parent.join("meldow-crash-collector.exe"),
                 &self.dir.join("raw/ui"),
                 super::native_consent(status.consent, status.configured),
                 self.build,

@@ -5,7 +5,7 @@ fn main() -> std::process::ExitCode {
 
 fn run() -> std::process::ExitCode {
     if let Err(error) = oink_foundation::process::initialize_priority() {
-        eprintln!("Oink process priority initialization failed: {error}");
+        eprintln!("Meldow process priority initialization failed: {error}");
         return std::process::ExitCode::FAILURE;
     }
     #[cfg(target_os = "macos")]

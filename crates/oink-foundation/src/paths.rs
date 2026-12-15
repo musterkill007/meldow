@@ -1,4 +1,4 @@
-//! Platform storage roots. `OINK_HOME` isolates all roots for a local test instance.
+//! Platform storage roots. `MELDOW_HOME` isolates all roots for a local test instance.
 //!
 //! A process entry may instead pass its roots explicitly with
 //! [`StoragePaths::set_process_roots`] before any storage is touched. The
@@ -26,14 +26,14 @@ pub struct StoragePaths {
 impl StoragePaths {
     pub fn macos(home: &Path) -> Self {
         Self {
-            data: home.join("Library/Application Support/Oink"),
-            cache: home.join("Library/Caches/com.hachiwii.oink"),
-            logs: home.join("Library/Logs/Oink"),
+            data: home.join("Library/Application Support/Meldow Workspace"),
+            cache: home.join("Library/Caches/app.meldow.workspace"),
+            logs: home.join("Library/Logs/Meldow Workspace"),
         }
     }
 
     pub fn windows(local_app_data: &Path) -> Self {
-        Self::isolated(local_app_data.join("Oink"))
+        Self::isolated(local_app_data.join("Meldow Workspace"))
     }
 
     pub fn isolated(data: PathBuf) -> Self {
@@ -46,7 +46,7 @@ impl StoragePaths {
 
     /// Fix this process's roots once, before any storage access. Later
     /// [`Self::current`] calls (and `data_dir`/`log_dir`/`cache_dir`) return
-    /// these roots; neither `OINK_HOME` nor the account's platform folders are read.
+    /// these roots; neither `MELDOW_HOME` nor the account's platform folders are read.
     pub fn set_process_roots(roots: Self) -> Result<(), RootsAlreadySet> {
         PROCESS_ROOTS.set(roots).map_err(|_| RootsAlreadySet)
     }
@@ -65,7 +65,7 @@ impl StoragePaths {
 
     fn environment() -> Self {
         let defaults = Self::platform();
-        match std::env::var_os("OINK_HOME") {
+        match std::env::var_os("MELDOW_HOME") {
             Some(path) if Path::new(&path) != defaults.data => Self::isolated(path.into()),
             _ => defaults,
         }
@@ -91,7 +91,7 @@ impl StoragePaths {
                 std::env::var_os(key)
                     .map(PathBuf::from)
                     .unwrap_or_else(|| home.join(fallback))
-                    .join("oink")
+                    .join("meldow-workspace")
             };
             Self {
                 data: root("XDG_DATA_HOME", ".local/share"),
@@ -124,11 +124,11 @@ mod tests {
     fn platform_roots_are_separate() {
         let home = Path::new("user");
         let mac = StoragePaths::macos(home);
-        assert_eq!(mac.data, home.join("Library/Application Support/Oink"));
-        assert_eq!(mac.cache, home.join("Library/Caches/com.hachiwii.oink"));
-        assert_eq!(mac.logs, home.join("Library/Logs/Oink"));
+        assert_eq!(mac.data, home.join("Library/Application Support/Meldow Workspace"));
+        assert_eq!(mac.cache, home.join("Library/Caches/app.meldow.workspace"));
+        assert_eq!(mac.logs, home.join("Library/Logs/Meldow Workspace"));
         let win = StoragePaths::windows(Path::new("local"));
-        assert_eq!(win.data, Path::new("local/Oink"));
+        assert_eq!(win.data, Path::new("local/Meldow Workspace"));
         assert_eq!(win.cache, win.data.join("Cache"));
         assert_eq!(win.logs, win.data.join("Logs"));
     }
@@ -137,14 +137,14 @@ mod tests {
     fn explicit_process_roots_replace_environment_and_platform_roots() {
         // The only test in this binary that fixes process roots: run it in a
         // child process so other tests keep the environment-derived defaults.
-        if std::env::var_os("OINK_PATHS_CHILD").is_none() {
+        if std::env::var_os("MELDOW_PATHS_CHILD").is_none() {
             let status = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "paths::tests::explicit_process_roots_replace_environment_and_platform_roots",
                     "--exact",
                 ])
-                .env("OINK_PATHS_CHILD", "1")
-                .env("OINK_HOME", "ignored-home")
+                .env("MELDOW_PATHS_CHILD", "1")
+                .env("MELDOW_HOME", "ignored-home")
                 .status()
                 .unwrap();
             assert!(status.success());

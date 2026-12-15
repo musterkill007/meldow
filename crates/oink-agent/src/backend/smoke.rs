@@ -12,15 +12,15 @@ use oink_input::{
 };
 
 pub(super) fn network() -> anyhow::Result<oink_network::NetworkConfig> {
-    let home = std::env::var_os("OINK_HOME").ok_or_else(|| anyhow::anyhow!("launch smoke requires OINK_HOME"))?;
+    let home = std::env::var_os("MELDOW_HOME").ok_or_else(|| anyhow::anyhow!("launch smoke requires MELDOW_HOME"))?;
     let home = Path::new(&home);
     anyhow::ensure!(
         home.is_absolute() && home.is_dir(),
-        "launch smoke requires an absolute, empty OINK_HOME directory"
+        "launch smoke requires an absolute, empty MELDOW_HOME directory"
     );
     anyhow::ensure!(
         std::fs::read_dir(home)?.next().is_none(),
-        "launch smoke requires an empty OINK_HOME directory"
+        "launch smoke requires an empty MELDOW_HOME directory"
     );
     Ok(oink_network::NetworkConfig {
         data_dir: home.to_path_buf(),

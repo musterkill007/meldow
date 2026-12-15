@@ -23,9 +23,9 @@ use oink_display::layout::Layout;
 use oink_foundation::{DeviceId, Point, Rect};
 
 #[derive(Parser, Debug)]
-#[command(name = "oink-agent", version = env!("OINK_RELEASE_VERSION"), about = "Oink 服务进程（无界面）")]
+#[command(name = "meldow-agent", version = env!("OINK_RELEASE_VERSION"), about = "Meldow 服务进程（无界面）")]
 struct Cli {
-    /// 数据目录（默认按系统；也可用环境变量 OINK_HOME）。
+    /// 数据目录（默认按系统；也可用环境变量 MELDOW_HOME）。
     #[arg(long, global = true)]
     home: Option<PathBuf>,
     #[command(subcommand)]
@@ -128,7 +128,7 @@ enum Cmd {
     },
     /// 总览：本机、设备组、共享状态、焦点、提醒。
     Status,
-    /// Quit Oink and wait for its backend, UI windows and panels to exit.
+    /// Quit Meldow and wait for its backend, UI windows and panels to exit.
     Stop,
     /// 本组成员与附近逐设备列表；独立设备的 group 为 null。
     Devices,
@@ -327,7 +327,7 @@ fn main_inner() -> ExitCode {
 }
 
 fn execute() -> anyhow::Result<ExitCode> {
-    oink_foundation::process::initialize_priority().context("Oink process priority initialization failed")?;
+    oink_foundation::process::initialize_priority().context("Meldow process priority initialization failed")?;
     #[cfg(windows)]
     if let Some(code) = oink_input::dispatch_raw_clip_guard() {
         return Ok(code);
@@ -339,7 +339,7 @@ fn execute() -> anyhow::Result<ExitCode> {
             return Ok(ExitCode::from(error.exit_code() as u8));
         }
     };
-    // The elevated installer must not read/write the user's Oink state or start
+    // The elevated installer must not read/write the user's Meldow state or start
     // networking, logging, desktop backends or ordinary CLI configuration.
     #[cfg(windows)]
     if let Cmd::CompleteMicrophoneInstallation { action, token } = &cli.cmd {
@@ -347,7 +347,7 @@ fn execute() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     // Same: the elevated claim sends one request over the launch pipe and never
-    // reads the user's Oink state.
+    // reads the user's Meldow state.
     #[cfg(windows)]
     if let Cmd::PreloginClaim = &cli.cmd {
         oink_winsvc::prelogin::claim()?;
@@ -355,7 +355,7 @@ fn execute() -> anyhow::Result<ExitCode> {
     }
     if let Some(home) = &cli.home {
         // SAFETY: 单线程启动阶段，尚未创建其他线程。
-        unsafe { std::env::set_var("OINK_HOME", home) };
+        unsafe { std::env::set_var("MELDOW_HOME", home) };
     }
     #[cfg(target_os = "macos")]
     let replacing = matches!(cli.cmd, Cmd::CompleteLocalUpdate { .. });
@@ -704,7 +704,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Cmd::Stop => {
             anyhow::ensure!(
                 oink_agent::host::stop_service(&oink_foundation::paths::data_dir(), Duration::from_secs(10))?,
-                "Oink processes did not exit within 10 seconds"
+                "Meldow processes did not exit within 10 seconds"
             );
             print(&serde_json::Value::Null)?;
         }
@@ -749,7 +749,7 @@ fn run_service() -> anyhow::Result<()> {
     let host = AgentHost::start_platform()?;
     let info = host.node().link_config()?.local_facts();
     cli_output::stderr(format_args!(
-        "oink-agent 运行中：{}（{}），监听地址 {}。Ctrl-C 退出",
+        "meldow-agent 运行中：{}（{}），监听地址 {}。Ctrl-C 退出",
         info.name()?.0,
         host.node().id().short(),
         host.node().links()?.local_addr()
@@ -783,7 +783,7 @@ fn run_service() -> anyhow::Result<()> {
     let dir = oink_foundation::paths::data_dir();
     anyhow::ensure!(
         oink_agent::instance::is_running(&dir) != Some(true),
-        "Oink 后台已在运行"
+        "Meldow 后台已在运行"
     );
     let pid = oink_winsvc::backend::start_in(&dir, &std::env::current_dir()?)?;
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
@@ -797,7 +797,7 @@ fn run_service() -> anyhow::Result<()> {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    cli_output::stderr(format_args!("Oink UIAccess 后台运行中（PID {pid}）。Ctrl-C 退出"))?;
+    cli_output::stderr(format_args!("Meldow UIAccess 后台运行中（PID {pid}）。Ctrl-C 退出"))?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -948,7 +948,7 @@ mod tests {
     #[test]
     fn placeholder_pool_cli_accepts_status_on_off_without_other_controls() {
         for (arg, expected) in [("status", 0), ("on", 1), ("off", 2)] {
-            let cli = Cli::try_parse_from(["oink-agent", "file-provider", "placeholder-pool", arg]).unwrap();
+            let cli = Cli::try_parse_from(["meldow-agent", "file-provider", "placeholder-pool", arg]).unwrap();
             let Cmd::FileProvider {
                 cmd: FileProviderCmd::PlaceholderPool { cmd: Some(command) },
             } = cli.cmd
@@ -965,48 +965,50 @@ mod tests {
             );
         }
         assert!(matches!(
-            Cli::try_parse_from(["oink-agent", "file-provider", "placeholder-pool"])
+            Cli::try_parse_from(["meldow-agent", "file-provider", "placeholder-pool"])
                 .unwrap()
                 .cmd,
             Cmd::FileProvider {
                 cmd: FileProviderCmd::PlaceholderPool { cmd: None }
             }
         ));
-        assert!(Cli::try_parse_from(["oink-agent", "file-provider", "placeholder-pool", "maybe"]).is_err());
+        assert!(Cli::try_parse_from(["meldow-agent", "file-provider", "placeholder-pool", "maybe"]).is_err());
     }
 
     #[test]
     fn retired_mac_scroll_experiment_is_not_a_command() {
-        assert!(Cli::try_parse_from(["oink-agent", "test-mac-scroll"]).is_err());
+        assert!(Cli::try_parse_from(["meldow-agent", "test-mac-scroll"]).is_err());
     }
     #[test]
     fn accept_contacts_cli_parses_query_and_on_off() {
         assert!(matches!(
-            Cli::try_parse_from(["oink-agent", "accept-contacts"]).unwrap().cmd,
+            Cli::try_parse_from(["meldow-agent", "accept-contacts"]).unwrap().cmd,
             Cmd::AcceptContacts { state: None }
         ));
         for (arg, expected) in [("on", true), ("off", false)] {
             let Cmd::AcceptContacts { state: Some(state) } =
-                Cli::try_parse_from(["oink-agent", "accept-contacts", arg]).unwrap().cmd
+                Cli::try_parse_from(["meldow-agent", "accept-contacts", arg])
+                    .unwrap()
+                    .cmd
             else {
                 panic!("wrong command");
             };
             assert_eq!(matches!(state, OnOff::On), expected);
         }
-        assert!(Cli::try_parse_from(["oink-agent", "accept-contacts", "maybe"]).is_err());
+        assert!(Cli::try_parse_from(["meldow-agent", "accept-contacts", "maybe"]).is_err());
     }
     #[test]
     fn trail_duration_cli_parses_query_range_and_rejects_invalid_values() {
         for ms in ["100", "270", "10000", "60000"] {
-            let cmd = Cli::try_parse_from(["oink-agent", "trail-duration", ms]).unwrap().cmd;
+            let cmd = Cli::try_parse_from(["meldow-agent", "trail-duration", ms]).unwrap().cmd;
             assert!(matches!(cmd, Cmd::TrailDuration { ms: Some(value) } if value == ms.parse::<u32>().unwrap()));
         }
         assert!(matches!(
-            Cli::try_parse_from(["oink-agent", "trail-duration"]).unwrap().cmd,
+            Cli::try_parse_from(["meldow-agent", "trail-duration"]).unwrap().cmd,
             Cmd::TrailDuration { ms: None }
         ));
         for ms in ["0", "99", "60001", "-1", "1.5", "abc"] {
-            assert!(Cli::try_parse_from(["oink-agent", "trail-duration", ms]).is_err());
+            assert!(Cli::try_parse_from(["meldow-agent", "trail-duration", ms]).is_err());
         }
     }
 
@@ -1016,7 +1018,7 @@ mod tests {
             ("hz125", api::EventFrequency::Hz125),
             ("unlimited", api::EventFrequency::Unlimited),
         ] {
-            let cli = Cli::try_parse_from(["oink-agent", "motion-frequency", value]).unwrap();
+            let cli = Cli::try_parse_from(["meldow-agent", "motion-frequency", value]).unwrap();
             let Cmd::MotionFrequency {
                 frequency: Some(frequency),
             } = cli.cmd
@@ -1026,10 +1028,10 @@ mod tests {
             assert_eq!(api::EventFrequency::from(frequency), expected);
         }
         assert!(matches!(
-            Cli::try_parse_from(["oink-agent", "motion-frequency"]).unwrap().cmd,
+            Cli::try_parse_from(["meldow-agent", "motion-frequency"]).unwrap().cmd,
             Cmd::MotionFrequency { frequency: None }
         ));
-        assert!(Cli::try_parse_from(["oink-agent", "motion-frequency", "hz500"]).is_err());
+        assert!(Cli::try_parse_from(["meldow-agent", "motion-frequency", "hz500"]).is_err());
     }
 }
 
@@ -1043,18 +1045,21 @@ mod diagnostics_cli_tests {
     #[test]
     fn save_defaults_to_thirty_and_parses_all_or_positive_minutes() {
         for (args, expected) in [
-            (vec!["oink-agent", "diagnostics", "save"], Some(30)),
-            (vec!["oink-agent", "diagnostics", "save", "--all"], None),
-            (vec!["oink-agent", "diagnostics", "save", "--last", "1440"], Some(1440)),
+            (vec!["meldow-agent", "diagnostics", "save"], Some(30)),
+            (vec!["meldow-agent", "diagnostics", "save", "--all"], None),
+            (
+                vec!["meldow-agent", "diagnostics", "save", "--last", "1440"],
+                Some(1440),
+            ),
         ] {
             let cli = Cli::try_parse_from(args).unwrap();
             assert!(
                 matches!(cli.cmd, Cmd::Diagnostics { cmd: DiagnosticsCmd::Save { last, all } } if manual_save_minutes(last, all) == expected)
             );
         }
-        assert!(Cli::try_parse_from(["oink-agent", "diagnostics", "save", "--all", "--last", "30"]).is_err());
+        assert!(Cli::try_parse_from(["meldow-agent", "diagnostics", "save", "--all", "--last", "30"]).is_err());
         for value in ["0", "-1", "1.5", "4294967296"] {
-            assert!(Cli::try_parse_from(["oink-agent", "diagnostics", "save", "--last", value]).is_err());
+            assert!(Cli::try_parse_from(["meldow-agent", "diagnostics", "save", "--last", value]).is_err());
         }
     }
 }
@@ -1067,10 +1072,10 @@ mod product_boundary {
     #[test]
     fn cli_version_uses_the_compiled_release_label() {
         assert_eq!(Cli::command().get_version(), Some(env!("OINK_RELEASE_VERSION")));
-        let output = Cli::try_parse_from(["oink-agent", "--version"])
+        let output = Cli::try_parse_from(["meldow-agent", "--version"])
             .unwrap_err()
             .to_string();
-        assert_eq!(output, format!("oink-agent {}\n", env!("OINK_RELEASE_VERSION")));
+        assert_eq!(output, format!("meldow-agent {}\n", env!("OINK_RELEASE_VERSION")));
     }
 
     #[test]

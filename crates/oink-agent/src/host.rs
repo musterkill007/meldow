@@ -1,6 +1,6 @@
 //! Owns the Tokio runtime, sharing Node, process lock and local IPC listener.
 //! The Mac application host keeps these independent of its UI helper. On
-//! Windows the SYSTEM launch broker creates the user-session `oink --service`
+//! Windows the SYSTEM launch broker creates the user-session `meldow --service`
 //! backend; the normal-user tray is an IPC client. Shutdown ends subscriptions
 //! before releasing native resources and process ownership.
 
@@ -17,7 +17,7 @@ use crate::node::{Node, NodeOptions};
 fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .thread_name("oink-agent")
+        .thread_name("meldow-agent")
         .build()
 }
 
@@ -103,8 +103,8 @@ impl std::fmt::Debug for AgentHost {
 }
 
 impl AgentHost {
-    /// 本机平台 backend + 默认组网配置（`OINK_HOME`、`OINK_PORT` 等环境变量见 `NetworkConfig::from_env`），
-    /// 并开启本机 IPC（命令行 `oink-agent status` 等经它调用）。同一数据目录上已有服务进程时返回
+    /// 本机平台 backend + 默认组网配置（使用 `MELDOW_HOME` 隔离数据），
+    /// 并开启本机 IPC（命令行 `meldow-agent status` 等经它调用）。同一数据目录上已有服务进程时返回
     /// [`instance::AlreadyRunning`]。
     pub fn start_platform() -> anyhow::Result<Self> {
         Self::start_platform_with(IpcMode::Required)
@@ -388,7 +388,7 @@ impl Drop for AgentHost {
 /// 服务进程的退出码：已有服务进程在同一数据目录上运行（本进程什么也没做就退出）。
 pub const EXIT_ALREADY_RUNNING: u8 = 3;
 
-/// 独立服务进程的入口（Windows 上 `oink.exe --service`）：没有窗口，运行到经 IPC 收到 `stop`。
+/// 独立服务进程的入口（Windows 上 `meldow.exe --service`）：没有窗口，运行到经 IPC 收到 `stop`。
 /// 返回进程退出码。调用前先初始化日志（`logs::init_service`）。
 pub fn run_service() -> u8 {
     #[cfg(windows)]
@@ -400,7 +400,7 @@ pub fn run_service() -> u8 {
             {
                 Ok(_) => 0,
                 Err(error) => {
-                    tracing::error!(%error, "OinkInput UIAccess backend launch failed");
+                    tracing::error!(%error, "MeldowInput UIAccess backend launch failed");
                     1
                 }
             };
@@ -478,7 +478,7 @@ pub fn stop_service(data_dir: &std::path::Path, timeout: Duration) -> anyhow::Re
                 std::thread::sleep(Duration::from_millis(20));
             }
             Some(true) => {
-                tracing::error!("backend exited but UI still owns the home; Oink has not quit");
+                tracing::error!("backend exited but UI still owns the home; Meldow has not quit");
                 return Ok(false);
             }
             None => anyhow::bail!("UI process ownership unavailable"),

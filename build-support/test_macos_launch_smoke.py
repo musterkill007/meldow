@@ -34,7 +34,7 @@ class LaunchSmokeTests(unittest.TestCase):
     def test_ready_host_requires_clean_shutdown(self):
         body = '''import os, signal, time
 from pathlib import Path
-home = Path(os.environ['OINK_HOME'])
+home = Path(os.environ['MELDOW_HOME'])
 assert list(home.iterdir()) == []
 assert 'OINK_IPC_PORT' not in os.environ
 signal.signal(signal.SIGTERM, lambda *_: exit(0))

@@ -6,7 +6,7 @@ use std::path::Path;
 
 /// 另一个服务进程已经在同一个数据目录上运行。
 #[derive(Debug, thiserror::Error)]
-#[error("另一个 Oink 服务进程已在运行（数据目录 {0}）")]
+#[error("另一个 Meldow 服务进程已在运行（数据目录 {0}）")]
 pub struct AlreadyRunning(pub String);
 
 /// 服务进程持有的单实例锁；随进程退出释放。
@@ -39,7 +39,7 @@ pub fn lock_name(data_dir: &Path) -> String {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    format!("Local\\Oink-service-{h:016x}")
+    format!("Local\\MeldowWorkspace-service-{h:016x}")
 }
 
 fn acquire_role(data_dir: &Path, role: Role) -> anyhow::Result<InstanceLock> {
@@ -287,12 +287,12 @@ mod tests {
 
     #[test]
     fn lock_name_depends_on_data_dir_only() {
-        let a = lock_name(Path::new("C:\\Users\\x\\AppData\\Roaming\\Oink"));
-        let b = lock_name(Path::new("c:\\users\\X\\appdata\\roaming\\oink"));
+        let a = lock_name(Path::new("C:\\Users\\x\\AppData\\Roaming\\Meldow Workspace"));
+        let b = lock_name(Path::new("c:\\users\\X\\appdata\\roaming\\meldow workspace"));
         let c = lock_name(Path::new("C:\\tmp\\oink-test"));
         assert_eq!(a, b);
         assert_ne!(a, c);
-        assert!(a.starts_with("Local\\Oink-service-"));
+        assert!(a.starts_with("Local\\MeldowWorkspace-service-"));
     }
 
     #[test]

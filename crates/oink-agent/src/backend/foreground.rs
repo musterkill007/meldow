@@ -1,5 +1,5 @@
 //! Native UI address shared by the normal-user shell and its input backend.
-pub const WINDOW_CLASS: &str = "OinkForegroundOwner";
+pub const WINDOW_CLASS: &str = "MeldowForegroundOwner";
 pub const OPEN_MESSAGE: u32 = 0x8000 + 71; // WM_APP + 71
 
 pub fn window_title(data_dir: &std::path::Path) -> String {
