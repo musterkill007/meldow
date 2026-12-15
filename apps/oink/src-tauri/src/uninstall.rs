@@ -60,13 +60,23 @@ fn prepare<E>(mut run: impl FnMut(Step) -> Result<(), E>) -> Result<(), E> {
 }
 
 fn installed_bundle(exe: &Path) -> Option<PathBuf> {
-    // The UI runs from the nested helper Contents/Helpers/Oink.app, which has the
-    // same file name as the outer bundle; the installed app is the outermost one.
-    let bundle = exe
-        .ancestors()
-        .filter(|path| path.file_name().is_some_and(|name| name == "Oink.app"))
-        .last()?;
-    (bundle == Path::new("/Applications/Oink.app")).then(|| bundle.into())
+    // The earlier Electron app has the same outer bundle name.
+    let bundle = Path::new("/Applications/Meldow.app");
+    matches!(
+        exe.strip_prefix(bundle).ok()?.to_str()?,
+        "Contents/Helpers/Meldow.app/Contents/MacOS/meldow" | "Contents/MacOS/meldow-backend"
+    )
+    .then(|| bundle.into())
+}
+
+#[cfg(unix)]
+fn is_direct_path(path: &Path) -> bool {
+    path.canonicalize().is_ok_and(|actual| actual == path)
+}
+
+#[cfg(unix)]
+fn installed_data_root(home: &Path, data: &Path) -> bool {
+    data == oink_foundation::paths::StoragePaths::macos(home).data && is_direct_path(data)
 }
 
 #[cfg(target_os = "macos")]
@@ -91,7 +101,7 @@ pub(crate) fn start(remote: &oink_agent::remote::RemoteApi, messages: Messages) 
 
     let exe = std::env::current_exe().map_err(|_| Failure::from(Step::InstalledApp))?;
     let bundle = installed_bundle(&exe).ok_or(Failure::from(Step::InstalledApp))?;
-    let manager = bundle.join("Contents/MacOS/oink-file-provider");
+    let manager = bundle.join("Contents/MacOS/meldow-file-provider");
     prepare(|step| {
         if step == Step::MicrophonePlugin {
             // Settings runs its installer in the backend process. Its pending
@@ -118,15 +128,17 @@ pub(crate) fn start(remote: &oink_agent::remote::RemoteApi, messages: Messages) 
         let result: Result<(), String> = (|| {
             match step {
                 Step::InstalledApp => {
-                    if !manager.is_file()
-                        || remote.data_dir()
-                            != oink_foundation::paths::StoragePaths::macos(&PathBuf::from(
-                                std::env::var_os("HOME").ok_or("home unavailable")?,
-                            ))
-                            .data
+                    let home = PathBuf::from(std::env::var_os("HOME").ok_or("home unavailable")?);
+                    if !installed_data_root(&home, remote.data_dir())
+                        || !is_direct_path(&exe)
+                        || !manager.is_file()
+                        || !is_direct_path(&manager)
                     {
                         return Err("installed bundle and default data directory required".into());
                     }
+                    // Verify the signed host and its nested code before touching
+                    // plugins, group membership or any installed helper.
+                    oink_agent::microphone_plugin::verify_installed_host(&bundle)?;
                 }
                 Step::MicrophonePlugin => unreachable!("handled before other preparation"),
                 Step::LeaveGroup => {
@@ -351,21 +363,63 @@ mod tests {
     #[test]
     fn only_the_running_installed_outer_bundle_is_eligible() {
         for path in [
-            "/Applications/Oink.app/Contents/Helpers/Oink.app/Contents/MacOS/oink",
-            "/Applications/Oink.app/Contents/MacOS/oink-backend",
+            "/Applications/Meldow.app/Contents/Helpers/Meldow.app/Contents/MacOS/meldow",
+            "/Applications/Meldow.app/Contents/MacOS/meldow-backend",
         ] {
             assert_eq!(
                 installed_bundle(Path::new(path)),
-                Some(PathBuf::from("/Applications/Oink.app")),
+                Some(PathBuf::from("/Applications/Meldow.app")),
                 "{path}"
             );
         }
         for path in [
-            "/tmp/Oink.app/Contents/MacOS/oink",
+            "/Applications/Oink.app/Contents/Helpers/Oink.app/Contents/MacOS/oink",
+            "/Applications/Oink.app/Contents/MacOS/oink-backend",
             "/Applications/Across.app/Contents/MacOS/oink",
-            "/tmp/target/debug/oink",
+            "/Applications/Meldow.app/Contents/MacOS/Meldow",
+            "/Applications/Meldow.app/Contents/MacOS/meldow",
+            "/Applications/Meldow.app/Contents/MacOS/meldow-file-provider",
+            "/Applications/Meldow.app/Contents/Helpers/Oink.app/Contents/MacOS/meldow",
+            "/Applications/Meldow.app/Contents/Helpers/Meldow.app/Contents/MacOS/other",
+            "/Applications/Meldow.app/Contents/Helpers/../MacOS/meldow-backend",
+            "/tmp/Meldow.app/Contents/MacOS/meldow-backend",
+            "/tmp/target/debug/meldow",
         ] {
-            assert!(installed_bundle(Path::new(path)).is_none());
+            assert!(installed_bundle(Path::new(path)).is_none(), "{path}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_accepts_only_the_workspace_data_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let support = home.join("Library/Application Support");
+        for name in ["Meldow Workspace", "Meldow", "Oink", "sandbox.noindex"] {
+            let data = support.join(name);
+            std::fs::create_dir_all(&data).unwrap();
+            assert_eq!(installed_data_root(&home, &data), name == "Meldow Workspace", "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_rejects_redirected_helpers_and_data_roots() {
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let original = root.join("other-app");
+        std::fs::create_dir(&original).unwrap();
+        let helper = original.join("helper");
+        std::fs::write(&helper, []).unwrap();
+        let redirected = root.join("Meldow Workspace");
+        symlink(&original, &redirected).unwrap();
+        symlink(&helper, root.join("meldow-file-provider")).unwrap();
+        assert!(is_direct_path(&helper));
+        assert!(!is_direct_path(&root.join("meldow-file-provider")));
+        assert!(!is_direct_path(&redirected));
+        assert!(!is_direct_path(&redirected.join("helper")));
+        assert!(!is_direct_path(&root.join("missing")));
     }
 }

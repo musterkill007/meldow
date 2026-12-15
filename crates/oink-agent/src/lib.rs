@@ -8,6 +8,8 @@ mod agent_api;
 mod allocation_audit;
 pub mod api;
 pub mod appearance;
+#[cfg(target_os = "macos")]
+mod apple_team;
 mod attachment;
 mod audio_quality;
 mod cache;

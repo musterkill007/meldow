@@ -35,15 +35,11 @@ fn run(step: &'static str, binary: &str, args: &[&std::ffi::OsStr]) -> Result<Ve
 }
 // Local DMG verification is independent of the feed. Only the Developer ID
 // team selected for this binary is trusted; never infer it from a candidate.
-fn signing_team(team: Option<&str>) -> Result<CString, Error> {
-    let id = team.ok_or(Error::NotConfigured)?;
-    if id.len() != 10 || id == "893V37X2CW" || !id.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) {
-        return Err(Error::NotConfigured);
-    }
-    CString::new(id).map_err(|_| Error::NotConfigured)
+fn signing_team() -> Result<CString, Error> {
+    CString::new(crate::apple_team::configured().ok_or(Error::NotConfigured)?).map_err(|_| Error::NotConfigured)
 }
 pub fn verify_app(path: &Path) -> Result<(), Error> {
-    let team = signing_team(option_env!("MELDOW_APPLE_TEAM_ID"))?;
+    let team = signing_team()?;
     let path = CString::new(path.as_os_str().as_encoded_bytes()).map_err(|_| Error::Storage)?;
     // SAFETY: both C strings remain live through the synchronous native check.
     let result = match unsafe { oink_local_verify_app(path.as_ptr(), team.as_ptr()) } {
@@ -161,7 +157,7 @@ pub(super) fn stage(path: &Path) -> Result<Staged, Error> {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dmg")) {
         return Err(Error::WrongProduct);
     }
-    signing_team(option_env!("MELDOW_APPLE_TEAM_ID"))?;
+    signing_team()?;
     let destination = bundle()?;
     // A sibling staging directory proves replacement access before any drain.
     // No privilege escalation or authorization dialog is attempted on macOS.
@@ -540,20 +536,6 @@ pub unsafe fn attach_drop_view(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn local_updates_only_use_a_configured_meldow_team() {
-        for value in [
-            None,
-            Some(""),
-            Some("893V37X2CW"),
-            Some("abcd123456"),
-            Some("ABCDEF\"123"),
-            Some("123"),
-        ] {
-            assert_eq!(signing_team(value), Err(Error::NotConfigured));
-        }
-        assert_eq!(signing_team(Some("ABCDE12345")).unwrap().to_bytes(), b"ABCDE12345");
-    }
     #[test]
     fn readiness_survives_helper_closing_immediately_after_its_byte() {
         use std::io::Write;
