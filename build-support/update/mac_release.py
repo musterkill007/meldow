@@ -23,12 +23,13 @@ import feed_site
 import published_release
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from provenance import source_tree_sha256
+from identity import macos_team_id
 from sparkle import prepare
 spec = importlib.util.spec_from_file_location('mac_appcast', Path(__file__).with_name('mac-appcast.py'))
 appcast = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(appcast)
 
-SECRET = 'SPARKLE_ED25519_PRIVATE_KEY'
+SECRET = 'MELDOW_SPARKLE_ED25519_PRIVATE_KEY'
 
 
 def command(argv, **kwargs):
@@ -39,16 +40,19 @@ def command(argv, **kwargs):
 
 def tag_source(tag):
     feed.require(re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag), 'release_tag')
-    command(['git', 'fetch', '--no-tags', 'origin', 'refs/tags/' + tag])
+    command(['git', 'fetch', '--no-tags', f'https://github.com/{feed.workflow_repository()}.git', 'refs/tags/' + tag])
     commit = command(['git', 'rev-parse', 'FETCH_HEAD^{commit}']).decode().strip()
     # Public release tags must come from reviewed default-branch history.
     branch = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_bytes())['repository']['default_branch']
     command(['git', 'merge-base', '--is-ancestor', commit, 'origin/' + branch])
-    with tempfile.TemporaryDirectory(prefix='oink-release-source-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='meldow-release-source-') as tmp:
         with tarfile.open(fileobj=io.BytesIO(command(['git', 'archive', commit]))) as archive:
             archive.extractall(tmp, filter='data')
         tree = source_tree_sha256(Path(tmp))
-        built_trust = feed.read(Path(tmp) / 'packaging/update-trust.json')['mac']
+        built = feed.configuration(Path(tmp) / 'packaging/update-trust.json')
+        feed.require(feed.repository(built) == feed.workflow_repository() and feed.origin(built) + '/' == feed.base(),
+                     'release_trust_changed')
+        built_trust = built['mac']
     return commit, tree, built_trust
 
 
@@ -57,14 +61,14 @@ def published(tag):
 
 
 def validate_release(record, annotations, tag, commit, tree):
-    feed.require(record['schema'] == 1 and record['product'] == 'Oink' and
+    feed.require(record['schema'] == 1 and record['product'] == 'Meldow' and
                  record['version'] == tag.removeprefix('v') and record['built_commit'] == commit and
                  record['source_tree_sha256'] == tree and type(record['build']) is int and
                  0 < record['build'] < 2**31, 'release_provenance')
     mac = record['platforms']['macos']
-    feed.require(all(mac.get(k) == record[k] for k in ('version', 'build', 'built_commit', 'source_tree_sha256')) and
+    feed.require(all(mac.get(k) == record[k] for k in ('product', 'version', 'build', 'built_commit', 'source_tree_sha256')) and
                  mac.get('source_commit') is None and mac['notarized'] is True and
-                 mac['team_id'] == '893V37X2CW' and
+                 not mac.get('mac_update_test_feed') and mac['team_id'] == macos_team_id() and
                  all(mac['notarization'][k]['status'] == 'Accepted' and mac['notarization'][k]['stapled'] is True
                      for k in ('app', 'dmg')) and
                  mac['launch_smoke']['status'] == 'passed' and mac['launch_smoke']['signed'] is True and
@@ -98,19 +102,18 @@ def write_appcast(path, previous, metadata, signature, notes):
     if previous is None:
         root = ET.Element('rss', {'version': '2.0'})
         channel = ET.SubElement(root, 'channel')
-        ET.SubElement(channel, 'title').text = 'Oink updates'
+        ET.SubElement(channel, 'title').text = 'Meldow updates'
     else:
         root = ET.fromstring(previous)
         channel = root.find('channel')
         feed.require(channel is not None, 'appcast_channel')
     ET.register_namespace('sparkle', appcast.SPARKLE)
-    ET.register_namespace('oink', appcast.OINK)
-    ET.register_namespace('oink', appcast.OINK)
+    ET.register_namespace('meldow', appcast.MELDOW)
     item = ET.Element('item')
-    ET.SubElement(item, 'title').text = 'Oink ' + metadata['version']
+    ET.SubElement(item, 'title').text = 'Meldow ' + metadata['version']
     ET.SubElement(item, f'{{{appcast.SPARKLE}}}version').text = str(metadata['build'])
     ET.SubElement(item, f'{{{appcast.SPARKLE}}}shortVersionString').text = metadata['version']
-    ET.SubElement(item, f'{{{appcast.OINK}}}sha256').text = metadata['sha256']
+    ET.SubElement(item, f'{{{appcast.MELDOW}}}sha256').text = metadata['sha256']
     ET.SubElement(item, f'{{{appcast.SPARKLE}}}minimumSystemVersion').text = '14.2'
     ET.SubElement(item, 'enclosure', {'url': metadata['url'], 'length': str(metadata['length']),
                   'type': 'application/octet-stream', f'{{{appcast.SPARKLE}}}edSignature': signature})
@@ -120,9 +123,9 @@ def write_appcast(path, previous, metadata, signature, notes):
 
 
 def candidate(state, output, cache, tag):
-    published(tag)
     config = feed.trust('mac')
     feed.require(config['mac']['enabled'], 'mac_updates_disabled')
+    published(tag)
     commit, tree, built_trust = tag_source(tag)
     feed.require(built_trust['enabled'] and built_trust['public_key'] == config['mac']['public_key'] and
                  built_trust['epoch'] == config['mac']['epoch'], 'release_trust_changed')
@@ -139,7 +142,7 @@ def candidate(state, output, cache, tag):
     output.mkdir(parents=True, exist_ok=False)
     for name, raw in feed_site.files(state / 'site/mac').items():
         feed.write(output / 'site/mac' / name, raw)
-    with tempfile.TemporaryDirectory(prefix='oink-mac-release-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='meldow-mac-release-') as tmp:
         directory = Path(tmp)
         archive = directory / asset['name']
         raw = feed.download(base + asset['name'], feed.MAX_PACKAGE, redirects=True)
@@ -150,19 +153,19 @@ def candidate(state, output, cache, tag):
         # their native signature/ticket before granting a new update signature.
         staging = directory / 'staging.noindex'
         command(['ditto', '-x', '-k', archive, staging])
-        app = staging / 'Oink.app'
+        app = staging / 'Meldow.app'
         sys.path.insert(0, str(feed.ROOT / 'packaging/macos'))
         from signing import verify_published_app
-        from content import verify_update_transport
+        from content import mac_feed_url, verify_update_transport
         from macos_imports import verify_imports
         info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-        feed.require(info['CFBundleIdentifier'] == 'com.hachiwii.oink' and
+        feed.require(info['CFBundleIdentifier'] == 'app.meldow.workspace' and
                      info['CFBundleVersion'] == str(record['build']) and
                      info['CFBundleShortVersionString'] == record['version'] and
                      info['SUPublicEDKey'] == config['mac']['public_key'], 'archive_bundle_identity')
-        verify_update_transport(info)
+        verify_update_transport(info, mac_feed_url(config))
         verify_imports([app], '14.2')
-        verify_published_app(app, '893V37X2CW')
+        verify_published_app(app, macos_team_id())
         signer = prepare(cache) / 'bin/sign_update'
         signature = sign(signer, archive, config['mac']['public_key'])
         metadata = dict(architecture='arm64', build=record['build'], version=record['version'],

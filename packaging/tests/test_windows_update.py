@@ -37,6 +37,7 @@ class KeySetup(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.config = Path(self.temporary.name) / 'trust.json'
         self.original = feed.read(ROOT / 'packaging/update-trust.json')
+        self.original.update(repository='example/meldow', feed_origin='https://updates.example.test')
         self.original['windows'][0].update(public_key=None, enabled=False)
         feed.write(self.config, self.original)
         for mock in [patch.object(setup.sys, 'platform', 'darwin'), patch.dict(os.environ, {}, clear=True),
@@ -145,6 +146,15 @@ class KeySetup(unittest.TestCase):
                 run.assert_not_called()
         self.keychain_class.assert_not_called()
 
+    def test_unconfigured_or_upstream_target_stops_before_any_command(self):
+        for update in (dict(repository=None), dict(repository='oinkvm/oink'), dict(feed_origin=None),
+                       dict(feed_origin='https://updates.oink.hachiwii.com'), dict(product='com.hachiwii.oink')):
+            feed.write(self.config, {**self.original, **update})
+            with self.subTest(update=update), patch.object(setup, 'run') as run, self.assertRaises(ValueError):
+                setup.setup(self.config)
+            run.assert_not_called()
+            self.keychain_class.assert_not_called()
+
 
 class KeychainBridge(unittest.TestCase):
     def test_login_keychain_lookup_add_and_duplicate_use_only_framework_memory(self):
@@ -202,6 +212,7 @@ class ProductionBoundary(unittest.TestCase):
 
     def test_empty_authenticode_pins_allowed_but_malformed_pins_rejected(self):
         config = feed.read(ROOT / 'packaging/update-trust.json')
+        config.update(repository='example/meldow', feed_origin='https://updates.example.test')
         config['windows'][0].update(enabled=True, public_key=PUB, authenticode_spki_sha256=[])
         with patch.object(feed, 'read', return_value=config):
             self.assertEqual(feed.trust()['windows'][0]['authenticode_spki_sha256'], [])
@@ -218,7 +229,7 @@ class PublishedRelease(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.event_path = self.root / 'event.json'
         self.output_path = self.root / 'output'
-        self.env = {'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REPOSITORY': 'oinkvm/oink',
+        self.env = {'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REPOSITORY': 'example/meldow',
                     'GITHUB_REF': 'refs/heads/main',
                     'OINK_RELEASE_TAG': 'v1.0.0', 'GITHUB_EVENT_PATH': str(self.event_path),
                     'GITHUB_OUTPUT': str(self.root / 'github-output')}
@@ -228,17 +239,20 @@ class PublishedRelease(unittest.TestCase):
         self.event = {'repository': {'default_branch': 'main'}, 'inputs': {'release_tag': 'v1.0.0'}}
         self.msi = b'isolated non-executable TEST MSI bytes'
         def artifact(name, raw): return {'name': name, 'size': len(raw), 'sha256': feed.digest(raw)}
-        self.msi_artifact = artifact('Oink-1.0.0-windows-x64.msi', self.msi)
-        self.record = {'schema': 1, 'product': 'Oink', 'build': 3, 'version': '1.0.0', 'built_commit': 'b'*40,
+        self.msi_artifact = artifact('Meldow-1.0.0-windows-x64.msi', self.msi)
+        self.record = {'schema': 1, 'product': 'Meldow', 'build': 3, 'version': '1.0.0', 'built_commit': 'b'*40,
                        'source_tree_sha256': 'a'*64, 'artifacts': [self.msi_artifact],
-                       'platforms': {'windows': {'build': 3, 'version': '1.0.0', 'built_commit': 'b'*40,
+                       'platforms': {'windows': {'product': 'Meldow', 'build': 3, 'version': '1.0.0', 'built_commit': 'b'*40,
                                                 'source_tree_sha256': 'a'*64, 'artifacts': [self.msi_artifact]}}}
-        self.raw_assets = {'release.json': feed.encode(self.record), 'Oink-1.0.0-windows-x64.msi': self.msi}
-        self.config = {'repository': 'oinkvm/oink', 'windows': [EPOCH]}
+        self.raw_assets = {'release.json': feed.encode(self.record), 'Meldow-1.0.0-windows-x64.msi': self.msi}
+        self.config = {'repository': 'example/meldow', 'windows': [EPOCH]}
+        configuration = patch.object(feed, 'configuration', return_value=self.config)
+        configuration.start()
+        self.addCleanup(configuration.stop)
 
     def prepare(self, commit='b'*40, source='a'*64):
         feed.write(self.event_path, self.event)
-        self.live['assets'] = [dict(name=name, size=len(raw), browser_download_url=f'https://github.com/oinkvm/oink/releases/download/v1.0.0/{name}') for name, raw in self.raw_assets.items()]
+        self.live['assets'] = [dict(name=name, size=len(raw), browser_download_url=f'https://github.com/example/meldow/releases/download/v1.0.0/{name}') for name, raw in self.raw_assets.items()]
         with patch.object(published, 'gh_json', return_value=self.live), \
                 patch.object(published.feed, 'download', side_effect=lambda url, *args: self.raw_assets[url.rsplit('/', 1)[1]]), \
                 patch.object(published.subprocess, 'run') as run, \
@@ -249,20 +263,26 @@ class PublishedRelease(unittest.TestCase):
 
     def test_published_exact_tag_source_and_msi_are_required_without_notes_asset(self):
         self.prepare()
-        self.assertEqual((self.output_path / 'Oink-1.0.0-windows-x64.msi').read_bytes(), self.msi)
+        self.assertEqual((self.output_path / 'Meldow-1.0.0-windows-x64.msi').read_bytes(), self.msi)
         self.assertFalse((self.output_path / 'update.json').exists())
         self.assertIn('source_tree_sha256=' + 'a'*64, (self.root / 'github-output').read_text())
         for commit, source in [('c'*40, 'a'*64), ('b'*40, 'c'*64)]:
             with self.assertRaises(ValueError): self.prepare(commit, source)
-        self.raw_assets['Oink-1.0.0-windows-x64.msi'] = b'replaced asset'
+        self.raw_assets['Meldow-1.0.0-windows-x64.msi'] = b'replaced asset'
         with self.assertRaisesRegex(ValueError, 'asset_digest'): self.prepare()
 
     def test_legacy_filename_remains_downloadable(self):
-        old_name = 'Oink-1.0.0-3-windows-x64.msi'
+        old_name = 'Meldow-1.0.0-3-windows-x64.msi'
         self.msi_artifact['name'] = old_name
         self.raw_assets = {'release.json': feed.encode(self.record), old_name: self.msi}
         self.prepare()
         self.assertEqual((self.output_path / old_name).read_bytes(), self.msi)
+
+    def test_foreign_platform_identity_refused_before_fetching_source(self):
+        self.record['platforms']['windows']['product'] = 'Oink'
+        self.raw_assets['release.json'] = feed.encode(self.record)
+        with self.assertRaisesRegex(ValueError, 'release_provenance'):
+            self.prepare()
 
     def test_live_draft_prerelease_or_release_event_is_rejected_before_signing(self):
         for field in ['draft', 'prerelease']:

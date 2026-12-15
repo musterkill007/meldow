@@ -19,12 +19,14 @@ def gh_json(*arguments):
 
 
 def prepare(config, output):
+    feed.require(config['windows'], 'windows_updates_disabled')
+    repo = feed.repository(config)
     tag = os.environ['OINK_RELEASE_TAG']
     live = published_release.published(tag, request=lambda path: gh_json('api', path))
     assets = live['assets']
     def asset(name, limit):
         matches = [a for a in assets if a['name'] == name]
-        url = f'https://github.com/{config["repository"]}/releases/download/{tag}/{name}'
+        url = f'https://github.com/{repo}/releases/download/{tag}/{name}'
         feed.require(len(matches) == 1 and matches[0]['browser_download_url'] == url and
                      0 < matches[0]['size'] <= limit, 'published_asset')
         raw = feed.download(url, limit, True)
@@ -32,14 +34,14 @@ def prepare(config, output):
         return raw
     combined = feed.loads(asset('release.json', feed.MAX_FEED))
     record = combined['platforms']['windows']
-    feed.require(combined['schema'] == 1 and combined['product'] == 'Oink' and
-                 not record.get('update_test_feed') and
+    feed.require(combined['schema'] == 1 and combined['product'] == 'Meldow' and
+                 record.get('product') == combined['product'] and not record.get('update_test_feed') and
                  tag == 'v' + combined['version'] and
                  all(record[k] == combined[k] for k in ('build', 'version', 'built_commit', 'source_tree_sha256')) and
                  re.fullmatch('[0-9a-f]{40}', record['built_commit']) and
                  re.fullmatch('[0-9a-f]{64}', record['source_tree_sha256']), 'release_provenance')
     # Fetch data only. Never execute the tagged tree's scripts or workflows.
-    subprocess.run(['git', 'fetch', '--no-tags', '--depth=1', 'origin', f'refs/tags/{tag}'], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(['git', 'fetch', '--no-tags', '--depth=1', f'https://github.com/{repo}.git', f'refs/tags/{tag}'], check=True, stdout=subprocess.DEVNULL)
     commit = subprocess.check_output(['git', 'rev-parse', 'FETCH_HEAD^{commit}'], text=True).strip()
     feed.require(commit == record['built_commit'], 'release_tag_commit')
     with tempfile.TemporaryDirectory() as temporary:

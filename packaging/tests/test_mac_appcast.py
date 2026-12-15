@@ -16,10 +16,10 @@ mac = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mac)
 
 NOTES = {'zh-Hans': '修复问题。\n保留 & <纯文本>。', 'en': 'Fix a problem.\nKeep & <plain text>.'}
-XML = f'''<rss version="2.0" xmlns:sparkle="{mac.SPARKLE}" xmlns:oink="{mac.OINK}" xmlns:other="https://example.test/schema">
+XML = f'''<rss version="2.0" xmlns:sparkle="{mac.SPARKLE}" xmlns:meldow="{mac.MELDOW}" xmlns:other="https://example.test/schema">
 <channel><item><sparkle:version>1</sparkle:version><other:keep>unchanged</other:keep>
 <enclosure url="https://example.test/old.dmg" sparkle:edSignature="OLD" length="1"/>
-<description>old notes</description><oink:releaseNotes>{{"zh-Hans":"旧版说明","en":"Old notes"}}</oink:releaseNotes></item>
+<description>old notes</description><meldow:releaseNotes>{{"zh-Hans":"旧版说明","en":"Old notes"}}</meldow:releaseNotes></item>
 <item><sparkle:version>2</sparkle:version><sparkle:shortVersionString>1.0.1</sparkle:shortVersionString>
 <enclosure url="https://example.test/new.dmg" sparkle:edSignature="NEW" length="2"/>
 <description>replace this</description><sparkle:releaseNotesLink>https://example.test/old.html</sparkle:releaseNotesLink>
@@ -40,11 +40,11 @@ class MacAppcastTests(unittest.TestCase):
         self.assertEqual(ET.tostring(items[0]), ET.tostring(before[0]))
         self.assertEqual(items[1].find('enclosure').attrib, before[1].find('enclosure').attrib)
         self.assertIsNone(items[1].find(f'{{{mac.SPARKLE}}}releaseNotesLink'))
-        self.assertEqual(json.loads(items[1].findtext(f'{{{mac.OINK}}}releaseNotes')), NOTES)
+        self.assertEqual(json.loads(items[1].findtext(f'{{{mac.MELDOW}}}releaseNotes')), NOTES)
         descriptions = {node.get(f'{{{mac.XML}}}lang'): node.text for node in items[1].findall('description')}
         self.assertEqual(descriptions, NOTES)
         self.assertTrue(all(node.get(f'{{{mac.SPARKLE}}}format') == 'plain-text' for node in items[1].findall('description')))
-        self.assertIn(b'<oink:releaseNotes>', self.path.read_bytes())
+        self.assertIn(b'<meldow:releaseNotes>', self.path.read_bytes())
         # Re-running the candidate edit does not duplicate translation elements.
         once = self.path.read_bytes()
         mac.embed_notes(self.path, 2, NOTES)
@@ -55,9 +55,9 @@ class MacAppcastTests(unittest.TestCase):
         archive.write_bytes(b'NEW')
         mac.embed_archive_hash(self.path, 2, self.path.parent)
         root = ET.fromstring(self.path.read_bytes())
-        self.assertEqual(root.findall('./channel/item')[1].findtext(f'{{{mac.OINK}}}sha256'),
+        self.assertEqual(root.findall('./channel/item')[1].findtext(f'{{{mac.MELDOW}}}sha256'),
                          hashlib.sha256(b'NEW').hexdigest())
-        self.assertIsNone(root.findall('./channel/item')[0].find(f'{{{mac.OINK}}}sha256'))
+        self.assertIsNone(root.findall('./channel/item')[0].find(f'{{{mac.MELDOW}}}sha256'))
         self.assertFalse((self.path.parent / 'old.dmg').exists())
 
     def test_missing_translation_unknown_build_and_ambiguous_build_rejected_before_write(self):
@@ -68,7 +68,7 @@ class MacAppcastTests(unittest.TestCase):
         self.path.write_bytes(duplicate)
         with self.assertRaises(ValueError): mac.embed_notes(self.path, 2, NOTES)
         self.assertEqual(self.path.read_bytes(), duplicate)
-        legacy = XML.replace('<oink:releaseNotes>{"zh-Hans":"旧版说明","en":"Old notes"}</oink:releaseNotes>'.encode(), b'')
+        legacy = XML.replace('<meldow:releaseNotes>{"zh-Hans":"旧版说明","en":"Old notes"}</meldow:releaseNotes>'.encode(), b'')
         self.path.write_bytes(legacy)
         with self.assertRaises(ValueError): mac.embed_notes(self.path, 2, NOTES)
         self.assertEqual(self.path.read_bytes(), legacy)

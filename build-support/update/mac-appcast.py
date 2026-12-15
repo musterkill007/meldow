@@ -7,7 +7,6 @@ approved archives/current appcast; only the named new build is added.
 """
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import re
 import subprocess
@@ -17,9 +16,8 @@ import xml.etree.ElementTree as ET
 import urllib.parse
 import feed
 
-ROOT = Path(__file__).resolve().parents[2]
 SPARKLE = 'http://www.andymatuschak.org/xml-namespaces/sparkle'
-OINK = 'https://updates.oink.hachiwii.com/xml-namespaces/update'
+MELDOW = 'urn:meldow:workspace:update:1'
 XML = 'http://www.w3.org/XML/1998/namespace'
 
 
@@ -33,7 +31,7 @@ def embed_notes(path, build, notes):
     for _, (prefix, uri) in ET.iterparse(path, events=('start-ns',)):
         ET.register_namespace(prefix, uri)
     ET.register_namespace('sparkle', SPARKLE)
-    ET.register_namespace('oink', OINK)
+    ET.register_namespace('meldow', MELDOW)
     root = ET.fromstring(raw)
     matches = []
     for item in root.findall('./channel/item'):
@@ -45,16 +43,16 @@ def embed_notes(path, build, notes):
     feed.require(root.tag == 'rss' and len(matches) == 1, 'appcast_build')
     item = matches[0]
     for child in list(item):
-        if child.tag in ('description', f'{{{SPARKLE}}}releaseNotesLink', f'{{{OINK}}}releaseNotes'):
+        if child.tag in ('description', f'{{{SPARKLE}}}releaseNotesLink', f'{{{MELDOW}}}releaseNotes'):
             item.remove(child)
     for language in sorted(notes):
         ET.SubElement(item, 'description', {f'{{{XML}}}lang': language,
                       f'{{{SPARKLE}}}format': 'plain-text'}).text = notes[language]
     # One element prevents Sparkle's per-element locale selection from removing
     # any translation before the custom driver receives the item.
-    ET.SubElement(item, f'{{{OINK}}}releaseNotes').text = feed.encode(notes).decode('utf-8')
+    ET.SubElement(item, f'{{{MELDOW}}}releaseNotes').text = feed.encode(notes).decode('utf-8')
     for retained in root.findall('./channel/item'):
-        encoded = retained.findtext(f'{{{OINK}}}releaseNotes')
+        encoded = retained.findtext(f'{{{MELDOW}}}releaseNotes')
         feed.require(encoded is not None, 'appcast_notes_missing')
         feed.validate_notes(feed.loads(encoded.encode('utf-8')))
     output = ET.tostring(root, encoding='utf-8', xml_declaration=True)
@@ -66,7 +64,7 @@ def embed_archive_hash(path, build, archives):
     """Bind only the named new archive into the final signed XML."""
     for _, (prefix, uri) in ET.iterparse(path, events=('start-ns',)):
         ET.register_namespace(prefix, uri)
-    ET.register_namespace('oink', OINK)
+    ET.register_namespace('meldow', MELDOW)
     root = ET.fromstring(path.read_bytes())
     items = [item for item in root.findall('./channel/item')
              if item.findtext(f'{{{SPARKLE}}}version') == str(build)]
@@ -74,10 +72,10 @@ def embed_archive_hash(path, build, archives):
     item = items[0]
     name = Path(urllib.parse.urlsplit(item.find('enclosure').get('url')).path).name
     feed.require(re.fullmatch(r'[A-Za-z0-9_.-]+\.(zip|dmg)', name), 'asset')
-    for previous in item.findall(f'{{{OINK}}}sha256'):
+    for previous in item.findall(f'{{{MELDOW}}}sha256'):
         item.remove(previous)
     with (archives / name).open('rb') as archive:
-        ET.SubElement(item, f'{{{OINK}}}sha256').text = hashlib.file_digest(archive, 'sha256').hexdigest()
+        ET.SubElement(item, f'{{{MELDOW}}}sha256').text = hashlib.file_digest(archive, 'sha256').hexdigest()
     feed.write(path, ET.tostring(root, encoding='utf-8', xml_declaration=True))
 
 
@@ -89,10 +87,11 @@ def main():
     parser.add_argument('--tag', required=True)
     parser.add_argument('--notes', required=True, type=Path, help='JSON object with required zh-Hans and en plain text')
     parser.add_argument('--channel', choices=['stable', 'beta'], default='stable')
-    parser.add_argument('--account', default='Oink-mac-2026-01')
+    parser.add_argument('--account', default='Meldow-mac-1')
     args = parser.parse_args()
     notes = feed.validate_notes(feed.read(args.notes))
-    config = json.loads((ROOT / 'packaging/update-trust.json').read_bytes())
+    config = feed.trust('mac')
+    feed.require(config['mac']['enabled'], 'mac_updates_disabled')
     if not (0 < args.build < 2**31 and re.fullmatch('v[A-Za-z0-9_.-]+', args.tag)):
         raise SystemExit('release_identity')
     if hashlib.sha256(args.sparkle_archive.read_bytes()).hexdigest() != config['mac']['sparkle_archive_sha256']:
@@ -100,7 +99,7 @@ def main():
     folder = args.archives.resolve(strict=True)
     if not folder.is_dir() or not (list(folder.glob('*.zip')) or list(folder.glob('*.dmg'))):
         raise SystemExit('approved_archive_missing')
-    with tempfile.TemporaryDirectory(prefix='oink-sparkle-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='meldow-sparkle-') as temporary:
         tools = Path(temporary)
         # Exact official archive digest is checked before extracting any code.
         with tarfile.open(args.sparkle_archive) as archive:

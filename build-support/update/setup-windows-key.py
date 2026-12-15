@@ -13,12 +13,13 @@ import shutil
 import shlex
 import subprocess
 import sys
+import feed
 
 CONFIG = Path(__file__).resolve().parents[2] / 'packaging/update-trust.json'
-SECRET = 'WINDOWS_UPDATE_ED25519_PEM_WIN_2026_01'
+SECRET = 'MELDOW_WINDOWS_UPDATE_ED25519_PEM'
 ENVIRONMENT = 'release'
-KEYCHAIN_SERVICE = 'oink-windows-update'
-KEYCHAIN_ACCOUNT = 'Oink-win-2026-01'
+KEYCHAIN_SERVICE = 'app.meldow.workspace.windows-update'
+KEYCHAIN_ACCOUNT = 'Meldow-win-1'
 
 
 class LoginKeychain:
@@ -85,14 +86,15 @@ def run(command, data=None):
 def setup(config_path=CONFIG):
     if sys.platform != 'darwin' or os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'):
         raise ValueError('run_locally_on_key_owners_mac_outside_ci')
-    config = json.loads(config_path.read_bytes())
-    epoch = next(e for e in config['windows'] if e['epoch'] == 'win-2026-01')
+    config = feed.configuration(config_path)
+    repo, origin = feed.repository(config), feed.origin(config)
+    epoch = next(e for e in config['windows'] if e['epoch'] == 'meldow-win-1')
     if epoch['public_key'] is not None or epoch['enabled']:
         raise ValueError('epoch_already_configured')
     gh, openssl = shutil.which('gh'), shutil.which('openssl')
     if gh is None or openssl is None or not run([openssl, 'version']).startswith(b'OpenSSL 3.'):
         raise ValueError('gh_and_openssl_3_required')
-    scope = ['--repo', config['repository'], '--env', ENVIRONMENT]
+    scope = ['--repo', repo, '--env', ENVIRONMENT]
     existing = json.loads(run([gh, 'secret', 'list', *scope, '--json', 'name']))
     if any(secret['name'] == SECRET for secret in existing):
         raise ValueError('secret_already_exists_do_not_rotate_epoch')
@@ -109,9 +111,9 @@ def setup(config_path=CONFIG):
         run([gh, 'secret', 'set', SECRET, *scope], private)
         del private
     # Preserve the other platform's setup if it completed while Keychain/gh ran.
-    config = json.loads(config_path.read_bytes())
-    epoch = next(e for e in config['windows'] if e['epoch'] == 'win-2026-01')
-    if epoch['public_key'] is not None or epoch['enabled']:
+    config = feed.configuration(config_path)
+    epoch = next(e for e in config['windows'] if e['epoch'] == 'meldow-win-1')
+    if (feed.repository(config), feed.origin(config)) != (repo, origin) or epoch['public_key'] is not None or epoch['enabled']:
         raise ValueError('trust_changed_inspect_public_key_before_retrying')
     epoch['public_key'] = base64.b64encode(public[12:]).decode()
     # Only public bytes reach the working tree; never change the enabled gate.

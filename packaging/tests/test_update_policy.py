@@ -19,5 +19,13 @@ class UpdatePolicyContent(unittest.TestCase):
             binary.write_bytes(b'check download ready install quiescing')
             verify_binaries([binary])
 
+    def test_inherited_update_endpoint_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = Path(folder) / 'product'
+            for encoding in ('utf-8', 'utf-16le'):
+                binary.write_bytes('https://updates.oink.hachiwii.com/mac/v1/'.encode(encoding))
+                with self.assertRaisesRegex(ValueError, 'upstream update origin'):
+                    verify_binaries([binary])
+
 if __name__ == '__main__':
     unittest.main()

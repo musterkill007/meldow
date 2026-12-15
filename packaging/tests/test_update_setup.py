@@ -20,7 +20,30 @@ SEED = base64.b64encode(bytes.fromhex('9d61b19deffd5a60ba844af492ec2cc44449c5697
 
 
 class SetupTests(unittest.TestCase):
-    def test_local_data_initialization_has_no_enabled_feeds_and_never_overwrites(self):
+    def test_unconfigured_setup_stops_before_tool_or_keychain_access(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / 'packaging/update-trust.json'
+            config.parent.mkdir()
+            config.write_text(json.dumps({'schema': 1, 'product': 'app.meldow.workspace', 'repository': None}))
+            with patch.object(key, 'ROOT', root), patch.object(key.sys, 'platform', 'darwin'), \
+                    patch.dict(key.os.environ, {}, clear=True), patch.object(key, 'prepare') as prepare, \
+                    patch.object(key, 'private_run') as run:
+                with self.assertRaisesRegex(ValueError, 'repository_unconfigured'):
+                    key.setup(root / 'tools')
+                prepare.assert_not_called()
+                run.assert_not_called()
+
+    def test_unconfigured_site_does_not_create_a_partial_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'state'
+            with patch.object(feed_site.feed, 'configuration', return_value={'repository': None}), \
+                    self.assertRaisesRegex(ValueError, 'repository_unconfigured'):
+                feed_site.initialize(output)
+            self.assertFalse(output.exists())
+
+    @patch.object(feed_site.feed, 'base', return_value='https://updates.example.test/')
+    def test_local_data_initialization_has_no_enabled_feeds_and_never_overwrites(self, _base):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / 'state'
             feed_site.initialize(output)
@@ -35,6 +58,7 @@ class SetupTests(unittest.TestCase):
                 root = Path(tmp); (root / 'packaging').mkdir()
                 config = root / 'packaging/update-trust.json'
                 fixture = json.loads((ROOT / 'packaging/update-trust.json').read_bytes())
+                fixture.update(repository='example/meldow', feed_origin='https://updates.example.test')
                 fixture['mac'].update(public_key=None, enabled=False)
                 original = json.dumps(fixture).encode()
                 config.write_bytes(original)

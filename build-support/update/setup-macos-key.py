@@ -11,14 +11,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import feed
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sparkle import prepare
 
 ROOT = Path(__file__).resolve().parents[2]
-ACCOUNT = 'Oink-mac-2026-01'
-SECRET = 'SPARKLE_ED25519_PRIVATE_KEY'
-REPOSITORY = 'oinkvm/oink'
+ACCOUNT = 'Meldow-mac-1'
+SECRET = 'MELDOW_SPARKLE_ED25519_PRIVATE_KEY'
 
 
 def private_run(command, **kwargs):
@@ -33,9 +33,11 @@ def setup(cache):
     if sys.platform != 'darwin' or os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'):
         raise RuntimeError('run locally on the key owner\'s Mac, outside CI')
     config_path = ROOT / 'packaging/update-trust.json'
-    config = json.loads(config_path.read_bytes())
+    config = feed.configuration(config_path)
+    repo, origin = feed.repository(config), feed.origin(config)
+    feed.require(config['mac']['epoch'] == 'meldow-mac-1', 'unknown_mac_epoch')
     private_run(['gh', 'auth', 'status'])
-    private_run(['gh', 'api', f'repos/{REPOSITORY}/environments/release'])
+    private_run(['gh', 'api', f'repos/{repo}/environments/release'])
     tool = str(prepare(cache) / 'bin/generate_keys')
     # Official Sparkle generation is idempotent for this dedicated account;
     # the private seed stays backed up in the user's encrypted login Keychain.
@@ -52,25 +54,26 @@ def setup(cache):
                           'https://sparkle-project.org', '-a', ACCOUNT, '-w']).strip()
     if len(base64.b64decode(secret, validate=True)) not in (32, 96):
         raise RuntimeError('invalid Sparkle private key format')
-    private_run(['gh', 'secret', 'set', SECRET, '--repo', REPOSITORY,
+    private_run(['gh', 'secret', 'set', SECRET, '--repo', repo,
                  '--env', 'release'], input=secret)
     del secret
     # Preserve a concurrently edited Windows slot; never enable either platform
     # as a side effect of key provisioning, or replace an existing public root.
-    config = json.loads(config_path.read_bytes())
-    if config['mac']['public_key'] not in (None, public):
+    config = feed.configuration(config_path)
+    if ((feed.repository(config), feed.origin(config)) != (repo, origin)
+            or config['mac']['epoch'] != 'meldow-mac-1' or config['mac']['public_key'] not in (None, public)):
         raise RuntimeError('trust changed; inspect the public key before retrying')
     config['mac']['public_key'] = public
     temporary = config_path.with_suffix('.json.tmp')
     temporary.write_text(json.dumps(config, indent=2) + '\n')
     temporary.replace(config_path)
-    print(f'Public key written; {SECRET} set in {REPOSITORY}/release. Enablement unchanged.')
+    print(f'Public key written. {SECRET} set in {repo}/release. Enablement unchanged.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tool-cache', type=Path,
-                        default=Path.home() / 'Library/Caches/oink-release-tools')
+                        default=Path.home() / 'Library/Caches/meldow-release-tools')
     args = parser.parse_args()
     try:
         setup(args.tool_cache)

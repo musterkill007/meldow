@@ -4,6 +4,7 @@ import re
 REMOVED_INSTALL_POLICY = (b"waiting_for_idle", b"may_download_automatically", b"Install automatically when idle")
 
 MARKER = b'oink-update-qualification'
+UPSTREAM_ORIGIN = 'https://updates.oink.hachiwii.com'
 
 
 def origin(value):
@@ -21,5 +22,7 @@ def verify_binaries(paths, test_feed=None):
         data = path.read_bytes()
         if any(marker in data or marker.decode().encode('utf-16le') in data for marker in REMOVED_INSTALL_POLICY):
             raise ValueError('removed automatic-install policy found in product content')
+        if any(UPSTREAM_ORIGIN.encode(encoding) in data for encoding in ('utf-8', 'utf-16le')):
+            raise ValueError('upstream update origin found in Meldow product content')
         if not test_feed and MARKER in data:
             raise ValueError('TEST update endpoint found in production executable')
