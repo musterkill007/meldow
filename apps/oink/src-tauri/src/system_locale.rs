@@ -1,5 +1,4 @@
 //! Read the user's UI language independently of the embedded browser profile.
-#[cfg(any(target_os = "macos", test))]
 use oink_agent::config::UiLanguage;
 
 #[cfg(target_os = "macos")]
@@ -47,7 +46,6 @@ pub fn preferred_languages() -> Vec<String> {
     })
 }
 
-#[cfg(any(target_os = "macos", test))]
 pub fn auto_language() -> UiLanguage {
     UiLanguage::Auto.resolve(preferred_languages().first().map(String::as_str).unwrap_or(""))
 }

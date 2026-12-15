@@ -269,6 +269,16 @@ pub(crate) async fn viewer_attach(
     let language = tauri::async_runtime::spawn_blocking(move || api.ui_preferences().map(|p| p.ui_language))
         .await
         .map_err(|e| ApiError::Internal { message: e.to_string() })??;
+    // The source supplies its device name and a fixed English display label.
+    // Use the viewer's chosen language without changing shared window titles.
+    if current.display
+        && let Err(error) = window.set_title(&crate::shell::extended_display_title(
+            &current.source_window.app_name,
+            language,
+        ))
+    {
+        tracing::warn!(%error, "could not localize extended display title");
+    }
     let native = attach_native(&app, &window).await;
     Ok(Attached {
         session: current,

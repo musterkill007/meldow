@@ -297,6 +297,18 @@ fn viewer_title(window: &str, source: &str) -> String {
     title
 }
 
+pub(crate) fn extended_display_title(source: &str, language: oink_agent::config::UiLanguage) -> String {
+    use oink_agent::config::UiLanguage;
+    let label = match language {
+        UiLanguage::Auto => return extended_display_title(source, crate::system_locale::auto_language()),
+        UiLanguage::English => "Extended display",
+        UiLanguage::SimplifiedChinese => "扩展屏",
+        UiLanguage::Japanese => "拡張ディスプレイ",
+        UiLanguage::Korean => "확장 디스플레이",
+    };
+    viewer_title(label, source)
+}
+
 fn create_viewer(app: &AppHandle, label: &str) -> tauri::Result<()> {
     if app.get_webview_window(label).is_some() {
         return Ok(());
@@ -688,11 +700,30 @@ pub fn window_destroyed(app: &AppHandle, label: &str) {
 
 #[test]
 fn viewer_titles_keep_source_and_product_for_long_window_names() {
-    assert_eq!(viewer_title("扩展屏", "工作室 Mac"), "工作室 Mac · 扩展屏 — Meldow");
     let title = viewer_title(&"文".repeat(200), "工作室 Mac");
     assert_eq!(title.chars().count(), 160);
     assert!(title.starts_with("工作室 Mac · "));
     assert!(title.ends_with(" — Meldow"));
+}
+
+#[test]
+fn extended_display_titles_use_the_viewing_devices_language() {
+    use oink_agent::config::UiLanguage;
+    for (language, label) in [
+        (UiLanguage::English, "Extended display"),
+        (UiLanguage::SimplifiedChinese, "扩展屏"),
+        (UiLanguage::Japanese, "拡張ディスプレイ"),
+        (UiLanguage::Korean, "확장 디스플레이"),
+    ] {
+        assert_eq!(
+            extended_display_title("工作室 Mac", language),
+            format!("工作室 Mac · {label} — Meldow")
+        );
+    }
+    assert_eq!(
+        extended_display_title("Studio", UiLanguage::Auto),
+        extended_display_title("Studio", crate::system_locale::auto_language())
+    );
 }
 
 #[cfg(all(test, windows))]
