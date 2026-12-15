@@ -46,11 +46,11 @@ pub(super) fn verify_remote_source(node: &Node, peer: DeviceId) -> Result<(), St
 }
 
 pub(super) fn source_paused(node: &Node) -> bool {
-    !lock(&node.inner.config).settings.screen_shared
-        || node.link_config().is_ok_and(|config| {
-            let state = config.applied();
-            state.paused || state.emergency
-        })
+    // Require a live group before any source, including a local click, can
+    // begin capture. A backend in teardown cannot vouch for the pause state.
+    let Ok(config) = node.link_config() else { return true };
+    let state = config.applied();
+    state.paused || state.emergency || !lock(&node.inner.config).settings.screen_shared
 }
 
 fn peer_paused(node: &Node, peer: DeviceId) -> bool {

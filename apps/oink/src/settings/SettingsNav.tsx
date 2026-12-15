@@ -24,7 +24,8 @@ export function SettingsNav({ platform, query, onQuery, active, onJump }: {
   useEffect(() => {
     const focusSearch = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
-        !(platform === 'mac' ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== 'f') return;
+        event.metaKey !== (platform === 'mac') || event.ctrlKey !== (platform === 'win') ||
+        event.key.toLowerCase() !== 'f') return;
       if (document.querySelector('[aria-modal="true"], [data-recording]') || search.current?.closest('[inert]')) return;
       event.preventDefault();
       search.current?.focus();

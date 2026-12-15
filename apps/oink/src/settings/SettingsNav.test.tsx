@@ -50,6 +50,8 @@ it.each(['mac', 'win'] as const)('finds device shortcuts and moves focus between
   const jump = vi.fn();
   render(<Rail platform={platform} jump={jump}/>);
   const search = screen.getByRole('searchbox');
+  expect(fireEvent.keyDown(window, { key: 'f', metaKey: true, ctrlKey: true })).toBe(true);
+  expect(document.activeElement).not.toBe(search);
   fireEvent.keyDown(window, { key: 'f', metaKey: platform === 'mac', ctrlKey: platform === 'win' });
   expect(document.activeElement).toBe(search);
   fireEvent.change(search, { target: { value: 'Studio North' } });
@@ -68,6 +70,24 @@ it.each(['mac', 'win'] as const)('finds device shortcuts and moves focus between
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Diagnostics' }));
   fireEvent.keyDown(document.activeElement!, { key: 'Home' });
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'General' }));
+});
+
+it.each([
+  [null, false], ['NotApplicable', false], ['NotDetermined', true], ['Denied', true], ['Granted', true],
+] as const)('keeps the rail and pane aligned for local network permission %s', (state, applicable) => {
+  setLanguage('en');
+  agent.adopt('permissions', state ? [{ kind: 'local_network', state, required: false }] : []);
+  const snapshot = agent.get();
+  const query = tr('本地网络');
+  const rail = settingsIndex('mac', query, snapshot);
+  // App derives the pane's permission from this same snapshot. Both an
+  // unreported permission and NotApplicable map to not_required.
+  const pane = settingsIndex('mac', query, snapshot, applicable);
+  const counts = (entries: typeof pane.entries) => entries.map(({ id, matched, count }) => [id, matched, count]);
+  expect(counts(rail.entries)).toEqual(counts(pane.entries));
+  expect(rail.entries.find(section => section.id === 'permissions')).toMatchObject({
+    matched: applicable, count: applicable ? 1 : 0,
+  });
 });
 
 it('keeps unavailable network permission out of search, and ignores Find while recording shortcuts', () => {
