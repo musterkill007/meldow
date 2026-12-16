@@ -52,7 +52,7 @@ These commands leave installation and signing separate. See the [CI workflow](.g
 
 ## Origin and license
 
-Meldow is developed and maintained by [musterkill007](https://github.com/musterkill007). Report problems and request features in the [issue tracker](https://github.com/musterkill007/meldow/issues).
+Meldow is developed and maintained by [musterkill007](https://github.com/musterkill007). Report problems and request features in the [issue tracker](https://github.com/musterkill007/meldow/issues). Report security problems privately as described in the [security policy](https://github.com/musterkill007/meldow/security/policy).
 
 Meldow is a modified version of [Oink](https://github.com/oinkvm/oink), © 2026 Hachiwii and contributors, and preserves its history. It is based on upstream commit `4101114` and has been developed independently since 2026-11-06. Changes include the extended display, the Meldow identity, interface, artwork and packaging, and fixes to input routing, the clipboard and file transfer. Modifications © 2026 musterkill007.
 

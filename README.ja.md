@@ -52,7 +52,7 @@ npm run licenses:test
 
 ## 出典とライセンス
 
-Meldow は [musterkill007](https://github.com/musterkill007) が開発・保守しています。不具合の報告や機能の要望は [Issues](https://github.com/musterkill007/meldow/issues) にお寄せください。
+Meldow は [musterkill007](https://github.com/musterkill007) が開発・保守しています。不具合の報告や機能の要望は [Issues](https://github.com/musterkill007/meldow/issues) にお寄せください。セキュリティ上の問題は、[セキュリティポリシー](https://github.com/musterkill007/meldow/security/policy)に従って非公開で報告してください。
 
 Meldow は [Oink](https://github.com/oinkvm/oink)（© 2026 Hachiwii and contributors）の改変版で、その履歴を保持しています。上流のコミット `4101114` を基に、2026-11-06 から独立して開発しています。変更点には、拡張ディスプレイ、Meldow のアプリ識別子・画面・グラフィック・パッケージ構成、入力のルーティング・クリップボード・ファイル転送の修正が含まれます。変更部分 © 2026 musterkill007。
 

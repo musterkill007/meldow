@@ -52,7 +52,7 @@ npm run licenses:test
 
 ## 来源与许可
 
-Meldow 由 [musterkill007](https://github.com/musterkill007) 开发和维护。问题反馈和功能建议请提交到 [Issues](https://github.com/musterkill007/meldow/issues)。
+Meldow 由 [musterkill007](https://github.com/musterkill007) 开发和维护。问题反馈和功能建议请提交到 [Issues](https://github.com/musterkill007/meldow/issues)。安全问题请按[安全策略](https://github.com/musterkill007/meldow/security/policy)私下报告。
 
 Meldow 是 [Oink](https://github.com/oinkvm/oink)（© 2026 Hachiwii and contributors）的修改版，保留其原始历史。项目基于上游提交 `4101114`，自 2026-11-06 起独立开发。改动包括扩展屏，Meldow 的应用身份、界面、图形和打包配置，以及键鼠路由、剪贴板和文件传输的修复。修改部分 © 2026 musterkill007。
 
