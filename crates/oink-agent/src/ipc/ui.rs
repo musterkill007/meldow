@@ -42,7 +42,7 @@ impl UiControl {
         let publication = publication::Publication::start(move || write_private(&publish_path, &document))?;
         let listening = listener.clone();
         let task = tokio::spawn(async move {
-            while let Ok((stream, _)) = listening.accept().await {
+            while let Some(stream) = accept_next(&listening, "ui").await {
                 let (reader, mut writer) = tokio::io::split(stream);
                 let mut lines = Frames::new(reader);
                 let Ok(Ok(Some(line))) = tokio::time::timeout(Duration::from_secs(1), lines.next_line()).await else {

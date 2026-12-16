@@ -198,18 +198,7 @@ impl Server {
             let conns = conns.clone();
             let listener = listener.clone();
             tokio::spawn(async move {
-                loop {
-                    let stream = match listener.accept().await {
-                        Ok((stream, _)) => stream,
-                        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-                            tracing::warn!(%error, "native IPC rejected peer credentials");
-                            continue;
-                        }
-                        Err(error) => {
-                            tracing::error!(%error, os_error = ?error.raw_os_error(), "native IPC listener failed");
-                            break;
-                        }
-                    };
+                while let Some(stream) = accept_next(&listener, "native").await {
                     let node = node.clone();
                     let token = token.clone();
                     let closing = closing.subscribe();
@@ -288,6 +277,31 @@ async fn write_line(w: &mut tokio::io::WriteHalf<transport::AsyncStream>, v: &se
     s.push('\n');
     w.write_all(s.as_bytes()).await?;
     Ok(())
+}
+
+/// The next authenticated connection. A rejected peer or a passing failure
+/// such as descriptor exhaustion must not end the endpoint for the rest of
+/// the process. Only a closed listener does.
+async fn accept_next(listener: &Listener, endpoint: &'static str) -> Option<transport::AsyncStream> {
+    let mut failing = false;
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => return Some(stream),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                tracing::warn!(%error, endpoint, "IPC rejected peer credentials");
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {
+                tracing::error!(%error, endpoint, "IPC listener closed");
+                return None;
+            }
+            Err(error) => {
+                if !std::mem::replace(&mut failing, true) {
+                    tracing::error!(%error, os_error = ?error.raw_os_error(), endpoint, "IPC accept failed; retrying");
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    }
 }
 
 async fn serve(
