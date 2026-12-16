@@ -645,8 +645,9 @@ fn exit_param(p: f64, d: f64, lo: f64, hi: f64) -> (f64, bool) {
 /// 从 A 的 `side` 边沿边坐标 `along` 处穿过传送门后，在目标矩形上的落点（stitching：沿边位置不变，
 /// 超出目标边范围时贴到端点；垂直方向跳过间隙，落在目标的相对边上）。
 fn entry_point(rb: &Rect, side: Side, along: f64) -> Point {
-    let ay = along.clamp(rb.y, rb.bottom() - EPS);
-    let ax = along.clamp(rb.x, rb.right() - EPS);
+    // `f64::clamp` panics when min > max, which a rect thinner than EPS would cause.
+    let ay = along.clamp(rb.y, (rb.bottom() - EPS).max(rb.y));
+    let ax = along.clamp(rb.x, (rb.right() - EPS).max(rb.x));
     match side {
         Side::Right => Point::new(rb.x, ay),
         Side::Left => Point::new(rb.right() - EPS, ay),
@@ -679,4 +680,18 @@ fn clamp_local(r: &Rect, l: Point) -> Point {
         x.clamp(r.x, (r.right() - e).max(r.x)),
         y.clamp(r.y, (r.bottom() - e).max(r.y)),
     )
+}
+
+#[cfg(test)]
+mod degenerate_rect_tests {
+    use super::*;
+
+    #[test]
+    fn entry_into_a_rect_thinner_than_epsilon_does_not_panic() {
+        let thin = Rect::new(10.0, 20.0, EPS / 2.0, EPS / 2.0);
+        for side in [Side::Left, Side::Right, Side::Top, Side::Bottom] {
+            let p = entry_point(&thin, side, 1e9);
+            assert!(p.x.is_finite() && p.y.is_finite());
+        }
+    }
 }

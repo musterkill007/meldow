@@ -60,9 +60,10 @@ impl Rect {
     /// 把点限制在矩形内（右、下边界取 `right - ε`）。
     pub fn clamp(&self, p: Point) -> Point {
         const EPS: f64 = 1e-6;
+        // `f64::clamp` panics when min > max. A rect thinner than ε collapses to its origin edge.
         Point::new(
-            p.x.clamp(self.x, self.right() - EPS),
-            p.y.clamp(self.y, self.bottom() - EPS),
+            p.x.clamp(self.x, (self.right() - EPS).max(self.x)),
+            p.y.clamp(self.y, (self.bottom() - EPS).max(self.y)),
         )
     }
 }
@@ -77,5 +78,11 @@ mod tests {
         assert!(r.contains(Point::new(0.0, 0.0)));
         assert!(!r.contains(Point::new(10.0, 5.0)));
         assert!(r.contains(r.clamp(Point::new(99.0, -3.0))));
+    }
+
+    #[test]
+    fn clamp_into_a_rect_thinner_than_epsilon_returns_its_origin() {
+        let p = Rect::new(5.0, 7.0, 1e-9, 0.0).clamp(Point::new(99.0, -3.0));
+        assert!(p.x == 5.0 && p.y == 7.0);
     }
 }
