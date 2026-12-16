@@ -1,4 +1,4 @@
-# Oink desktop interface
+# Meldow desktop interface
 
 The React interface uses [oink-ui](https://github.com/oinkvm/oink-ui) components.
 The Tauri shell provides the main window, macOS menu bar, and Windows tray and

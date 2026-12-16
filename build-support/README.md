@@ -6,7 +6,7 @@ configuration. Its single Cargo build selects `oink-ui`, `oink-agent`,
 executables therefore share one feature resolution. `custom-protocol` embeds
 the frontend and macOS additionally enables `oink-agent/sparkle`. The payload
 role list still decides which executables ship (the Windows build also produces
-an unused `oink-backend` executable).
+an unused `meldow-backend` executable).
 
 The release builder still cleans all workspace packages and `opusic-sys` before
 compiling. Source checks, native/Rust path remapping, private symbols and package
@@ -53,21 +53,21 @@ quiet upgrades. The welcome checkbox can change the remembered choice on a
 full-UI major upgrade; transitive MSI component ownership handles repair and
 uninstall. Upgrading a build without a saved choice preserves its absence.
 
-The welcome page also offers `Start Oink when I sign in` (public property
+The welcome page also offers `Start Meldow when I sign in` (public property
 `OINK_START_AT_LOGIN`): checked for a fresh full-UI install, and on a major
-upgrade checked only if the installing user already has the Oink Run entry. It is
+upgrade checked only if the installing user already has the Meldow Run entry. It is
 chosen before the elevated transaction because it also enables the machine-level
 pre-login backend: the deferred SYSTEM action `EnablePrelogin` records the
-installing user as its owner under `HKLM\SOFTWARE\Oink\Prelogin`. A quiet
+installing user as its owner under `HKLM\SOFTWARE\MeldowWorkspace\Prelogin`. A quiet
 install sets nothing unless the property is passed explicitly.
 
-After a successful full-UI install or major upgrade, Finish offers `Launch Oink`,
+After a successful full-UI install or major upgrade, Finish offers `Launch Meldow`,
 checked; Finish also registers the user's login entry when the welcome choice was
 checked. Repair and uninstall do not offer them. Quiet/passive and update-worker
 installs never invoke the finish action.
 It runs only from the client Finish button, checks the actual child token
 before resuming it, and refuses elevation, UIAccess and session zero. Start
-Setup normally: an explicitly elevated client cannot launch Oink and receives
+Setup normally: an explicitly elevated client cannot launch Meldow and receives
 a warning to open it from Start instead. The short-lived app entry uses the
 same OS-backed login API as Settings for the user entry only (the installer has
 already written the machine part, so Finish never asks for a second approval);

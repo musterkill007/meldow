@@ -1,11 +1,13 @@
 Meldow — modified version of Oink
 
+Meldow modifications copyright © 2026 musterkill007.
+Meldow project at https://github.com/musterkill007/meldow
 Original Oink copyright © 2026 Hachiwii and contributors.
 Upstream project at https://github.com/oinkvm/oink
 Upstream contact <builder@hachiwii.com>
 Meldow is independently maintained. No endorsement by the original project is claimed.
-Based on the extended-display branch at 928ee3e44b61001974d9a0f2b60db9086d9358b0.
-Modified by Meldow contributors on 2026-12-15. Changes include the product identity, interface, artwork and packaging.
+Based on Oink at 4101114703696ddfe5deadc9dccaf9b15e075f85.
+Modified by musterkill007 since 2026-11-06. Changes include the extended display, product identity, interface, artwork and packaging.
 The original Oink material and the combined work are licensed under GPL-3.0-only with the additional terms in LICENSE-ADDITIONAL-TERMS.md.
 The software comes without warranty to the extent permitted by law. See LICENSE for the full terms.
 This license does not replace the licenses of third-party components.

@@ -52,6 +52,8 @@ These commands leave installation and signing separate. See the [CI workflow](.g
 
 ## Origin and license
 
-Meldow contributors modified the identity, interface, artwork and packaging on 2026-12-15. This independent project preserves the history of [Oink](https://github.com/oinkvm/oink), © 2026 Hachiwii and contributors. The extended display comes from the locally maintained `feat/extended-display` branch at `928ee3e`.
+Meldow is developed and maintained by [musterkill007](https://github.com/musterkill007). Report problems and request features in the [issue tracker](https://github.com/musterkill007/meldow/issues).
+
+Meldow is a modified version of [Oink](https://github.com/oinkvm/oink), © 2026 Hachiwii and contributors, and preserves its history. It is based on upstream commit `4101114` and has been developed independently since 2026-11-06. Changes include the extended display, the Meldow identity, interface, artwork and packaging, and fixes to input routing, the clipboard and file transfer. Modifications © 2026 musterkill007.
 
 [GPL-3.0-only](LICENSE) and the [additional terms](LICENSE-ADDITIONAL-TERMS.md) apply. When distributing binaries, provide the complete corresponding source, retain the original attribution and notices, and identify modifications and dates. The upstream name may not be used for promotion or endorsement. See [NOTICE](NOTICE), [third-party licenses](THIRD_PARTY_LICENSES.md) and the [component inventory](third-party-licenses.json).

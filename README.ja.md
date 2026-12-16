@@ -52,6 +52,8 @@ npm run licenses:test
 
 ## 出典とライセンス
 
-Meldow contributors は 2026-12-15 にアプリ識別子、画面、グラフィック、パッケージ構成を変更しました。本プロジェクトは [Oink](https://github.com/oinkvm/oink) の履歴と著作権表示 © 2026 Hachiwii and contributors を保持し、独立して保守しています。拡張ディスプレイはローカルで保守していた `feat/extended-display` ブランチの `928ee3e` を基にしています。
+Meldow は [musterkill007](https://github.com/musterkill007) が開発・保守しています。不具合の報告や機能の要望は [Issues](https://github.com/musterkill007/meldow/issues) にお寄せください。
+
+Meldow は [Oink](https://github.com/oinkvm/oink)（© 2026 Hachiwii and contributors）の改変版で、その履歴を保持しています。上流のコミット `4101114` を基に、2026-11-06 から独立して開発しています。変更点には、拡張ディスプレイ、Meldow のアプリ識別子・画面・グラフィック・パッケージ構成、入力のルーティング・クリップボード・ファイル転送の修正が含まれます。変更部分 © 2026 musterkill007。
 
 [GPL-3.0-only](LICENSE) と[追加条項](LICENSE-ADDITIONAL-TERMS.md)が適用されます。バイナリを配布する場合は対応する完全なソースを提供し、原作者と元プロジェクトの表示およびライセンス表示を保持し、変更内容と日付を明記してください。元プロジェクトの名称を宣伝や推奨の表示には使用できません。[法的通知](NOTICE)、[サードパーティのライセンス](THIRD_PARTY_LICENSES.md)、[コンポーネント一覧](third-party-licenses.json)をご覧ください。

@@ -65,7 +65,9 @@ test('Meldow assets replace upstream promotion and preserve attribution', () => 
   assert.match(notice, /modified version of Oink/);
   assert.match(notice, /2026 Hachiwii/);
   assert.ok(notice.includes('https://github.com/oinkvm/oink'));
-  assert.match(notice, /Modified by Meldow contributors on \d{4}-\d{2}-\d{2}/);
+  assert.match(notice, /Meldow modifications copyright © 2026 musterkill007/);
+  assert.ok(notice.includes('https://github.com/musterkill007/meldow'));
+  assert.match(notice, /Modified by musterkill007 since \d{4}-\d{2}-\d{2}/);
   assert.match(notice, /GPL-3\.0-only.*LICENSE-ADDITIONAL-TERMS\.md/);
   for (const name of ['kofi.svg', 'wechat.svg', 'wechat-qr.png']) {
     assert.ok(!native.assets.some(asset => asset.path === 'apps/oink/src/sponsor/' + name));

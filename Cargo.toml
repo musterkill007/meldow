@@ -29,8 +29,7 @@ rust-version = "1.99.0"
 license = "GPL-3.0-only"
 # 内部 crate，不发布到 crates.io
 publish = false
-# The workspace retains the upstream source URL until a public Meldow repository is configured.
-repository = "https://github.com/oinkvm/oink"
+repository = "https://github.com/musterkill007/meldow"
 
 [workspace.dependencies]
 # Workspace crates share the foundational types defined in oink-foundation.

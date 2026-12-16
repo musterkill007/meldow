@@ -76,8 +76,9 @@ def cleanup_identity(identity):
 
 def write_license_rtf(path):
     text = ('Meldow is an independently modified version of Oink (https://github.com/oinkvm/oink).\n'
-            'Original work copyright (c) 2026 Hachiwii. Modifications by Meldow contributors, 2026-12-15, '
-            'include the product identity, installer and multi-device workspace. See NOTICE for attribution.\n\n'
+            'Original work copyright (c) 2026 Hachiwii. Modifications copyright (c) 2026 musterkill007. '
+            'Changes since 2026-11-06 include the extended display, product identity, installer and '
+            'multi-device workspace. See NOTICE for attribution.\n\n'
             + (ROOT / 'LICENSE').read_text() + '\n' + (ROOT / 'LICENSE-ADDITIONAL-TERMS.md').read_text())
     text = text.replace('\\', '\\\\').replace('{', '\\{').replace('}', '\\}').replace('\n', '\\par\n')
     encoded = ''.join(c if ord(c) < 128 else f'\\u{ord(c) if ord(c) < 32768 else ord(c)-65536}?' for c in text)

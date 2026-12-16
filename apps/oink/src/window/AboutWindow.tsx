@@ -20,7 +20,7 @@ const sourceFiles = {
   ko: ['Meldow 소스 및 고지', '이 빌드의 소스, 종속성 잠금 파일, 빌드 스크립트는 Meldow 설치 프로그램과 함께 제공됩니다.'],
 } satisfies Record<Language, [string, string]>;
 
-const REPO = 'https://github.com/oinkvm/oink';
+const REPO = 'https://github.com/musterkill007/meldow';
 interface LicenseComponent {
     id: string;
     name: string;
@@ -146,9 +146,9 @@ export function AboutWindow({ platform, open, front, version, build, stage, onFr
     {page === 'main' ? <div className="about__main ok-scroll">
       <AppIcon platform={platform} size={58}/><Wordmark className="about__word" /><p className="about__ver">{build==null?tr('版本 {0}', version):tr('版本 {0} ({1})', version, build)}</p>
       <p className="about__origin">{sourceNotice[language]}</p>
-      <p className="about__copy">Oink © 2026 Hachiwii · 928ee3e</p>
-      <p className="about__copy">Meldow contributors · 2026-12-15</p>
-      <Button className="about__repo" variant="ghost" size="sm" onClick={() => { void shell.openUrl(REPO); }} leading={<svg className="about__gh" viewBox="0 0 16 16" aria-hidden><path d={GITHUB}/></svg>}>oinkvm/oink</Button>
+      <p className="about__copy">Meldow © 2026 musterkill007</p>
+      <p className="about__copy">Based on Oink © 2026 Hachiwii · 4101114</p>
+      <Button className="about__repo" variant="ghost" size="sm" onClick={() => { void shell.openUrl(REPO); }} leading={<svg className="about__gh" viewBox="0 0 16 16" aria-hidden><path d={GITHUB}/></svg>}>musterkill007/meldow</Button>
       <Button className="about__oss" variant="ghost" size="sm" trailing={<Icon name="chevron-right"/>} onClick={() => setPage('licenses')}>{tr('开源软件引用')}</Button>
       <Button variant="ghost" size="sm" onClick={() => void showDocuments('source', ['NOTICE'])}>{sourceFiles[language][0]}</Button>
       <Button variant="ghost" size="sm" onClick={() => void showDocuments('product', ['LICENSE', 'LICENSE-ADDITIONAL-TERMS.md'])}>GPL-3.0-only · {tr('附加条款')}</Button>
