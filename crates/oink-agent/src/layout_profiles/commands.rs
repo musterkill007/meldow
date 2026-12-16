@@ -723,14 +723,19 @@ impl Node {
         if let (Some(save), Some(after)) = (&mut op.manual_save, &op.after)
             && !save.applied
         {
-            *catalog = catalog.autosave_manual(
-                writer,
-                &save.profile_id,
-                &op.before,
-                &save.intended,
-                after,
-                crate::layout_sync::now_ms(),
-            )?;
+            // Another device can delete the profile while this operation runs.
+            // The arrangement was still applied; only its saved copy is gone.
+            // Failing here would repeat on every completion and every start.
+            if catalog.profile(&save.profile_id).is_ok() {
+                *catalog = catalog.autosave_manual(
+                    writer,
+                    &save.profile_id,
+                    &op.before,
+                    &save.intended,
+                    after,
+                    crate::layout_sync::now_ms(),
+                )?;
+            }
             save.applied = true;
         }
         Ok(())

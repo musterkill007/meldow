@@ -1263,3 +1263,29 @@ fn extension_receipts_keep_geometry_and_only_a_status_query_after_restart() {
     assert_eq!(recovered.request_id().unwrap().0, [8; 16]);
     assert!(super::extension::scoped(&pending[0].before.native[0].token));
 }
+#[test]
+fn finished_manual_save_for_a_deleted_profile_is_dropped_instead_of_failing_forever() {
+    let before = snapshot();
+    let mut c = catalog(&before);
+    let version = c.version.clone();
+    let mut op = LayoutOperation {
+        id: "op".into(),
+        kind: OperationKind::Edit,
+        status: OperationStatus::Applied,
+        before: before.clone(),
+        after: Some(before.clone()),
+        native_restore_devices: Vec::new(),
+        adjustments: Vec::new(),
+        owners: Vec::new(),
+        history_required: false,
+        manual_save: Some(super::autosave::ManualSave {
+            profile_id: "deleted-on-another-device".into(),
+            intended: before,
+            applied: false,
+        }),
+        error: None,
+    };
+    crate::node::Node::autosave_operation(&mut c, &mut op, device(1)).unwrap();
+    assert!(op.manual_save.as_ref().unwrap().applied);
+    assert!(c.version == version);
+}
