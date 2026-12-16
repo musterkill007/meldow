@@ -1,6 +1,7 @@
 //! The extended display behind one source session. It starts empty; people
 //! drag any windows onto it and those come back to the main display when it closes.
 //! Every method blocks on native display work; call them from blocking threads.
+use super::{Node, lock, placement::Placement};
 use oink_foundation::{
     DeviceId,
     window_share::{DEFAULT_VIDEO_FPS, DisplayMode, WindowRect},
@@ -10,6 +11,7 @@ use oink_video::capture::VirtualDisplay;
 pub(crate) struct ExtendedScreen {
     display: Option<VirtualDisplay>,
     key: Option<String>,
+    placement: Placement,
     // Remember the request separately from the effective rate: if macOS
     // falls back, the same ViewerSize must not cause repeated mode switches.
     requested: (DisplayMode, u32),
@@ -63,9 +65,13 @@ fn binding_matches(expected: Option<&str>, current: impl FnOnce() -> Option<Stri
 impl ExtendedScreen {
     /// Creates an empty display at `points` and returns it with its global
     /// rectangle. Nothing is left behind on failure.
-    pub(crate) fn open(peer: DeviceId, points: (u32, u32)) -> Result<(Self, WindowRect), String> {
+    pub(crate) fn open(node: &Node, peer: DeviceId, points: (u32, u32)) -> Result<(Self, WindowRect), String> {
+        // Keep the default Quartz origin out of the shared layout until
+        // the dedicated display has a collision-free position.
+        let _observation = lock(&node.inner.profiles.native.observation_gate);
         let display = VirtualDisplay::create(display_serial(peer), points).map_err(|e| e.to_string())?;
-        let screen = Self {
+        let mut screen = Self {
+            placement: Placement::default(),
             key: initial_key(
                 || native_key(display.id()),
                 || std::thread::sleep(std::time::Duration::from_millis(40)),
@@ -80,12 +86,30 @@ impl ExtendedScreen {
                 DEFAULT_VIDEO_FPS,
             ),
         };
-        let bounds = screen
-            .display
+        let bounds = screen.place(node, None)?;
+        Ok((screen, bounds))
+    }
+
+    fn bounds(&self) -> Result<WindowRect, String> {
+        self.display
             .as_ref()
             .and_then(VirtualDisplay::bounds)
-            .ok_or_else(|| "The extended display has no position".to_string())?;
-        Ok((screen, bounds))
+            .ok_or_else(|| "The extended display has no position".to_string())
+    }
+
+    fn place(&mut self, node: &Node, before: Option<WindowRect>) -> Result<WindowRect, String> {
+        self.verify_binding()?;
+        let current = self.bounds()?;
+        let Some(key) = self.key.as_deref() else {
+            return Ok(current);
+        };
+        if !oink_video::capture::is_extended_display(self.display_id()) {
+            return Ok(current);
+        }
+        self.placement.arrange(node, key, before, current);
+        self.verify_binding()?;
+        // Never feed predicted coordinates to the video or input paths.
+        self.bounds()
     }
 
     pub(crate) fn display_id(&self) -> u32 {
@@ -107,8 +131,15 @@ impl ExtendedScreen {
         self.requested == (mode, hz)
     }
 
-    pub(crate) fn resize(&mut self, mode: DisplayMode, hz: u32) -> Result<(WindowRect, u32), String> {
+    pub(crate) fn resize(
+        &mut self,
+        node: &Node,
+        mode: DisplayMode,
+        hz: u32,
+        active: impl FnOnce() -> bool,
+    ) -> Result<(WindowRect, u32), String> {
         self.verify_binding()?;
+        let before = self.bounds()?;
         let display = self
             .display
             .as_ref()
@@ -116,10 +147,12 @@ impl ExtendedScreen {
         let actual = display
             .resize_with_refresh(mode.points, mode.density, hz)
             .map_err(|e| e.to_string())?;
-        let rect = display
-            .bounds()
-            .ok_or_else(|| "The extended display has no position".to_string())?;
-        self.verify_binding()?;
+        let rect = if self.requested.0.points != mode.points && active() {
+            self.place(node, Some(before))?
+        } else {
+            self.verify_binding()?;
+            self.bounds()?
+        };
         self.requested = (mode, hz);
         Ok((rect, actual))
     }

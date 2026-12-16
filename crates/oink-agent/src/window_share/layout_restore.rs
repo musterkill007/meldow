@@ -48,8 +48,11 @@ fn local_keys(layout: &Layout, local: DeviceId) -> BTreeSet<String> {
         .collect()
 }
 
-fn same(a: Transform, b: Transform) -> bool {
-    (a.0.x - b.0.x).abs() < 0.5 && (a.0.y - b.0.y).abs() < 0.5 && (a.1 - b.1).abs() < 1e-6
+fn same_origin(a: Transform, b: Transform) -> bool {
+    // Origins are in layout units. Half a native pixel is a fraction of
+    // the peer's scale, while half a layout unit can span a whole screen.
+    let tolerance = 0.5 * a.1.min(b.1);
+    (a.0.x - b.0.x).abs() < tolerance && (a.0.y - b.0.y).abs() < tolerance
 }
 
 /// The transform to restore: only when the extended display moved the peer and
@@ -60,7 +63,11 @@ fn restore_target(
     current: Option<Transform>,
 ) -> Option<Transform> {
     let (before, shifted, current) = (before?, shifted?, current?);
-    (!same(before, shifted) && same(shifted, current)).then_some(before)
+    // Collision repair only translates the peer. A resize, even during
+    // display registration, cannot be attributed to this session.
+    let same_scale = |scale: f64| (scale - before.1).abs() <= before.1 * 1e-10;
+    (same_scale(shifted.1) && same_scale(current.1) && !same_origin(before, shifted) && same_origin(shifted, current))
+        .then_some(before)
 }
 
 async fn wait_for_display(node: &Node, display: &ScreenId, present: bool) -> Option<Layout> {
@@ -216,6 +223,26 @@ mod tests {
         snapshot.before_keys.remove("extension");
         layout.screens.remove(0);
         assert!(!snapshot.inventory_matches(&layout, None));
+    }
+
+    #[test]
+    fn restores_normalized_peer_displacement_but_keeps_manual_edits() {
+        let mac_scale = 0.70457 / 1470.0;
+        let win_scale = 0.87026 / 2560.0;
+        let before = Some((Point::new(0.44938, -0.06398), win_scale));
+        let displaced = Point::new(0.44938, -0.06398 + 900.0 * mac_scale);
+        let shifted = Some((displaced, win_scale));
+        assert_eq!(restore_target(before, shifted, shifted), before);
+
+        // A single Windows pixel of movement after the automatic shift wins.
+        let moved = Some((Point::new(displaced.x + win_scale, displaced.y), win_scale));
+        assert_eq!(restore_target(before, shifted, moved), None);
+        let resized = Some((displaced, win_scale * 1.001));
+        assert_eq!(restore_target(before, shifted, resized), None);
+        assert_eq!(restore_target(before, resized, resized), None);
+
+        let noise = Some((Point::new(displaced.x, displaced.y - 0.25 * win_scale), win_scale));
+        assert_eq!(restore_target(before, shifted, noise), before);
     }
 
     fn t(x: f64, y: f64) -> Transform {

@@ -4,6 +4,7 @@
 //! A viewer also shows a single window from a Mac running the first release.
 //! The first release permits one share per device; identities remain session scoped.
 mod layout_restore;
+mod placement;
 mod request;
 mod screen;
 mod snapshot;
@@ -636,6 +637,7 @@ impl Owner {
         let tx = self.handle.tx.clone();
         let viewer_pointer = self.node.input_thread()?.begin_display_pointer();
         let mut layout = LayoutGuard::capture(&self.node, peer, &id);
+        let source = self.node.clone();
         let authorization = viewer_initiated.then(|| self.node.clone());
         let task = tokio::spawn(async move {
             let result = tokio::time::timeout(Duration::from_secs(20), async {
@@ -646,7 +648,7 @@ impl Owner {
                     if let Some(node) = initial {
                         request::verify_remote_source(&node, peer)?;
                     }
-                    let (screen, rect) = ExtendedScreen::open(peer, DEFAULT_SCREEN_POINTS)?;
+                    let (screen, rect) = ExtendedScreen::open(&source, peer, DEFAULT_SCREEN_POINTS)?;
                     // Capture only ever starts on the display created here.
                     if !oink_video::capture::is_extended_display(screen.display_id()) {
                         return Err("extended_display_not_dedicated: the extended display is mirrored, overlaps another screen or could not be confirmed".to_string());
@@ -1096,11 +1098,20 @@ impl Owner {
             return;
         }
         session.resizing = true;
+        let source = self.node.clone();
+        let snapshot = self.handle.snapshot.clone();
         let tx = self.handle.tx.clone();
         let id = session.view.id.clone();
         tokio::spawn(async move {
+            let resize_id = id.clone();
             let result = tokio::task::spawn_blocking(move || {
-                let (rect, actual_hz) = lock(&screen).resize(mode, requested_hz)?;
+                let _observation = lock(&source.inner.profiles.native.observation_gate);
+                // A queued blocking worker can outlive a closed session.
+                let active = || !lock(&snapshot).input_blocked(&resize_id);
+                if !active() {
+                    return Err("The extended display session has ended".to_owned());
+                }
+                let (rect, actual_hz) = lock(&screen).resize(&source, mode, requested_hz, active)?;
                 Ok(Resized {
                     rect,
                     mode,
