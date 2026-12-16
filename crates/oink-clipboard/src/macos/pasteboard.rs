@@ -9,7 +9,7 @@ use objc2_app_kit::{
     NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeTIFF,
     NSPasteboardWriting,
 };
-use objc2_foundation::{NSArray, NSCopying, NSData, NSDate, NSDictionary, NSLocking, NSRecursiveLock, NSString, NSURL};
+use objc2_foundation::{NSArray, NSCopying, NSData, NSDictionary, NSLocking, NSRecursiveLock, NSString, NSURL};
 
 use super::files;
 use crate::formats;
@@ -43,7 +43,7 @@ static OWNERS: std::sync::LazyLock<Retained<NSRecursiveLock>> = std::sync::LazyL
     unsafe { NSRecursiveLock::new() }
 });
 
-fn access<T>(name: Option<&str>, on_main: bool, operation: impl FnOnce(&NSPasteboard) -> T) -> Option<T> {
+fn access<T>(name: Option<&str>, nonblocking: bool, operation: impl FnOnce(&NSPasteboard) -> T) -> Option<T> {
     struct Unlock;
     impl Drop for Unlock {
         fn drop(&mut self) {
@@ -55,8 +55,8 @@ fn access<T>(name: Option<&str>, on_main: bool, operation: impl FnOnce(&NSPasteb
     // SAFETY: this process-wide lock outlives every call. The main queue
     // must not wait indefinitely for another app's delayed pasteboard read.
     unsafe {
-        if on_main {
-            if !OWNERS.lockBeforeDate(&NSDate::dateWithTimeIntervalSinceNow(0.05)) {
+        if nonblocking {
+            if !OWNERS.tryLock() {
                 return None;
             }
         } else {
@@ -71,8 +71,8 @@ pub(super) fn with_board<T>(name: Option<&str>, operation: impl FnOnce(&NSPasteb
     access(name, false, operation).expect("blocking pasteboard lock")
 }
 
-pub(super) fn on_main<T>(name: Option<&str>, operation: impl FnOnce(&NSPasteboard) -> T) -> std::io::Result<T> {
-    access(name, true, operation).ok_or_else(|| std::io::ErrorKind::WouldBlock.into())
+pub(super) fn try_with_board<T>(name: Option<&str>, operation: impl FnOnce(&NSPasteboard) -> T) -> Option<T> {
+    access(name, true, operation)
 }
 
 pub(crate) fn change_count(name: Option<&str>) -> u64 {

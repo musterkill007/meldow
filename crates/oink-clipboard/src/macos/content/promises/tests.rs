@@ -144,3 +144,47 @@ fn clipboard_fulfils_once_on_demand_and_keeps_real_files_independent() {
     );
     assert_eq!(current.source_roots().unwrap().len(), 1);
 }
+
+// A slow lazy representation can still own the board when a simultaneous
+// file request arrives. Contention must not poison the one-shot promise.
+#[test]
+fn a_busy_board_is_not_a_replaced_promise() {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+    autoreleasepool(|_| {
+        let board = crate::macos::test_pasteboard::new();
+        let name = board.name().to_string();
+        let count = board.changeCount();
+        let cancelled = AtomicBool::new(false);
+        let (held, ready) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let owner = &name;
+            scope.spawn(move || {
+                autoreleasepool(|_| {
+                    pasteboard::with_board(Some(owner), |_| {
+                        held.send(()).unwrap();
+                        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+                    });
+                });
+            });
+            ready.recv_timeout(Duration::from_secs(3)).unwrap();
+            let mut attempts = 0;
+            let value = retry_board(&cancelled, Instant::now() + Duration::from_secs(2), |_| {
+                let value = pasteboard::try_with_board(Some(&name), |pb| pb.changeCount());
+                attempts += 1;
+                if attempts == 1 {
+                    assert!(value.is_none());
+                    resume.send(()).unwrap();
+                }
+                Ok(value)
+            });
+            assert_eq!(value.unwrap(), count);
+            assert!(attempts >= 2);
+        });
+        // SAFETY: private UUID name owned by this test.
+        unsafe {
+            let _: () = objc2::msg_send![&*board, releaseGlobally];
+        }
+    });
+}

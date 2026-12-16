@@ -28,6 +28,29 @@ struct Inner {
     key: ClipboardKey,
 }
 
+// A slow clipboard owner must not block AppKit's main queue. Retry only
+// lock contention on this worker, within the original promise deadline.
+// Native errors and genuine changes are terminal for this generation.
+fn retry_board<T>(
+    cancelled: &AtomicBool,
+    deadline: std::time::Instant,
+    mut attempt: impl FnMut(std::time::Duration) -> io::Result<Option<T>>,
+) -> io::Result<T> {
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            return Err(content::unavailable(Unavailable::Cancelled));
+        }
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(content::unavailable(Unavailable::NoProgress));
+        }
+        if let Some(value) = attempt(remaining)? {
+            return Ok(value);
+        }
+        std::thread::sleep(remaining.min(std::time::Duration::from_millis(10)));
+    }
+}
+
 pub(super) fn attach(
     raw: Arc<dyn Provider>,
     name: Option<String>,
@@ -42,45 +65,46 @@ pub(super) fn attach(
     let receive_cancelled = cancelled.clone();
     let receive_active = active.clone();
     let key_name = name.clone();
+    let originals = Arc::new(originals);
     let receive: Receive = Arc::new(move || {
-        let raw = receive_raw.clone();
-        let cancelled = receive_cancelled.clone();
-        let active = receive_active.clone();
-        let name = name.clone();
-        let root = root.clone();
-        let originals = originals.clone();
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        crate::macos::dnd::on_main(move |_| {
-            let result = (|| {
-                if cancelled.load(Ordering::Acquire) {
-                    return Err(content::unavailable(Unavailable::Cancelled));
-                }
-                let receivers = pasteboard::on_main(name.as_deref(), |pb| {
-                    if pb.changeCount() as u64 != count {
-                        return Err(content::clipboard::changed());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(crate::model::NO_PROGRESS_MS);
+        let export = retry_board(&receive_cancelled, deadline, |remaining| {
+            let raw = receive_raw.clone();
+            let cancelled = receive_cancelled.clone();
+            let active = receive_active.clone();
+            let name = name.clone();
+            let root = root.clone();
+            let originals = originals.clone();
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            crate::macos::dnd::on_main(move |_| {
+                let result = (|| {
+                    if cancelled.load(Ordering::Acquire) {
+                        return Err(content::unavailable(Unavailable::Cancelled));
                     }
-                    crate::macos::dnd::promise::receivers(pb)
-                        .ok_or_else(|| content::unavailable(Unavailable::Unsupported))
-                })??;
-                let export = Export::clipboard(&root, raw, originals, &receivers)?;
-                *active.lock().unwrap() = Some(Arc::downgrade(&export));
-                if cancelled.load(Ordering::Acquire)
-                    || !pasteboard::on_main(name.as_deref(), |pb| pb.changeCount() as u64 == count).unwrap_or(false)
+                    let Some(receivers) = pasteboard::try_with_board(name.as_deref(), |pb| {
+                        if pb.changeCount() as u64 != count {
+                            return Err(content::clipboard::changed());
+                        }
+                        crate::macos::dnd::promise::receivers(pb)
+                            .ok_or_else(|| content::unavailable(Unavailable::Unsupported))
+                    }) else {
+                        return Ok(None);
+                    };
+                    let export = Export::clipboard(&root, raw, originals.as_ref().clone(), &receivers?)?;
+                    *active.lock().unwrap() = Some(Arc::downgrade(&export));
+                    if cancelled.load(Ordering::Acquire) {
+                        export.cancel(false);
+                        return Err(content::unavailable(Unavailable::Cancelled));
+                    }
+                    Ok(Some(export))
+                })();
+                if let Err(error) = tx.send(result)
+                    && let Ok(Some(export)) = error.0
                 {
                     export.cancel(false);
-                    return Err(content::clipboard::changed());
                 }
-                Ok(export)
-            })();
-            if let Err(error) = tx.send(result)
-                && let Ok(export) = error.0
-            {
-                export.cancel(false);
-            }
-        });
-        let export = match rx.recv_timeout(std::time::Duration::from_millis(crate::model::NO_PROGRESS_MS)) {
-            Ok(result) => result?,
-            Err(_) => {
+            });
+            rx.recv_timeout(remaining).map_err(|_| {
                 receive_cancelled.store(true, Ordering::Release);
                 if let Some(export) = receive_active
                     .lock()
@@ -90,9 +114,20 @@ pub(super) fn attach(
                 {
                     export.cancel(false);
                 }
-                return Err(content::unavailable(Unavailable::NoProgress));
-            }
-        };
+                content::unavailable(Unavailable::NoProgress)
+            })?
+        })?;
+        // An export has already started. Retry only its generation check,
+        // never a second file delivery.
+        let valid = retry_board(&receive_cancelled, deadline, |_| {
+            Ok(autoreleasepool(|_| {
+                pasteboard::try_with_board(name.as_deref(), |pb| pb.changeCount() as u64)
+            }))
+        });
+        if !matches!(valid, Ok(current) if current == count) {
+            export.cancel(false);
+            return Err(valid.err().unwrap_or_else(content::clipboard::changed));
+        }
         export.ready_provider()
     });
     let cancel: Cancel = Arc::new(move || {
@@ -199,6 +234,11 @@ impl Namespace for Current {
         }
         if self.0.cancelled.load(Ordering::Acquire) {
             return Err(content::unavailable(Unavailable::Cancelled));
+        }
+        // Waiting for a main-queue job from the main thread would starve the
+        // owner. Refuse such a call before the one-shot result is populated.
+        if self.0.received.get().is_none() && objc2::MainThreadMarker::new().is_some() {
+            return Err(io::ErrorKind::WouldBlock.into());
         }
         self.0
             .received
