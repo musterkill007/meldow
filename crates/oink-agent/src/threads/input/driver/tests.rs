@@ -1760,6 +1760,56 @@ fn manual_update_interrupts_pending_native_drag_and_keeps_injection_dormant_unti
 }
 
 #[test]
+fn native_drag_releases_window_share_input_without_retiring_the_extended_display() {
+    use oink_foundation::window_share::{WindowGeometry, WindowInput, WindowInputEvent, WindowRect};
+    let mut h = Harness::new();
+    h.driver.command(InputCommand::Paused(false));
+    let (out, _owner) = tokio::sync::mpsc::channel(4);
+    h.driver.command(InputCommand::WindowShareOutput(out));
+    let session_id = "0123456789abcdef0123456789abcdef".to_string();
+    let geometry = WindowGeometry {
+        revision: 1,
+        rtp_timestamp: Some(1),
+        rect: WindowRect {
+            x: 0.,
+            y: 0.,
+            width: 640.,
+            height: 480.,
+        },
+        width: 640,
+        height: 480,
+    };
+    h.driver.command(InputCommand::WindowShareSource {
+        session_id: session_id.clone(),
+        peer: peer(),
+        geometry,
+    });
+    // A drag that started on this Mac is crossing to the viewer's computer.
+    let router = h.driver.adapter.router_mut();
+    router.set_dnd_available(true);
+    router.dnd_source_learned(
+        oink_foundation::content::ClipId {
+            origin: DeviceId([1; 32]),
+            seq: 1,
+        },
+        peer(),
+        Vec::new(),
+    );
+    assert!(h.driver.adapter.router().dnd_pointer_active());
+    h.driver.command(InputCommand::WindowShareInput(WindowInput {
+        session_id,
+        sequence: 1,
+        origin: fixture_boot(peer()),
+        geometry_revision: geometry.revision,
+        event: WindowInputEvent::Pointer { u: 0.5, v: 0.5 },
+    }));
+    assert!(
+        h.driver.window_share_output.is_some(),
+        "the dragged pointer crossing the viewer must not stop the extended display"
+    );
+}
+
+#[test]
 fn update_prepare_waits_for_injection_fence_and_abort_restores_admission() {
     let mut h = Harness::new();
     h.driver.command(InputCommand::SessionLocked(Some(false)));

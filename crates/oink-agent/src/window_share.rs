@@ -462,6 +462,15 @@ impl Session {
         events
     }
 
+    /// Source only. A native drag owns the pointer: forget viewer input up to
+    /// `sequence` and keep the session. Returns whether the input thread still
+    /// holds input for it.
+    fn suspend_input(&mut self, sequence: u64, now: Instant) -> bool {
+        self.drag.finish(now);
+        self.last_input = sequence;
+        std::mem::take(&mut self.input_active)
+    }
+
     fn viewer_tail(&mut self, now: Instant) -> Option<WindowInput> {
         if self.view.direction != WindowDirection::Viewer
             || self.view.state != WindowState::Ready
@@ -536,6 +545,11 @@ impl Owner {
         let Some(mut session) = self.session.take() else {
             return;
         };
+        tracing::info!(
+            reason = error.as_deref().unwrap_or("none"),
+            notify_peer = notify,
+            "extended display session closed"
+        );
         lock(&self.handle.snapshot).revoke(&session.view.id);
         session.view.source_display_key = None;
         session.drag.finish(Instant::now());
@@ -1307,7 +1321,17 @@ impl Owner {
         let releasing = release_only(&input.event);
         let dnd_active = self.node.input_thread().is_ok_and(|thread| thread.status().dnd_active);
         if drag_blocks_input(dnd_active, &input.event) {
-            self.close(Some(NATIVE_DRAG_CONFLICT.into()), true).await;
+            // A cross-device drag owns the pointer and can cross the viewer on
+            // its way. Withdraw viewer input until the drag ends. The extended
+            // display stays open.
+            let (session_id, sequence) = (input.session_id.clone(), input.sequence);
+            if self
+                .session
+                .as_mut()
+                .is_some_and(|session| session.suspend_input(sequence, Instant::now()))
+            {
+                self.input(InputCommand::WindowShareRelease { session_id });
+            }
             return;
         }
         if !session.input_active && releasing {
@@ -1605,7 +1629,6 @@ fn release_only(event: &WindowInputEvent) -> bool {
     }
 }
 
-const NATIVE_DRAG_CONFLICT: &str = "Finish the current cross-device drag before controlling a shared window";
 fn drag_blocks_input(dnd_active: bool, event: &WindowInputEvent) -> bool {
     dnd_active && !release_only(event)
 }
@@ -2049,6 +2072,25 @@ mod tests {
         ] {
             assert!(!drag_blocks_input(true, &event));
         }
+    }
+    #[test]
+    fn native_drag_suspends_viewer_input_without_ending_the_session() {
+        let (view, mut input) = fixture();
+        let (local, peer) = (DeviceId([1; 32]), view.peer);
+        let mut session = Session::new(view, false);
+        session.input_active = true;
+        // The dragged pointer crosses the viewer while the native drag is active.
+        assert!(drag_blocks_input(true, &input.event));
+        assert!(session.suspend_input(input.sequence, Instant::now()));
+        assert!(!session.input_active);
+        assert!(session.view.state == WindowState::Ready);
+        // Nothing is held any more, so further blocked input releases nothing.
+        input.sequence += 1;
+        assert!(!session.suspend_input(input.sequence, Instant::now()));
+        // After the drop the same session admits newer input and rejects replays.
+        assert!(!input_admitted(&session.view, session.last_input, local, peer, &input));
+        input.sequence += 1;
+        assert!(input_admitted(&session.view, session.last_input, local, peer, &input));
     }
     #[test]
     fn input_requires_current_peer_geometry_sequence_and_session() {

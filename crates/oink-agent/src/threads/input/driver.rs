@@ -770,23 +770,22 @@ impl Driver {
                 .adapter
                 .router_mut()
                 .set_window_share_source(session_id, peer, geometry),
-            InputCommand::WindowShareInput(input) => {
+            InputCommand::WindowShareInput(mut input) => {
                 if self.adapter.router().dnd_pointer_active() && !window_input_cleanup(&input.event) {
-                    self.adapter.router_mut().release_window_share(&input.session_id);
-                    // Retire the owner too; it must not keep input_active after
-                    // the native drag raced its ordinary-thread preflight.
-                    self.window_share_output = None;
-                } else {
+                    // The native drag raced the owner's ordinary-thread preflight.
+                    // Release what the viewer still holds in place of this event.
+                    // The source stays installed, which keeps the owner's
+                    // input_active accurate, and the extended display stays open.
+                    input.event = oink_foundation::window_share::WindowInputEvent::Release;
+                } else if matches!(
+                    input.event,
+                    oink_foundation::window_share::WindowInputEvent::Pointer { .. }
+                ) {
                     // The native Windows cursor leads this motion. Rendering the
                     // injected position back on top of it would create a trailing copy.
-                    if matches!(
-                        input.event,
-                        oink_foundation::window_share::WindowInputEvent::Pointer { .. }
-                    ) {
-                        self.shared.viewer_pointer.store(true, Ordering::Release);
-                    }
-                    self.adapter.router_mut().window_share_input(input);
+                    self.shared.viewer_pointer.store(true, Ordering::Release);
                 }
+                self.adapter.router_mut().window_share_input(input);
             }
             InputCommand::WindowShareRelease { session_id } => {
                 self.adapter.router_mut().release_window_share(&session_id)
