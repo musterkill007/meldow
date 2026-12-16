@@ -123,7 +123,11 @@ class LocalMacApp(unittest.TestCase):
         self.assertEqual(helper, self.app / 'Contents/Helpers/Meldow.app')
         self.assertEqual(host_info['CFBundleIdentifier'], 'app.meldow.workspace')
         self.assertEqual(ui_info['CFBundleIdentifier'], 'app.meldow.workspace.ui')
+        windows = json.loads((ROOT / 'apps/oink/src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['bundle']
+        self.assertEqual(windows['publisher'], local.I['publisher'])
+        self.assertEqual(windows['copyright'], f"© 2026 {local.I['publisher']}. Based on Oink © 2026 Hachiwii.")
         for bundle, info in ((self.app, host_info), (helper, ui_info)):
+            self.assertEqual(info['NSHumanReadableCopyright'], windows['copyright'])
             self.assertNotIn('MeldowLocalBuild', info)
             self.assertNotIn('MeldowAppGroup', info)
             self.assertNotIn('SUFeedURL', info)

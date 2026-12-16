@@ -26,6 +26,8 @@
     ],
     "targets": "all",
     "category": "Utility",
+    "publisher": "musterkill007",
+    "copyright": "© 2026 musterkill007. Based on Oink © 2026 Hachiwii.",
     "shortDescription": "A shared workspace across Mac and Windows devices",
     "macOS": {
       "minimumSystemVersion": "14.2",

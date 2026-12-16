@@ -30,6 +30,8 @@ from versioning import release_version, macos_version_fields
 
 ROOT = Path(__file__).resolve().parents[2]
 I = json.loads((ROOT / 'packaging/identity.json').read_text())
+# Shown by Finder; the same line is compiled into the Windows UI executable from tauri.conf.json.
+COPYRIGHT = f"© 2026 {I['publisher']}. Based on Oink © 2026 Hachiwii."
 PROVIDER_EXTENSION_FLAGS = ['-application-extension', '-Xlinker', '-e', '-Xlinker', '_MeldowFileProviderMain',
                             '-l', 'extension']
 
@@ -86,13 +88,13 @@ def assemble_base(app, binaries, version, build):
         CFBundleName=I['name'], CFBundleDisplayName=I['name'], CFBundlePackageType='APPL',
         **macos_version_fields(version, build),
         CFBundleIconFile='icon.icns', LSMinimumSystemVersion=I['macos_minimum'], LSUIElement=True,
-        NSHighResolutionCapable=True, **DECLARATIONS)
+        NSHighResolutionCapable=True, NSHumanReadableCopyright=COPYRIGHT, **DECLARATIONS)
     write_localizations(helper)
     info = dict(CFBundleExecutable=b['backend'], CFBundleIdentifier=I['bundle_id'],
                 CFBundleName=I['name'], CFBundleDisplayName=I['name'], CFBundlePackageType='APPL',
                 **macos_version_fields(version, build), CFBundleIconFile='icon.icns',
                 LSMinimumSystemVersion=I['macos_minimum'], LSUIElement=True, NSHighResolutionCapable=True,
-                NSBonjourServices=[I['bonjour_service']], **DECLARATIONS)
+                NSBonjourServices=[I['bonjour_service']], NSHumanReadableCopyright=COPYRIGHT, **DECLARATIONS)
     info.update(STRINGS['en'])
     write_localizations(app, permissions=True)
     copy_notices(resources)
