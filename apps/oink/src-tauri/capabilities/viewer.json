@@ -3,5 +3,5 @@
   "identifier": "viewer",
   "description": "Remote window receivers: session events and native window lifetime",
   "windows": ["viewer-*"],
-  "permissions": ["core:event:default", "core:window:allow-close"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-close"]
 }
