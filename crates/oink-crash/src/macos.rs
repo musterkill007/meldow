@@ -103,6 +103,10 @@ pub fn debug_id(s: &str) -> Option<[u8; 16]> {
         return None;
     }
     let chars: Vec<_> = s.bytes().filter(|b| *b != b'-').collect();
+    // A fifth dash among the 36 bytes leaves fewer than 32 digits to index.
+    if chars.len() != 32 {
+        return None;
+    }
     let mut id = [0; 16];
     for i in 0..16 {
         id[i] = (chars[i * 2] as char).to_digit(16)? as u8 * 16 + (chars[i * 2 + 1] as char).to_digit(16)? as u8;
@@ -265,6 +269,17 @@ pub fn recover(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn debug_id_rejects_extra_dashes_without_indexing_past_the_digits() {
+        assert_eq!(
+            debug_id("01234567-89ab-cdef-0123-456789abcdef"),
+            Some([
+                0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef
+            ])
+        );
+        assert_eq!(debug_id("01234567-89ab-cdef-0123-456789abcde-"), None);
+        assert_eq!(debug_id(&"-".repeat(36)), None);
+    }
     #[test]
     fn caller_addresses_are_normalized_before_filtering_system_frames() {
         let manifest = Manifest {
