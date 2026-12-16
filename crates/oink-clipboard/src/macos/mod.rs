@@ -156,9 +156,6 @@ impl ClipboardBackend for MacClipboard {
             }
         };
         let count = content::write_lazy(self.name.as_deref(), &spec, &urls, lazy_urls.clone(), &check)?;
-        if let Some(urls) = &lazy_urls {
-            urls.published(self.name.as_deref(), count);
-        }
         *self.registration.lock().unwrap() = lazy_urls.map(|urls| (count, FilePublication::Lazy(urls)));
         *self.local.lock().unwrap() = if spec.file_contents.is_none() && !spec.files.is_empty() {
             spec.contents.local_batch().map(|batch| (count, batch))
@@ -332,6 +329,71 @@ impl Drop for Watcher {
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+
+    // Model a Windows clipboard offer being published while the Mac watcher polls
+    // the same board. Use a named test board, never the user's general pasteboard.
+    #[test]
+    fn watcher_and_lazy_publication_share_one_board() {
+        use crate::content::Provider;
+        use crate::content::url::tests::{Projected, source, wide_bytes};
+        use oink_foundation::clipboard::ClipPlatform;
+        use std::sync::Barrier;
+        objc2::rc::autoreleasepool(|_| {
+            let target = test_pasteboard::new();
+            let clip = MacClipboard {
+                name: Some(target.name().to_string()),
+                watcher: Mutex::new(None),
+                registration: Arc::new(Mutex::new(None)),
+                local: Arc::new(Mutex::new(None)),
+            };
+            let source = source(
+                ClipPlatform::Windows,
+                &[("UniformResourceLocatorW", wide_bytes("https://example.invalid/test"))],
+            );
+            let spec = crate::NativeSpec {
+                inventory: source.inventory(),
+                contents: Arc::new(Projected(source, ClipPlatform::Mac)),
+                files: vec![],
+                file_contents: None,
+                sensitivity: Sensitivity::Normal,
+            };
+            clip.write_native(spec.clone()).unwrap();
+            let data = tempfile::tempdir().unwrap();
+            let ready = Barrier::new(3);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    ready.wait();
+                    for _ in 0..140 {
+                        // The source can be superseded between generation checks.
+                        match clip.capture(data.path()) {
+                            Ok(_) | Err(ClipboardError::Busy | ClipboardError::Unsupported) => {}
+                            Err(err) => panic!("private capture failed: {err:?}"),
+                        }
+                    }
+                });
+                let watcher = std::thread::Builder::new()
+                    .name("oink-clipboard-watch".into())
+                    .spawn_scoped(scope, || {
+                        ready.wait();
+                        for _ in 0..3000 {
+                            clip.change_count();
+                        }
+                    })
+                    .unwrap();
+                ready.wait();
+                for _ in 0..400 {
+                    clip.write_native(spec.clone()).expect("publish private offer");
+                }
+                watcher.join().unwrap();
+            });
+            assert!(target.types().unwrap().iter().any(|ty| ty.to_string() == "public.url"));
+            target.clearContents();
+            // SAFETY: only this test owns this UUID-named pasteboard.
+            unsafe {
+                let _: () = objc2::msg_send![&*target, releaseGlobally];
+            }
+        });
+    }
 
     struct NoContents;
     impl FileContents for NoContents {

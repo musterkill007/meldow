@@ -22,7 +22,7 @@ use copy::{CopyError, CopyReason, copy_tree};
 use oink_foundation::dnd::ExportFailure;
 use std::{fs, io, sync::atomic::AtomicBool};
 
-pub(super) fn receivers(board: &NSPasteboard) -> Option<Vec<Retained<NSFilePromiseReceiver>>> {
+pub(in crate::macos) fn receivers(board: &NSPasteboard) -> Option<Vec<Retained<NSFilePromiseReceiver>>> {
     use objc2::ClassType;
     let count = board
         .pasteboardItems()?
@@ -100,12 +100,11 @@ impl Export {
         root: &Path,
         raw: Arc<dyn Provider>,
         originals: Vec<(NodeId, PathBuf)>,
-        board: &NSPasteboard,
+        receivers: &[Retained<NSFilePromiseReceiver>],
     ) -> io::Result<Arc<Self>> {
-        let receivers = receivers(board).ok_or_else(|| content::unavailable(Unavailable::Unsupported))?;
         let source = content::Deferred::new(raw.inventory(), raw.translator())?;
         let export = Self::prepare_inner(root, None, source, originals, std::sync::Weak::new())?;
-        if !export.receive_snapshot(&receivers, raw) {
+        if !export.receive_snapshot(receivers, raw) {
             export.cancel(false);
             return Err(content::unavailable(Unavailable::ReadFailed));
         }

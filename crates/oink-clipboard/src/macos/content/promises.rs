@@ -55,13 +55,18 @@ pub(super) fn attach(
                 if cancelled.load(Ordering::Acquire) {
                     return Err(content::unavailable(Unavailable::Cancelled));
                 }
-                let pb = board(name.as_deref());
-                if pb.changeCount() as u64 != count {
-                    return Err(content::clipboard::changed());
-                }
-                let export = Export::clipboard(&root, raw, originals, &pb)?;
+                let receivers = pasteboard::on_main(name.as_deref(), |pb| {
+                    if pb.changeCount() as u64 != count {
+                        return Err(content::clipboard::changed());
+                    }
+                    crate::macos::dnd::promise::receivers(pb)
+                        .ok_or_else(|| content::unavailable(Unavailable::Unsupported))
+                })??;
+                let export = Export::clipboard(&root, raw, originals, &receivers)?;
                 *active.lock().unwrap() = Some(Arc::downgrade(&export));
-                if cancelled.load(Ordering::Acquire) || pb.changeCount() as u64 != count {
+                if cancelled.load(Ordering::Acquire)
+                    || !pasteboard::on_main(name.as_deref(), |pb| pb.changeCount() as u64 == count).unwrap_or(false)
+                {
                     export.cancel(false);
                     return Err(content::clipboard::changed());
                 }
@@ -97,7 +102,7 @@ pub(super) fn attach(
     });
     let key = Arc::new(move || {
         autoreleasepool(|_| {
-            if board(key_name.as_deref()).changeCount() as u64 != count {
+            if pasteboard::change_count(key_name.as_deref()) != count {
                 return Ok(None);
             }
             crate::macos::clipboard_key::current(key_name.as_deref()).map(Some)

@@ -9,7 +9,7 @@ use objc2_app_kit::{
     NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeRTF, NSPasteboardTypeString, NSPasteboardTypeTIFF,
     NSPasteboardWriting,
 };
-use objc2_foundation::{NSArray, NSCopying, NSData, NSDictionary, NSString, NSURL};
+use objc2_foundation::{NSArray, NSCopying, NSData, NSDate, NSDictionary, NSLocking, NSRecursiveLock, NSString, NSURL};
 
 use super::files;
 use crate::formats;
@@ -33,8 +33,50 @@ fn board(name: Option<&str>) -> Retained<NSPasteboard> {
     }
 }
 
+// macOS 26 can release/replace NSPasteboard owners not just in changeCount,
+// but also in pasteboardItems and even NSPasteboardItem.stringForType.
+// Serialize native clipboard transactions, not drag boards or background I/O.
+// The final publication check and the small-file identity check both call
+// change_count on the publishing thread, so the lock must permit reentry.
+static OWNERS: std::sync::LazyLock<Retained<NSRecursiveLock>> = std::sync::LazyLock::new(|| {
+    // SAFETY: NSRecursiveLock can be created and used on any thread.
+    unsafe { NSRecursiveLock::new() }
+});
+
+fn access<T>(name: Option<&str>, on_main: bool, operation: impl FnOnce(&NSPasteboard) -> T) -> Option<T> {
+    struct Unlock;
+    impl Drop for Unlock {
+        fn drop(&mut self) {
+            // SAFETY: constructed only below on successful acquisition and
+            // dropped on this thread, including during Rust unwinding.
+            unsafe { OWNERS.unlock() };
+        }
+    }
+    // SAFETY: this process-wide lock outlives every call. The main queue
+    // must not wait indefinitely for another app's delayed pasteboard read.
+    unsafe {
+        if on_main {
+            if !OWNERS.lockBeforeDate(&NSDate::dateWithTimeIntervalSinceNow(0.05)) {
+                return None;
+            }
+        } else {
+            OWNERS.lock();
+        }
+    }
+    let _unlock = Unlock;
+    Some(operation(&board(name)))
+}
+
+pub(super) fn with_board<T>(name: Option<&str>, operation: impl FnOnce(&NSPasteboard) -> T) -> T {
+    access(name, false, operation).expect("blocking pasteboard lock")
+}
+
+pub(super) fn on_main<T>(name: Option<&str>, operation: impl FnOnce(&NSPasteboard) -> T) -> std::io::Result<T> {
+    access(name, true, operation).ok_or_else(|| std::io::ErrorKind::WouldBlock.into())
+}
+
 pub(crate) fn change_count(name: Option<&str>) -> u64 {
-    autoreleasepool(|_| board(name).changeCount() as u64)
+    autoreleasepool(|_| with_board(name, |pb| pb.changeCount() as u64))
 }
 
 /// 由剪贴板上的类型列表判断隐私级别（取最严格的）。
@@ -144,7 +186,7 @@ fn custom_type(name: &str, offered: &[String], has_files: bool) -> bool {
 pub(crate) fn read(name: Option<&str>) -> Result<ClipSnapshot, ClipboardError> {
     // changeCount 在读取期间变化（别的程序正在写）时重试，保证拿到一致的一份。
     for _ in 0..3 {
-        let (mut snap, roots) = autoreleasepool(|_| read_once(name));
+        let (mut snap, roots) = autoreleasepool(|_| with_board(name, read_once));
         if snap.change_count != change_count(name) {
             continue;
         }
@@ -181,8 +223,7 @@ fn file_roots(pb: &NSPasteboard, t_file: &NSPasteboardType) -> Vec<PathBuf> {
         .collect()
 }
 
-fn read_once(name: Option<&str>) -> (ClipSnapshot, Vec<PathBuf>) {
-    let pb = board(name);
+fn read_once(pb: &NSPasteboard) -> (ClipSnapshot, Vec<PathBuf>) {
     let change_count = pb.changeCount() as u64;
     let types: Vec<String> = pb
         .types()
@@ -204,7 +245,7 @@ fn read_once(name: Option<&str>) -> (ClipSnapshot, Vec<PathBuf>) {
         )
     };
     let roots = if has(t_file) {
-        file_roots(&pb, t_file)
+        file_roots(pb, t_file)
     } else {
         Vec::new()
     };
@@ -462,12 +503,14 @@ pub(crate) fn write_with(
             objects.push(ProtocolObject::from_retained(item));
         }
 
-        let pb = board(name);
-        pb.clearContents();
-        if !pb.writeObjects(&NSArray::from_retained_slice(&objects)) {
-            return Err(ClipboardError::Platform("writeObjects 失败".into()));
-        }
-        Ok(pb.changeCount() as u64)
+        let objects = NSArray::from_retained_slice(&objects);
+        with_board(name, |pb| {
+            pb.clearContents();
+            if !pb.writeObjects(&objects) {
+                return Err(ClipboardError::Platform("writeObjects 失败".into()));
+            }
+            Ok(pb.changeCount() as u64)
+        })
     })
 }
 

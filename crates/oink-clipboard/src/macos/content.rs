@@ -1,5 +1,6 @@
 //! NSPasteboard items are inspected in their native order. Each representation
 //! is read from the current system board on demand; only native Drop takes a snapshot.
+use super::pasteboard;
 use crate::content::{self, Provider, Snapshot, Translator};
 mod promises;
 use crate::model::{
@@ -29,11 +30,6 @@ use std::{
     sync::Arc,
 };
 
-fn board(name: Option<&str>) -> Retained<NSPasteboard> {
-    name.map_or_else(NSPasteboard::generalPasteboard, |name| {
-        NSPasteboard::pasteboardWithName(&NSString::from_str(name))
-    })
-}
 pub(super) fn standard(name: &str) -> Option<StandardFormat> {
     Some(match name {
         "public.utf8-plain-text"
@@ -320,18 +316,19 @@ pub(super) fn snapshot_board(pb: &NSPasteboard, data: &Path, id: OfferId) -> io:
 /// changeCount is checked around the native read, including Oink's own writes.
 fn read_current(name: Option<&str>, count: u64, item: usize, ty: &str) -> io::Result<crate::FileReader> {
     autoreleasepool(|_| {
-        let pb = board(name);
-        if pb.changeCount() as u64 != count {
-            return Err(content::clipboard::changed());
-        }
-        let value = pb
-            .pasteboardItems()
-            .and_then(|items| items.iter().nth(item))
-            .and_then(|item| item.dataForType(&NSString::from_str(ty)));
-        if pb.changeCount() as u64 != count {
-            return Err(content::clipboard::changed());
-        }
-        let value = value.ok_or_else(|| content::unavailable(Unavailable::ReadFailed))?;
+        let value = pasteboard::with_board(name, |pb| {
+            if pb.changeCount() as u64 != count {
+                return Err(content::clipboard::changed());
+            }
+            let value = pb
+                .pasteboardItems()
+                .and_then(|items| items.iter().nth(item))
+                .and_then(|item| item.dataForType(&NSString::from_str(ty)));
+            if pb.changeCount() as u64 != count {
+                return Err(content::clipboard::changed());
+            }
+            value.ok_or_else(|| content::unavailable(Unavailable::ReadFailed))
+        })?;
         if value.len() as u64 > REPRESENTATION_BYTES {
             return Err(content::unavailable(Unavailable::LimitExceeded));
         }
@@ -341,16 +338,22 @@ fn read_current(name: Option<&str>, count: u64, item: usize, ty: &str) -> io::Re
 
 pub(super) fn capture(name: Option<&str>, data: &Path) -> Result<CapturedClipboard, ClipboardError> {
     autoreleasepool(|_| {
-        let pb = board(name);
-        let count = pb.changeCount() as u64;
-        let id = OfferId {
-            clip: ClipId {
-                origin: DeviceId([0; 32]),
-                seq: 0,
-            },
-            generation: count,
-        };
-        let inventory = inventory_on_board(&pb, id);
+        let (count, inventory, sensitivity, originals) = pasteboard::with_board(name, |pb| {
+            let count = pb.changeCount() as u64;
+            let id = OfferId {
+                clip: ClipId {
+                    origin: DeviceId([0; 32]),
+                    seq: 0,
+                },
+                generation: count,
+            };
+            let inventory = inventory_on_board(pb, id);
+            let names: Vec<String> = pb
+                .types()
+                .map(|types| types.iter().map(|n| n.to_string()).collect())
+                .unwrap_or_default();
+            (count, inventory, pasteboard::sensitivity_of(&names), file_paths(pb))
+        });
         // Do not render a payload merely to learn its size: even NSData.length
         // requires invoking the lazy owner. Unknown sizes forbid whole-offer auto pull.
         let reads: HashMap<_, _> = inventory
@@ -365,24 +368,16 @@ pub(super) fn capture(name: Option<&str>, data: &Path) -> Result<CapturedClipboa
                 })
             })
             .collect();
-        let name = name.map(str::to_owned);
-        let check_name = name.clone();
-        let promise_name = name.clone();
+        let read_name = name.map(str::to_owned);
+        let check_name = read_name.clone();
+        let promise_name = read_name.clone();
         let check: content::clipboard::Check = Arc::new(move || {
-            autoreleasepool(|_| {
-                if board(check_name.as_deref()).changeCount() as u64 == count {
-                    Ok(())
-                } else {
-                    Err(content::clipboard::changed())
-                }
-            })
+            if pasteboard::change_count(check_name.as_deref()) == count {
+                Ok(())
+            } else {
+                Err(content::clipboard::changed())
+            }
         });
-        let names: Vec<String> = pb
-            .types()
-            .map(|types| types.iter().map(|n| n.to_string()).collect())
-            .unwrap_or_default();
-        let sensitivity = super::pasteboard::sensitivity_of(&names);
-        let originals = file_paths(&pb);
         let files = if originals.is_empty() {
             None
         } else {
@@ -398,7 +393,7 @@ pub(super) fn capture(name: Option<&str>, data: &Path) -> Result<CapturedClipboa
                 let (item, ty) = reads
                     .get(&id)
                     .ok_or_else(|| content::unavailable(Unavailable::NoSuchItem))?;
-                read_current(name.as_deref(), count, *item, ty)
+                read_current(read_name.as_deref(), count, *item, ty)
             }),
             check,
             Arc::new(MacTranslator),
@@ -410,7 +405,7 @@ pub(super) fn capture(name: Option<&str>, data: &Path) -> Result<CapturedClipboa
         } else {
             native
         };
-        if pb.changeCount() as u64 != count {
+        if pasteboard::change_count(name) != count {
             return Err(ClipboardError::Busy);
         }
         Ok(CapturedClipboard {
@@ -947,13 +942,21 @@ pub(super) fn write_lazy(
         } else {
             items
         };
-        guard().map_err(|_| ClipboardError::Busy)?;
-        let pb = board(name);
-        pb.clearContents();
-        if !pb.writeObjects(&NSArray::from_retained_slice(&items)) {
-            return Err(ClipboardError::Unsupported);
-        }
-        let count = pb.changeCount() as u64;
+        let items = NSArray::from_retained_slice(&items);
+        let count = pasteboard::with_board(name, |pb| {
+            guard().map_err(|_| ClipboardError::Busy)?;
+            pb.clearContents();
+            if !pb.writeObjects(&items) {
+                return Err(ClipboardError::Unsupported);
+            }
+            let count = pb.changeCount() as u64;
+            // A read of our file URL may wait for this publication. Signal
+            // the independent preparer before another reader enters the board.
+            if let Some(urls) = &lazy_urls {
+                urls.published(name, count);
+            }
+            Ok(count)
+        })?;
         crate::copy_diagnostics::event(
             Some(spec.inventory.id),
             crate::copy_diagnostics::Stage::NativeDeclared,
