@@ -72,6 +72,11 @@ impl ClipboardStreams {
         self.next_attachment
     }
 
+    #[cfg(all(test, debug_assertions))]
+    pub(crate) fn has_outbound_offer(&self) -> bool {
+        self.offer.is_some()
+    }
+
     pub fn new(links: LinkLayer, config: ConfigModule) -> Self {
         let paused = config.applied().paused;
         let files = files::FileLinks::new(links.clone(), StreamKind::Clipboard);

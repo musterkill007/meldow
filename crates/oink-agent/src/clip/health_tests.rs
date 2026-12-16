@@ -293,3 +293,73 @@ fn remote_write_then_repeated_local_images_each_publish_and_reach_peer() {
         },
     );
 }
+
+#[test]
+fn remote_replacement_retires_the_reconnect_offer_until_the_next_local_copy() {
+    crate::test_watchdog::run(
+        module_path!(),
+        "remote_replacement_retires_the_reconnect_offer_until_the_next_local_copy",
+        Some(4),
+        async {
+            async fn has_offer(handle: &ClipHandle) -> bool {
+                let (tx, rx) = oneshot::channel();
+                handle.tx.send(Input::HasOutboundOffer(tx)).unwrap();
+                rx.await.unwrap()
+            }
+            let root = tempfile::tempdir().unwrap();
+            let source = Arc::new(FakeClipboard::new());
+            let target = Arc::new(FakeClipboard::new());
+            let a = start_with_clip(
+                &oink_test_support::network_config(root.path().join("a"), "a", 0),
+                &Displays::new("a"),
+                Some(source.clone()),
+            )
+            .await;
+            let b = start_with_clip(
+                &oink_test_support::network_config(root.path().join("b"), "b", 0),
+                &Displays::new("b"),
+                Some(target.clone()),
+            )
+            .await;
+            common::pair(&a, &b).await;
+            common::active(&[&a, &b]).await;
+            let local = vec![ClipData::Text("local".into())];
+            let remote = vec![ClipData::Text("remote".into())];
+            source.copy(local.clone(), Sensitivity::Normal);
+            let sender = a.inner.clip.get().unwrap();
+            let receiver = b.inner.clip.get().unwrap();
+            common::until("initial local offer applied", || {
+                target.items() == local && receiver.activity().len() == 1
+            })
+            .await;
+            assert!(has_offer(sender).await);
+            target.copy(remote.clone(), Sensitivity::Normal);
+            common::until("new remote offer applied", || {
+                source.items() == remote && sender.activity().len() == 2
+            })
+            .await;
+            assert!(!has_offer(sender).await, "reconnect would replay a superseded source");
+            assert!(has_offer(receiver).await, "the new source still has a valid offer");
+            // The worker also can report the received slot after Applied.
+            sender
+                .tx
+                .send(Input::Captured(
+                    source.change_count(),
+                    source.capture(root.path()),
+                    None,
+                ))
+                .unwrap();
+            assert!(!has_offer(sender).await, "a late capture echoed the confirmed write");
+            assert_eq!(sender.activity().len(), 2);
+            source.copy(local.clone(), Sensitivity::Normal);
+            common::until("a new copy of the same content reached its peer", || {
+                target.items() == local && receiver.activity().len() == 3
+            })
+            .await;
+            assert!(has_offer(sender).await);
+            assert!(!has_offer(receiver).await);
+            a.shutdown().await;
+            b.shutdown().await;
+        },
+    );
+}

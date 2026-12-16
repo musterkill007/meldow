@@ -77,6 +77,8 @@ enum Input {
     CancelFiles,
     #[cfg(target_os = "macos")]
     FileProviderAvailable,
+    #[cfg(all(test, debug_assertions))]
+    HasOutboundOffer(oneshot::Sender<bool>),
     Barrier(oneshot::Sender<()>),
     Stop(oneshot::Sender<()>),
 }
@@ -225,14 +227,23 @@ impl Task {
     fn receiving(&self) -> bool {
         self.active() && self.shared.receive_policy.enabled()
     }
+    fn native_publication_pending(&self) -> bool {
+        // A local change cancels preparation immediately, but it cannot undo
+        // a native write that already passed its final publication guard.
+        self.queued_write.is_some()
+            || self.native_write.as_ref().is_some_and(|write| {
+                write.ticket.valid.load(Ordering::Acquire) || write.ticket.publishing.load(Ordering::Acquire)
+            })
+    }
     fn capture(&mut self) {
         if !self.sending() {
             return;
         }
-        if self.capture.is_some() {
+        if self.capture.is_some() || self.native_publication_pending() {
             self.capture_again = true;
             return;
         }
+        self.capture_again = false;
         let backend = self.backend.clone();
         let data = self.data_dir.clone();
         let tx = self.tx.clone();
@@ -338,6 +349,14 @@ impl Task {
         self.capture = None;
         if !self.sending() {
             self.capture_discard(D::Inactive, before);
+            return;
+        }
+        // A worker started before the remote write may return its old slot
+        // or the just-published native data. Only Applied knows which count
+        // belongs to us. Defer one fresh capture until the write settles.
+        if self.native_publication_pending() {
+            self.capture_again = true;
+            self.capture_discard(D::CaptureAgain, before);
             return;
         }
         if std::mem::take(&mut self.capture_again) {
@@ -755,16 +774,23 @@ impl Task {
             return;
         }
         self.native_write = None;
-        // Watch callbacks can run before the blocking backend returns its count.
-        // Mark that exact write before observing any newer physical local copy.
+        // The native slot changed even if a newer offer cancelled this ticket
+        // after publication. Retire only the announcement and its source lease,
+        // leaving existing file readers alone. Recheck for a newer local copy.
         if let Ok(count) = &publication.result {
+            self.observed = *count;
             self.last_write = Some(*count);
+            self.ordering.written(*count);
+            self.native_source = None;
+            self.streams.set_offer(None);
+            self.capture_again = false;
         }
         self.observe(self.backend.change_count());
         if ticket.valid.load(Ordering::Acquire) && self.may_write(id) {
             match publication.result {
-                Ok(count) => {
-                    self.written(id, count);
+                Ok(_) => {
+                    self.provider_retry = None;
+                    self.cancelled = self.cancelled.filter(|old| *old != id);
                     self.record(id.origin, &publication.inventory, ClipOutcome::Synced);
                     if publication.files {
                         self.set_transfer(self.status(
@@ -803,14 +829,11 @@ impl Task {
         {
             self.enqueue_native_write(next, spec);
         }
-    }
-    fn written(&mut self, id: ClipId, count: u64) {
-        self.observed = count;
-        self.last_write = Some(count);
-        self.ordering.written(count);
-        self.provider_retry = None;
-        self.native_source = None;
-        self.cancelled = self.cancelled.filter(|old| *old != id);
+        // A failed write leaves the local slot intact. A newer observed copy
+        // already has its own deadline, otherwise replace the deferred capture.
+        if self.capture.is_none() && std::mem::take(&mut self.capture_again) && self.ordering.deadline().is_none() {
+            self.capture();
+        }
     }
     fn fetch(&mut self) {
         let Some(id) = self.current_id().filter(|_| self.active()) else {
@@ -901,6 +924,7 @@ impl Task {
     }
     fn reconfigure(&mut self) {
         self.cancel_native_write();
+        self.capture_again = false;
         self.fetch_requested = None;
         self.provider_retry = None;
         self.cancelled = None;

@@ -234,6 +234,8 @@ impl Task {
                     #[cfg(target_os = "macos")]
                     Some(Input::FileProviderAvailable)=>if self.active()&&self.provider_retry.is_some()&& let Some(offer)=self.ordering.current().cloned(){self.apply(offer);},
                     Some(Input::Progress(id,batch,value))=>self.progress(id,batch,value),
+                    #[cfg(all(test, debug_assertions))]
+                    Some(Input::HasOutboundOffer(reply))=>{let _=reply.send(self.streams.has_outbound_offer());},
                     Some(Input::Barrier(reply))=>{let _=reply.send(());},
                     Some(Input::Stop(reply))=>{let _=reply.send(());break;},None=>break,
                 },
