@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'oink-ui';
 import { ApiFailure, api } from '../api/client';
 import { agent } from '../api/store';
+import type { PermissionItem } from '../api/types';
 import type { Device } from '../devices/types';
 import { problemText, tr } from '../i18n';
 import { windowShare, type DisplayAccess } from './api';
-import { shareErrorText } from './errors';
+import { needsScreenRecording, shareErrorText } from './errors';
 import type { ExtendScreenStatus } from './extendScreen';
 import type { WindowSession } from './types';
 
@@ -22,11 +23,32 @@ function describe(error: unknown) {
   return problemText(error instanceof ApiFailure ? error.problem.code : 'unavailable');
 }
 
+function failure(error: unknown) {
+  return error instanceof ApiFailure ? error.detail : undefined;
+}
+
+/** Explains the missing permission on the Mac itself. The action adds Meldow
+ * to the system's list and opens that pane. */
+export function askScreenRecording() {
+  toast.warning({
+    id: 'screen-recording-required',
+    title: tr('扩展屏需要屏幕录制权限'),
+    description: tr('在系统设置中允许 Meldow 录制屏幕，然后按系统提示重新打开 Meldow。'),
+    duration: 0,
+    action: { label: tr('前往授权'), onClick: () => {
+      void api.requestPermission('screen_recording').then(
+        () => agent.query('permissions', api.permissions).catch(() => {}),
+        error => { toast.danger({ title: tr('无法开启扩展屏'), description: describe(error) }); });
+    } },
+  });
+}
+
 function isLive(session: WindowSession) {
   return session.display && (session.state === 'connecting' || session.state === 'ready');
 }
 
-export function useDisplayWorkspace(enabled: boolean, platform: 'mac' | 'win', devices: readonly Device[]) {
+export function useDisplayWorkspace(enabled: boolean, platform: 'mac' | 'win', devices: readonly Device[],
+  permissions: readonly PermissionItem[] = []) {
   const [live, setLive] = useState<ReadonlyMap<string, WindowSession>>(new Map());
   const [status, setStatus] = useState<ReadonlyMap<string, ExtendScreenStatus>>(new Map());
   const [grants, setGrants] = useState<DisplayAccess[]>([]);
@@ -40,6 +62,10 @@ export function useDisplayWorkspace(enabled: boolean, platform: 'mac' | 'win', d
   const peers = candidates.map(d => d.id).sort().join(',');
   const memberIds = devices.filter(d => d.group !== 'self' && displayRole(platform, d.os)).map(d => d.id).sort().join(',');
   const role: 'source' | 'viewer' = platform === 'mac' ? 'source' : 'viewer';
+  // Known before a session is attempted, so the click can say what is missing
+  // even while no viewer is connected. The backend checks again on start.
+  const needsRecording = role === 'source' && permissions.some(p =>
+    p.kind === 'screen_recording' && ['NotGranted', 'NotDetermined', 'Denied'].includes(p.state));
 
   useEffect(() => {
     if (!enabled) return;
@@ -59,7 +85,9 @@ export function useDisplayWorkspace(enabled: boolean, platform: 'mac' | 'win', d
         else next.delete(session.id);
         return next;
       });
-      if (session.state === 'failed') toast.danger({
+      if (session.state !== 'failed') return;
+      if (session.direction === 'source' && needsScreenRecording(session.error)) askScreenRecording();
+      else toast.danger({
         title: tr('扩展屏已中断'),
         description: session.error ? shareErrorText(session.error) : tr('窗口连接已中断'),
       });
@@ -135,17 +163,22 @@ export function useDisplayWorkspace(enabled: boolean, platform: 'mac' | 'win', d
   };
 
   const start = (id: string) => {
-    if (starting.current || sessions.some(s => s.peer === id) || status.get(id) !== 'supported') return;
+    if (starting.current || sessions.some(s => s.peer === id)) return;
+    if (needsRecording) { askScreenRecording(); return; }
+    if (status.get(id) !== 'supported') return;
     starting.current = true;
     setPending(id);
     const open = role === 'source' ? windowShare.start : windowShare.request;
-    void open(id).catch(error => toast.danger({ title: tr('无法开启扩展屏'), description: describe(error) }))
-      .finally(() => { starting.current = false; setPending(null); });
+    void open(id).catch(error => {
+      if (role === 'source' && needsScreenRecording(failure(error))) askScreenRecording();
+      else toast.danger({ title: tr('无法开启扩展屏'), description: describe(error) });
+    }).finally(() => { starting.current = false; setPending(null); });
   };
   const stop = (id: string) => {
     void Promise.all(sessions.filter(s => s.peer === id).map(s => windowShare.stop(s.id)))
       .catch(error => toast.danger({ title: tr('无法停止扩展屏'), description: describe(error) }));
   };
   const active = new Set(sessions.map(s => s.peer));
-  return { role, status, active, start, stop, grants, saving, setAccess, pending, live: { localDeviceId, sessions } } as const;
+  return { role, status, active, start, stop, grants, saving, setAccess, pending, needsRecording,
+    live: { localDeviceId, sessions } } as const;
 }

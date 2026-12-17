@@ -13,7 +13,7 @@ pub(super) const TIMEOUT: &str = "display_request_timeout: the display did not c
 const RECORDING: &str = "screen_recording_permission_required: allow Meldow to record the screen on the Mac";
 
 #[cfg(target_os = "macos")]
-fn recording_allowed() -> bool {
+pub(crate) fn recording_allowed() -> bool {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;
@@ -24,7 +24,7 @@ fn recording_allowed() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn recording_allowed() -> bool {
+pub(crate) fn recording_allowed() -> bool {
     false
 }
 
@@ -36,6 +36,12 @@ fn preflight(allowed: bool, recording: impl FnOnce() -> bool) -> Result<(), Stri
         return Err(RECORDING.into());
     }
     Ok(())
+}
+
+/// The person at the Mac needs no grant of their own, only the system's
+/// permission to record.
+pub(super) fn verify_local_source() -> Result<(), String> {
+    preflight(true, recording_allowed)
 }
 
 pub(super) fn verify_remote_source(node: &Node, peer: DeviceId) -> Result<(), String> {

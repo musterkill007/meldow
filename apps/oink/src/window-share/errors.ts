@@ -18,6 +18,10 @@ const KNOWN: ReadonlyArray<readonly [string, MessageKey]> = [
   ['screen_recording_permission_required', '请在 Mac 的“系统设置 › 隐私与安全性 › 屏幕录制”中允许 Meldow'],
 ];
 
+/** The Mac that owns the desktop may not record its screen. Only a person at that Mac can change it. */
+export const needsScreenRecording = (error: string | null | undefined) =>
+  !!error?.startsWith('screen_recording_permission_required');
+
 export function shareErrorText(error: string): string {
   const known = KNOWN.find(([marker]) => error.startsWith(marker));
   return known ? tr(known[1]) : error;

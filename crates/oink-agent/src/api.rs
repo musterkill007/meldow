@@ -1587,6 +1587,8 @@ pub enum PermissionKind {
     AudioCapture,
     /// Optional microphone capture, requested only by an explicit Grant action.
     Microphone,
+    /// Optional macOS screen recording, which the extended display captures with.
+    ScreenRecording,
     /// Windows 防火墙入站规则（按应用放行 QUIC/发现 UDP 与 Low TCP，包含系统分配的端口）。
     Firewall,
     /// Windows 系统服务：锁屏、管理员授权弹窗也能被远端键鼠操作（可选）。
@@ -1609,6 +1611,9 @@ impl PermissionKind {
             Self::LocalNetwork => Some("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"),
             Self::Microphone => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"),
             Self::AudioCapture => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"),
+            Self::ScreenRecording => {
+                Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            }
             Self::Firewall | Self::SystemService => None,
         }
     }

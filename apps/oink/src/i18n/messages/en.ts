@@ -45,6 +45,8 @@ export const en = {
   "正在检查扩展屏支持…": "Checking extended display support…",
   "停止扩展屏": "Stop extended display",
   "无法开启扩展屏": "Could not open the extended display",
+  "扩展屏需要屏幕录制权限": "The extended display needs the Screen Recording permission",
+  "在系统设置中允许 Meldow 录制屏幕，然后按系统提示重新打开 Meldow。": "Allow Meldow to record the screen in System Settings, then reopen Meldow when macOS asks.",
   "无法停止扩展屏": "Could not stop the extended display",
   "扩展屏已中断": "The extended display was interrupted",
   "显示桌面的设备暂不支持扩展屏，请更新 Meldow 后再试": "Update Meldow on the viewing device to use extended displays.",

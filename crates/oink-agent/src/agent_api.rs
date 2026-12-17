@@ -335,8 +335,14 @@ fn platform_permission_kinds(os: Os, macos_major: i64) -> &'static [PermissionKi
     match os {
         // Local Network privacy and its Settings pane were introduced in macOS 15.
         // Earlier releases must not ask users to grant a permission that does not exist.
-        Os::Macos if macos_major >= 15 => &[Accessibility, InputMonitoring, LocalNetwork, Microphone],
-        Os::Macos => &[Accessibility, InputMonitoring, Microphone],
+        Os::Macos if macos_major >= 15 => &[
+            Accessibility,
+            InputMonitoring,
+            LocalNetwork,
+            Microphone,
+            ScreenRecording,
+        ],
+        Os::Macos => &[Accessibility, InputMonitoring, Microphone, ScreenRecording],
         Os::Windows => &[Firewall, SystemService, Microphone],
         Os::Linux | Os::Other => &[],
     }
@@ -363,6 +369,10 @@ fn permission_settings_target(kind: PermissionKind, os: Os, macos_major: i64) ->
 enum PermissionRequestOutcome {
     Granted,
     MayPrompt,
+    /// The request cannot lead the person to the switch. Screen recording is
+    /// the case: its alert appears for the first request only, a later one
+    /// shows nothing, and the result never says which of the two happened.
+    NeedsSettings,
     Unavailable,
 }
 
@@ -375,7 +385,7 @@ fn permission_request_action(
 ) -> ApiResult<()> {
     match request() {
         PermissionRequestOutcome::Granted => Ok(()),
-        PermissionRequestOutcome::Unavailable => open_settings(),
+        PermissionRequestOutcome::NeedsSettings | PermissionRequestOutcome::Unavailable => open_settings(),
         PermissionRequestOutcome::MayPrompt
             if before == PermissionState::Denied
                 && matches!(
@@ -433,9 +443,20 @@ pub(crate) fn permission_items(node: &Node) -> Vec<PermissionItem> {
                         _ => PermissionState::NotDetermined,
                     }
                 }
+                // The preflight never asks, and reports no reason for a refusal.
+                PermissionKind::ScreenRecording if node.inner.native_services => {
+                    if crate::window_share::recording_allowed() {
+                        PermissionState::Granted
+                    } else {
+                        PermissionState::NotGranted
+                    }
+                }
                 _ => PermissionState::NotDetermined,
             },
-            required: !matches!(kind, PermissionKind::SystemService | PermissionKind::Microphone),
+            required: !matches!(
+                kind,
+                PermissionKind::SystemService | PermissionKind::Microphone | PermissionKind::ScreenRecording
+            ),
         })
         .collect()
 }
@@ -1848,11 +1869,22 @@ impl AgentApi for Node {
                             mac_permissions::request_local_network();
                             mac_permissions::local_network_state() == PermissionState::Granted
                         }
+                        // A display only starts when the preflight agrees, and that can
+                        // take a restart of Meldow after the switch was turned on.
+                        PermissionKind::ScreenRecording => {
+                            mac_permissions::request_screen_recording() && crate::window_share::recording_allowed()
+                        }
                         _ => return Unavailable,
                     };
                     self.refresh_permissions();
                     self.emit(ApiEvent::Permissions(permission_items(self)));
-                    if granted { Granted } else { MayPrompt }
+                    if granted {
+                        Granted
+                    } else if kind == PermissionKind::ScreenRecording {
+                        NeedsSettings
+                    } else {
+                        MayPrompt
+                    }
                 },
                 || self.open_permission_settings(kind),
             )
@@ -2022,6 +2054,17 @@ mod mac_permissions {
     #[link(name = "IOKit", kind = "framework")]
     unsafe extern "C" {
         fn IOHIDRequestAccess(request: u32) -> bool;
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGRequestScreenCaptureAccess() -> bool;
+    }
+    /// Adds Meldow to the Screen Recording list, switched off, and returns
+    /// whether recording is allowed now. Only the first request of an app
+    /// shows the system's alert.
+    pub(super) fn request_screen_recording() -> bool {
+        // SAFETY: The call takes no arguments and returns at once.
+        unsafe { CGRequestScreenCaptureAccess() }
     }
     unsafe extern "C" {
         fn oink_request_local_network();
@@ -2194,6 +2237,25 @@ mod permission_tests {
     }
 
     #[test]
+    fn a_screen_recording_request_always_ends_in_the_settings_pane() {
+        use PermissionRequestOutcome::*;
+        for (outcome, opened) in [(Granted, false), (NeedsSettings, true)] {
+            let settings = std::cell::Cell::new(false);
+            permission_request_action(
+                ScreenRecording,
+                PermissionState::NotGranted,
+                || outcome,
+                || {
+                    settings.set(true);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(settings.get(), opened);
+        }
+    }
+
+    #[test]
     fn platform_permission_sets_match_existing_os_permissions() {
         assert_eq!(
             platform_permission_kinds(Os::Windows, 0),
@@ -2201,12 +2263,18 @@ mod permission_tests {
         );
         assert_eq!(
             platform_permission_kinds(Os::Macos, 14),
-            &[Accessibility, InputMonitoring, Microphone]
+            &[Accessibility, InputMonitoring, Microphone, ScreenRecording]
         );
         for major in [15, 26] {
             assert_eq!(
                 platform_permission_kinds(Os::Macos, major),
-                &[Accessibility, InputMonitoring, LocalNetwork, Microphone]
+                &[
+                    Accessibility,
+                    InputMonitoring,
+                    LocalNetwork,
+                    Microphone,
+                    ScreenRecording
+                ]
             );
         }
         for os in [Os::Linux, Os::Other] {
@@ -2216,8 +2284,20 @@ mod permission_tests {
 
     #[test]
     fn settings_targets_exist_on_the_reported_platform_and_version() {
-        for kind in [Accessibility, InputMonitoring, LocalNetwork, AudioCapture] {
+        for kind in [
+            Accessibility,
+            InputMonitoring,
+            LocalNetwork,
+            AudioCapture,
+            ScreenRecording,
+        ] {
             assert_eq!(permission_settings_target(kind, Os::Windows, 0), None);
+        }
+        for major in [14, 26] {
+            assert_eq!(
+                permission_settings_target(ScreenRecording, Os::Macos, major),
+                Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            );
         }
         for kind in [Firewall, SystemService] {
             assert_eq!(permission_settings_target(kind, Os::Macos, 26), None);
@@ -2265,6 +2345,7 @@ mod permission_tests {
                 InputMonitoring,
                 LocalNetwork,
                 AudioCapture,
+                ScreenRecording,
                 Firewall,
                 SystemService,
             ] {

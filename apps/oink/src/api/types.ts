@@ -288,7 +288,7 @@ export interface DiagnosticsBundle {
   missing_device_count: number | null;
 }
 
-export type PermissionKind = "accessibility" | "input_monitoring" | "local_network" | "firewall" | "system_service" | "audio_capture" | "microphone";
+export type PermissionKind = "accessibility" | "input_monitoring" | "local_network" | "firewall" | "system_service" | "audio_capture" | "microphone" | "screen_recording";
 export type PermissionState = "Granted" | "Denied" | "NotDetermined" | "NotApplicable" | "NotGranted";
 export interface PermissionItem { kind: PermissionKind; state: PermissionState; required: boolean }
 

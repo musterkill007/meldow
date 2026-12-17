@@ -124,7 +124,7 @@ export function App() {
     // next toggle from the newest intent, never a captured render's old value.
     const currentDevices=()=>presentControls(agent.get().cards,controls.targets(),agent.get().permissions);
     const self = devices.find(d => d.group === 'self');
-    const display = useDisplayWorkspace(view === 'main', platform, devices);
+    const display = useDisplayWorkspace(view === 'main', platform, devices, state.permissions);
     const [navOpen, setNavOpen] = useState(true);
     const [maximized,setMaximized] = useState(false);
     const [windowActive,setWindowActive] = useState(true);

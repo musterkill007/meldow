@@ -11,7 +11,7 @@ import { Glyph } from '../devices/icons';
 import type { Device } from '../devices/types';
 import { tr, useLanguage } from '../i18n';
 import { extendScreenLabel } from '../window-share/extendScreen';
-import type { useDisplayWorkspace } from '../window-share/useDisplayWorkspace';
+import { askScreenRecording, type useDisplayWorkspace } from '../window-share/useDisplayWorkspace';
 import { deviceLabel, inventory, labels } from './labels';
 import './workspace.css';
 
@@ -57,9 +57,16 @@ export function DisplayAction({ display, devices }: { display: Display; devices:
   const hint = !target ? (source ? copy.setup : copy.setupSource)
     : target.paused ? copy.paused : extendScreenLabel(display.status.get(target.id), source ? undefined : name(target))
       + (source ? ' · ' + name(target) : '');
+  // A click always answers. The permission comes first: it can be granted
+  // while no viewer is connected, and macOS may ask to reopen Meldow for it.
+  const press = () => {
+    if (busy) return;
+    if (display.needsRecording) askScreenRecording();
+    else if (unavailable) toast.info({ id: 'extend-unavailable', title: hint });
+    else display.start(target.id);
+  };
   return <Tooltip interactive={false} content={hint}>
-    <button className="mw-extend" type="button" aria-disabled={busy || unavailable}
-      onClick={() => { if (!busy && !unavailable) display.start(target.id); }}>
+    <button className="mw-extend" type="button" aria-disabled={busy || unavailable} onClick={press}>
       <ExtendIcon/>{busy ? copy.waiting : label}
     </button>
   </Tooltip>;
