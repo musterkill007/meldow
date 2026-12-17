@@ -120,6 +120,8 @@ pub mod formats;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+pub use macos::PlainFiles;
+#[cfg(target_os = "macos")]
 pub use macos::file_provider;
 pub mod store;
 pub mod sync;

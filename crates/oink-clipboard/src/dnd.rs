@@ -458,6 +458,14 @@ pub trait DndBackend: Send + Sync {
         registration.cancel();
         Err(ClipboardError::Unsupported)
     }
+    /// macOS without a usable File Provider: remote files are offered as file
+    /// promises only. The caller has bound a [`crate::PlainFiles`] receiver to
+    /// the spec's files, which fetches them once the drop is accepted.
+    #[cfg(target_os = "macos")]
+    fn begin_promised_files(&self, spec: DragSpec) -> Result<(), ClipboardError> {
+        let _ = spec;
+        Err(ClipboardError::Unsupported)
+    }
     /// 无害地结束 [`begin`](Self::begin) 发起、还在进行的拖拽（不放到任何程序里）。返回是否确认结束了。
     fn cancel(&self) -> bool;
     /// Cancel a hosted drag without clearing the still-held local physical button at HID.

@@ -751,8 +751,7 @@ pub(super) fn writers(
 /// A private placeholder marks the file's original position. The promise writer
 /// replaces that key with its native promise types; an empty URL is never
 /// published to the destination application.
-type NativeItem = (Option<NodeId>, Retained<NSPasteboardItem>);
-#[cfg(test)]
+pub(super) type NativeItem = (Option<NodeId>, Retained<NSPasteboardItem>);
 pub(super) fn promise_items(spec: &NativeSpec) -> Result<Vec<NativeItem>, ClipboardError> {
     native_items(spec, None)
 }

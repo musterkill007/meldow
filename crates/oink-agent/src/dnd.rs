@@ -41,6 +41,9 @@ pub(crate) mod wire;
 pub(crate) use files::DndFiles;
 pub(crate) use link::{Handle as LinkHandle, start_link_runtime};
 
+#[cfg(target_os = "macos")]
+type PlainTargets = HashMap<(ClipId, u64), Arc<oink_clipboard::PlainFiles>>;
+
 pub(crate) struct DndGlue {
     data_dir: std::path::PathBuf,
     runtime: tokio::runtime::Handle,
@@ -59,6 +62,10 @@ pub(crate) struct DndGlue {
     update_targets: Mutex<HashMap<(ClipId, u64), oink_foundation::maintenance::Lease>>,
     #[cfg(target_os = "macos")]
     preparations: Mutex<HashMap<DeviceId, Arc<preparation::Slot>>>,
+    /// Receivers of drags whose files are promised because the File Provider
+    /// cannot be used. Each lives as long as its entry in `native_targets`.
+    #[cfg(target_os = "macos")]
+    plain_targets: Arc<Mutex<PlainTargets>>,
     pending_begins: Mutex<HashMap<(ClipId, u64), preparation::BeginState>>,
     active_source: Mutex<Option<(ClipId, DragOperation)>>,
     export_epoch: Mutex<Option<(DragOperation, u64)>>,
@@ -74,6 +81,25 @@ impl DndGlue {
     fn begin_without_files(&self, spec: DragSpec) -> Result<(), oink_clipboard::ClipboardError> {
         let spec = crate::file_provider::without_files(spec)?.ok_or(oink_clipboard::ClipboardError::Unsupported)?;
         self.backend.begin(spec)
+    }
+    /// The File Provider cannot serve this drag. Its files are promised and
+    /// `receiver` fetches them as plain files once the drop is accepted.
+    #[cfg(target_os = "macos")]
+    fn begin_promised_files(
+        &self,
+        id: ClipId,
+        epoch: u64,
+        spec: DragSpec,
+        receiver: Arc<oink_clipboard::PlainFiles>,
+    ) -> Result<(), oink_clipboard::ClipboardError> {
+        self.plain_targets.lock().unwrap().insert((id, epoch), receiver);
+        let result = self.backend.begin_promised_files(spec);
+        if result.is_err()
+            && let Some(receiver) = self.plain_targets.lock().unwrap().remove(&(id, epoch))
+        {
+            receiver.cancel();
+        }
+        result
     }
     fn target_preparation_current(&self, id: ClipId, epoch: u64) -> bool {
         let valid = self.active_target.lock().unwrap().as_ref().is_some_and(|(_, grant)| {
@@ -117,6 +143,10 @@ impl DndGlue {
                 remote.cancel();
             }
         }
+        #[cfg(target_os = "macos")]
+        if !dropped && let Some(receiver) = self.plain_targets.lock().unwrap().remove(&(id, epoch)) {
+            receiver.cancel();
+        }
     }
     fn cancel_host(&self, id: ClipId, epoch: u64, physical: bool, released: Option<&dyn Fn()>) -> bool {
         // The ordinary queue may contain cancellation for an already retired host.
@@ -157,6 +187,10 @@ impl DndGlue {
         }
         for (_, remote) in self.native_targets.lock().unwrap().drain() {
             remote.cancel();
+        }
+        #[cfg(target_os = "macos")]
+        for (_, receiver) in self.plain_targets.lock().unwrap().drain() {
+            receiver.cancel();
         }
     }
     fn set_source_anchor(&self, anchor: Option<oink_foundation::dnd::DragAnchor>) -> Result<(), String> {
@@ -432,6 +466,8 @@ impl DndGlue {
                 }
                 self.native_targets.lock().unwrap().insert((id, epoch), remote.clone());
                 let targets = Arc::downgrade(&self.native_targets);
+                #[cfg(target_os = "macos")]
+                let plain_targets = Arc::downgrade(&self.plain_targets);
                 let mut progress = remote.progress();
                 self.runtime.spawn(async move {
                     loop {
@@ -441,6 +477,12 @@ impl DndGlue {
                             TransferPhase::Stored | TransferPhase::Failed | TransferPhase::Cancelled
                         ) {
                             if let Some(targets) = targets.upgrade() {
+                                targets.lock().unwrap().remove(&(id, epoch));
+                            }
+                            // The transfer is over. Promises that are still
+                            // being fulfilled hold their own lease on the copy.
+                            #[cfg(target_os = "macos")]
+                            if let Some(targets) = plain_targets.upgrade() {
                                 targets.lock().unwrap().remove(&(id, epoch));
                             }
                             break;
@@ -686,22 +728,43 @@ impl DndGlue {
                         }
                         Err(e) => {
                             reason = oink_clipboard::file_provider::failure_reason(&e);
-                            if current() && reason.needs_enable() {
-                                if let Some(inner) = self.input_node.upgrade() {
-                                    let notify = crate::node::lock(&inner.file_provider).require_drag(id);
-                                    if notify {
-                                        Node { inner }.emit(crate::api::ApiEvent::FileProviderRequired);
+                            let enable = current() && reason.needs_enable();
+                            if enable && let Some(inner) = self.input_node.upgrade() {
+                                let notify = crate::node::lock(&inner.file_provider).require_drag(id);
+                                if notify {
+                                    Node { inner }.emit(crate::api::ApiEvent::FileProviderRequired);
+                                }
+                            }
+                            // One publication or its source can fail while the
+                            // extension works. Only when the extension cannot be
+                            // used at all are the files promised, if a plain
+                            // receiver can take them.
+                            let unusable = !matches!(e, ClipboardError::ContentUnavailable(_))
+                                && oink_clipboard::file_provider::unusable(reason);
+                            let receiver = (current() && unusable)
+                                .then(|| spec.native.as_ref().map(oink_clipboard::PlainFiles::for_drag))
+                                .flatten()
+                                .and_then(|receiver| {
+                                    receiver
+                                        .inspect_err(|error| tracing::warn!(%error, "plain file receiver unavailable"))
+                                        .ok()
+                                });
+                            match receiver {
+                                Some(receiver) => {
+                                    tracing::info!(?reason, "drag files are promised: File Provider unavailable");
+                                    self.begin_promised_files(id, epoch, spec, receiver)
+                                }
+                                None if enable => self.begin_without_files(spec),
+                                None => {
+                                    if current()
+                                        && let Some(inner) = self.input_node.upgrade()
+                                    {
+                                        tracing::warn!(?reason, "drag file preparation failed");
+                                        Node { inner }
+                                            .emit(crate::api::ApiEvent::DndPreparationFailed(reason.detail()));
                                     }
+                                    Err(e)
                                 }
-                                self.begin_without_files(spec)
-                            } else {
-                                if current()
-                                    && let Some(inner) = self.input_node.upgrade()
-                                {
-                                    tracing::warn!(?reason, "drag file preparation failed");
-                                    Node { inner }.emit(crate::api::ApiEvent::DndPreparationFailed(reason.detail()));
-                                }
-                                Err(e)
                             }
                         }
                     };

@@ -124,11 +124,17 @@ impl FileUrls {
     pub fn prepare(spec: NativeSpec, current: content::ReaderGuard) -> Result<Arc<Self>, ClipboardError> {
         // Delivery policy selection belongs here. The worker owns request/spec;
         // dropping the native owner can cancel it without waiting for a helper.
+        let unavailable = |error: io::Error| ClipboardError::ContentUnavailable(content::reason(&error));
         let source: Arc<dyn FileUrlSource> = match super::small_files::SmallFiles::for_spec(&spec, current.clone())
-            .map_err(|error| ClipboardError::ContentUnavailable(content::reason(&error)))?
+            .map_err(unavailable)?
         {
             Some(cache) => Arc::new(super::small_files::Source(cache)),
-            None => Arc::new(FileProviderSource),
+            // Without a usable File Provider the first paste fetches the whole
+            // selection into the same cache.
+            None => match super::small_files::PlainFiles::for_clipboard(&spec, current.clone()).map_err(unavailable)? {
+                Some(plain) => Arc::new(super::small_files::PlainSource(plain)),
+                None => Arc::new(FileProviderSource),
+            },
         };
         Self::with_source_current(spec, source, current)
             .map_err(|error| ClipboardError::ContentUnavailable(content::reason(&error)))

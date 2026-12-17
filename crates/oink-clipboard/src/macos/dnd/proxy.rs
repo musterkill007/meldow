@@ -228,6 +228,9 @@ struct ModernIvars {
     // Same-Mac mimicry retains exactly the source's existing control positions.
     extra_types: Option<Vec<String>>,
     link_drag: bool,
+    /// No received copy has a path yet: the companion's file URL is a placeholder
+    /// and only the promise is offered.
+    promise_only: bool,
     _delegate: Retained<Delegate>,
 }
 define_class!(
@@ -279,9 +282,10 @@ define_class!(
             if self.ivars().extra_types.is_none() {
                 extra
             } else {
+                let without_url = self.ivars().link_drag || self.ivars().promise_only;
                 let mut types: Vec<_> = extra
                     .iter()
-                    .filter(|ty| !self.ivars().link_drag || ty.to_string() != "public.file-url")
+                    .filter(|ty| !without_url || ty.to_string() != "public.file-url")
                     .collect();
                 if self.ivars().link_drag {
                     // Safari/Chromium image drags use the legacy URL promise,
@@ -387,6 +391,23 @@ pub(super) fn companion_promise_provider(writer: &AnyObject) -> Retained<NSFileP
         .ivars()
         .clone()
         .into_super()
+}
+/// Fulfil a promise writer as its drop target would: ask the delegate to write
+/// the promised file to `target`. Returns whether it reported success.
+#[cfg(all(test, debug_assertions))]
+pub(in crate::macos) fn write_promise(
+    writer: &Retained<ProtocolObject<dyn NSPasteboardWriting>>,
+    target: &Path,
+) -> bool {
+    use std::sync::atomic::AtomicBool;
+    let modern = writer.clone().downcast::<Modern>().unwrap();
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&target.to_string_lossy()));
+    let complete = Arc::new(AtomicBool::new(false));
+    let reported = complete.clone();
+    let done = block2::RcBlock::new(move |error: *mut NSError| reported.store(error.is_null(), Ordering::Release));
+    ProtocolObject::<dyn NSFilePromiseProviderDelegate>::from_ref(&*modern.ivars()._delegate)
+        .filePromiseProvider_writePromiseToURL_completionHandler(&modern, &url, &done);
+    complete.load(Ordering::Acquire)
 }
 impl Modern {
     fn local_control(&self, name: &str) -> bool {
@@ -585,6 +606,7 @@ pub(in crate::macos) fn wrap_with_urls(
                 controls: controls.iter().map(|(name, _)| name.clone()).collect(),
                 extra_types: None,
                 link_drag: false,
+                promise_only: false,
                 _delegate: delegate.clone(),
             });
             // SAFETY: Modern's ivars retain the native delegate for its whole lifetime.
@@ -1375,6 +1397,7 @@ fn wrap_virtual(
             controls: Vec::new(),
             extra_types: Some(extra_types),
             link_drag,
+            promise_only: false,
             _delegate: delegate.clone(),
         });
         let ty = file_type(root);
@@ -1402,6 +1425,89 @@ fn wrap_virtual(
         proxies.push(proxy);
     }
     Ok((writers, proxies))
+}
+
+/// A drag on a Mac that has no File Provider URL to hand out. Every remote file
+/// root becomes a promise, fulfilled from the receiver's plain copy once the
+/// drop target names a destination. Other formats stay on their items, and no
+/// file URL is published: a target that accepts only file URLs refuses the drop.
+pub(in crate::macos) fn promised_drag(spec: &crate::NativeSpec) -> io::Result<(Writers, Vec<Arc<Proxy>>)> {
+    let items = super::super::content::promise_items(spec).map_err(|_| io::ErrorKind::InvalidData)?;
+    let nodes: Vec<_> = items.iter().map(|(node, _)| *node).collect();
+    let writers: Writers = items
+        .into_iter()
+        .map(|(_, item)| ProtocolObject::from_retained(item))
+        .collect();
+    // Promises that the source application made keep their own proxies. They
+    // read the same received copy.
+    let (writers, mut proxies) =
+        if spec.inventory.platform == oink_foundation::clipboard::ClipPlatform::Mac && spec.inventory.has_promises() {
+            wrap(spec, writers)?
+        } else {
+            (writers, Vec::new())
+        };
+    if writers.len() != nodes.len() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let files = spec
+        .file_contents
+        .as_ref()
+        .and_then(|files| files.namespace())
+        .or_else(|| spec.contents.namespace())
+        .ok_or(io::ErrorKind::InvalidData)?;
+    // A fulfilled source promise names its file as well. `wrap` has given it a proxy.
+    let source_promises: std::collections::HashSet<_> = spec
+        .inventory
+        .items
+        .iter()
+        .filter(|item| {
+            item.representations
+                .iter()
+                .any(|rep| matches!(rep.data, RepresentationData::Promise(..)))
+        })
+        .filter_map(|item| item.file)
+        .collect();
+    let mut output = Vec::new();
+    for (node, extra) in nodes.into_iter().zip(writers) {
+        let root = node
+            .filter(|node| !source_promises.contains(node))
+            .and_then(|node| spec.inventory.roots.iter().find(|root| root.id == node));
+        let Some(root) = root else {
+            output.push(extra);
+            continue;
+        };
+        let proxy = Arc::new(Proxy::new(files.clone(), root.id)?);
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        let extra_types: Vec<_> = extra
+            .writableTypesForPasteboard(&board)
+            .iter()
+            .map(|ty| ty.to_string())
+            .collect();
+        let queue = NSOperationQueue::new();
+        queue.setMaxConcurrentOperationCount(4);
+        let delegate = Delegate::alloc().set_ivars(DelegateIvars {
+            proxy: proxy.clone(),
+            queue,
+        });
+        // SAFETY: initialize NSObject with valid retained Rust ivars.
+        let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
+        let this = Modern::alloc().set_ivars(ModernIvars {
+            extra,
+            controls: Vec::new(),
+            extra_types: Some(extra_types),
+            link_drag: false,
+            promise_only: true,
+            _delegate: delegate.clone(),
+        });
+        let ty = file_type(root);
+        // SAFETY: the native writer owns its weak delegate through Rust ivars.
+        let writer: Retained<Modern> = unsafe {
+            msg_send![super(this), initWithFileType: &*NSString::from_str(&ty), delegate: ProtocolObject::<dyn NSFilePromiseProviderDelegate>::from_ref(&*delegate)]
+        };
+        output.push(ProtocolObject::from_retained(writer));
+        proxies.push(proxy);
+    }
+    Ok((output, proxies))
 }
 
 fn file_type(root: &FileNode) -> String {

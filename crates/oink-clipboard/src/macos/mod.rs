@@ -18,6 +18,7 @@ pub mod file_provider;
 mod files;
 mod pasteboard;
 pub(crate) mod small_files;
+pub use small_files::PlainFiles;
 #[cfg(all(test, debug_assertions))]
 mod test_pasteboard;
 mod thumbnail;

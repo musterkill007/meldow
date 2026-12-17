@@ -35,6 +35,8 @@ impl super::link::Handle {
             update_targets: Mutex::new(HashMap::new()),
             #[cfg(target_os = "macos")]
             preparations: Mutex::new(HashMap::new()),
+            #[cfg(target_os = "macos")]
+            plain_targets: Arc::default(),
             pending_begins: Mutex::new(HashMap::new()),
             active_source: Mutex::new(None),
             export_epoch: Mutex::new(None),

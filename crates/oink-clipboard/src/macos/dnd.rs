@@ -11,7 +11,8 @@
 //!   - **发起窗口**：注册类型只为识别取消落点，拒绝一切拖入。`begin` 把它放到光标下、注入左键按下，视图在 `mouseDown:`
 //!     （`acceptsFirstMouse:` 为 YES，应用不需要激活）里 `beginDraggingSessionWithItems:event:source:`。
 //!     `cancel` 把它挪到光标下再注入抬起：放在不接受拖入的窗口上 = 拖拽失败，不会落到任何程序里。
-//! - 远端文件优先提供 File Provider NSURL；扩展不可用时回退文件承诺，保留沙盒目标容器写入的已知限制。
+//! - 远端文件优先提供 File Provider NSURL；扩展不可用时回退文件承诺（[`DndBackend::begin_promised_files`]），
+//!   内容来自普通文件夹里的接收副本，只接受文件 URL 的目标收不到。
 
 use oink_foundation::dnd::{CancelGeometry, CancelObservation, DestinationSnapshot, NativeHoldEnd, NativeHoldSummary};
 use std::cell::RefCell;
@@ -978,6 +979,8 @@ struct PreparedDrag {
     diagnostic: Option<Arc<drop_trace::Session>>,
     spec: DragSpec,
     provider: Option<Registration>,
+    /// No File Provider: remote files are offered as promises only.
+    promised: bool,
     image: Option<oink_foundation::dnd::DragImage>,
     preview: Vec<ClipData>,
 }
@@ -1712,6 +1715,7 @@ impl DndView {
             diagnostic,
             spec,
             provider,
+            promised,
             image,
             preview,
         }) = spec
@@ -1721,10 +1725,11 @@ impl DndView {
         };
         let shared = self.ivars().shared.clone();
         let prepared_at = Instant::now();
-        let items = dragging_items(
+        let items = dragging_items_for(
             &spec,
             image.as_ref(),
             provider.as_ref().map(Registration::top_level_urls),
+            promised,
             &preview,
         );
         let report_end = std::time::Instant::now();
@@ -1927,11 +1932,23 @@ fn representations(items: &[ClipData]) -> Retained<NSPasteboardItem> {
     pi
 }
 
-/// File Provider and local files both offer real NSURL objects. PNG/text remain a single item.
+#[cfg(test)]
 fn dragging_items(
     spec: &DragSpec,
     source_image: Option<&oink_foundation::dnd::DragImage>,
     provider: Option<Vec<PathBuf>>,
+    preview: &[ClipData],
+) -> Vec<Retained<NSDraggingItem>> {
+    dragging_items_for(spec, source_image, provider, false, preview)
+}
+
+/// File Provider and local files both offer real NSURL objects. PNG/text remain a single item.
+/// `promised` offers remote files as promises when there is no File Provider URL for them.
+fn dragging_items_for(
+    spec: &DragSpec,
+    source_image: Option<&oink_foundation::dnd::DragImage>,
+    provider: Option<Vec<PathBuf>>,
+    promised: bool,
     preview: &[ClipData],
 ) -> Vec<Retained<NSDraggingItem>> {
     UI.with(|ui| {
@@ -1941,37 +1958,47 @@ fn dragging_items(
     });
     let mut writers: Vec<Writer> = Vec::new();
     if let Some(native) = &spec.native {
-        // Incoming files require an OS-owned received copy. Never advertise a
-        // promise that cannot be fulfilled when File Provider is unavailable.
-        if provider.is_none()
-            && !native
-                .inventory
-                .namespace_roots_for(oink_foundation::clipboard::ClipPlatform::Mac)
-                .is_empty()
-        {
+        // Incoming files require a received copy that this Mac owns: the File
+        // Provider's, or the plain batch behind a promised drag. Never advertise
+        // a promise that cannot be fulfilled.
+        let remote_files = !native
+            .inventory
+            .namespace_roots_for(oink_foundation::clipboard::ClipPlatform::Mac)
+            .is_empty();
+        if provider.is_none() && remote_files && !promised {
             return Vec::new();
         }
-        let paths = provider.unwrap_or_default();
-        let nodes: Vec<_> = native.inventory.roots.iter().map(|node| node.id).collect();
-        let urls = nodes
-            .into_iter()
-            .zip(paths)
-            .map(|(node, path)| (node, super::pasteboard::file_url_string(&path)))
-            .collect();
-        let native_writers = super::content::writers(native, &urls);
-        let Ok(native_writers) = native_writers else {
-            return Vec::new();
-        };
-        let (native_writers, proxies) = if proxy::needed(native) {
-            match proxy::wrap_drag(native, native_writers) {
+        let (native_writers, proxies) = if provider.is_none() && remote_files {
+            match proxy::promised_drag(native) {
                 Ok(wrapped) => wrapped,
                 Err(_) => {
-                    tracing::warn!("native promise proxy construction failed");
+                    tracing::warn!("file promise construction failed");
                     return Vec::new();
                 }
             }
         } else {
-            (native_writers, Vec::new())
+            let paths = provider.unwrap_or_default();
+            let nodes: Vec<_> = native.inventory.roots.iter().map(|node| node.id).collect();
+            let urls = nodes
+                .into_iter()
+                .zip(paths)
+                .map(|(node, path)| (node, super::pasteboard::file_url_string(&path)))
+                .collect();
+            let native_writers = super::content::writers(native, &urls);
+            let Ok(native_writers) = native_writers else {
+                return Vec::new();
+            };
+            if proxy::needed(native) {
+                match proxy::wrap_drag(native, native_writers) {
+                    Ok(wrapped) => wrapped,
+                    Err(_) => {
+                        tracing::warn!("native promise proxy construction failed");
+                        return Vec::new();
+                    }
+                }
+            } else {
+                (native_writers, Vec::new())
+            }
         };
         UI.with(|ui| {
             if let Some(ui) = ui.borrow_mut().as_mut() {
@@ -3088,7 +3115,12 @@ impl MacDnd {
 }
 
 impl MacDnd {
-    fn begin_prepared(&self, spec: DragSpec, provider: Option<Registration>) -> Result<(), ClipboardError> {
+    fn begin_prepared(
+        &self,
+        spec: DragSpec,
+        provider: Option<Registration>,
+        promised: bool,
+    ) -> Result<(), ClipboardError> {
         let diagnostic = drop_trace::Session::new(&spec, provider.as_ref());
         self.shared.reset_native_begin(spec.operation);
         let mut trace = SourceStartTrace::default();
@@ -3120,6 +3152,7 @@ impl MacDnd {
                     diagnostic,
                     spec,
                     provider,
+                    promised,
                     image,
                     preview,
                 });
@@ -4000,16 +4033,20 @@ impl DndBackend for MacDnd {
         true
     }
     fn begin(&self, spec: DragSpec) -> Result<(), ClipboardError> {
-        self.begin_prepared(spec, None)
+        self.begin_prepared(spec, None, false)
     }
 
     fn begin_file_provider(&self, spec: DragSpec, registration: Registration) -> Result<(), ClipboardError> {
         let cleanup = registration.clone();
-        let result = self.begin_prepared(spec, Some(registration));
+        let result = self.begin_prepared(spec, Some(registration), false);
         if result.is_err() {
             cleanup.cancel();
         }
         result
+    }
+
+    fn begin_promised_files(&self, spec: DragSpec) -> Result<(), ClipboardError> {
+        self.begin_prepared(spec, None, true)
     }
 
     fn cancel(&self) -> bool {
@@ -5739,6 +5776,18 @@ mod tests {
             assert_eq!(types.first().unwrap(), "example.before");
             assert_eq!(types.last().unwrap(), "example.after");
             assert!(types.iter().any(|ty| ty == "public.file-url"));
+            // Without a provider the same file can only be promised. It has no
+            // path yet, so no file URL is offered beside its other formats.
+            let items = dragging_items_for(&spec, None, None, true, &spec.items);
+            assert_eq!(items.len(), 1);
+            let writer = items[0].item();
+            let promise = writer.downcast_ref::<NSFilePromiseProvider>().unwrap();
+            let types = promise.writableTypesForPasteboard(&board);
+            let types: Vec<_> = types.iter().map(|ty| ty.to_string()).collect();
+            assert!(types.iter().any(|ty| ty == "com.apple.NSFilePromiseItemMetaData"));
+            assert!(types.iter().any(|ty| ty == "example.before"));
+            assert!(types.iter().any(|ty| ty == "example.after"));
+            assert!(!types.iter().any(|ty| ty == "public.file-url"), "{types:?}");
             // A child created after hover is discovered by the actual write.
             std::fs::write(source.join("late-child"), b"whole folder").unwrap();
             let contents: Arc<dyn FileContents> = files;

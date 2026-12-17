@@ -54,6 +54,27 @@ pub(super) fn load(path: &Path) -> io::Result<Record> {
     }
     serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)
 }
+/// Allocated bytes of one batch. A received folder can hold links: below
+/// `files` they count as themselves and are never followed. A link anywhere
+/// else means the batch is not one of ours.
+fn batch_bytes(batch: &Path) -> io::Result<u64> {
+    fn content(path: &Path) -> io::Result<u64> {
+        let metadata = fs::symlink_metadata(path)?;
+        if !metadata.is_dir() {
+            return crate::cache::allocated(path, &metadata);
+        }
+        fs::read_dir(path)?.try_fold(0u64, |sum, entry| Ok(sum.saturating_add(content(&entry?.path())?)))
+    }
+    fs::read_dir(batch)?.try_fold(0u64, |sum, entry| {
+        let entry = entry?;
+        let bytes = if entry.file_name() == "files" && fs::symlink_metadata(entry.path())?.is_dir() {
+            content(&entry.path())?
+        } else {
+            crate::cache::tree_bytes(&entry.path())?
+        };
+        Ok(sum.saturating_add(bytes))
+    })
+}
 pub(super) fn scan(root: &Path, clean: bool, clear: bool, now: u64) -> io::Result<Scan> {
     let mut result = Scan::default();
     for entry in fs::read_dir(root)? {
@@ -75,7 +96,7 @@ pub(super) fn scan(root: &Path, clean: bool, clear: bool, now: u64) -> io::Resul
             result.incomplete = true;
             continue;
         }
-        let bytes = match crate::cache::tree_bytes(&path) {
+        let bytes = match batch_bytes(&path) {
             Ok(bytes) => bytes,
             Err(_) => {
                 result.incomplete = true;

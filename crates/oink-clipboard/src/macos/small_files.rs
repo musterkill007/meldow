@@ -26,8 +26,11 @@ const RETENTION_MS: u64 = 24 * 60 * 60 * 1000;
 const RECORD: &str = ".oink-cache.json";
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 mod cleanup;
+mod plain;
 pub(crate) use cleanup::cache_usage;
 use cleanup::{ClipboardIdentity, Record, maintain};
+pub use plain::PlainFiles;
+pub(super) use plain::PlainSource;
 
 static CLEANUP: OnceLock<std::sync::mpsc::SyncSender<()>> = OnceLock::new();
 

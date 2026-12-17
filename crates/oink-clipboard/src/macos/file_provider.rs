@@ -551,6 +551,19 @@ pub fn publication_reason() -> FileProviderReason {
     }
     DIAGNOSTIC.lock().unwrap_or_else(|e| e.into_inner()).reason
 }
+/// Whether `reason` means that the extension cannot be used at all, as opposed
+/// to one publication that failed: launch preparation failed for this process,
+/// or the domain has to be enabled or reconnected first. Remote files are then
+/// received as plain files.
+pub fn unusable(reason: FileProviderReason) -> bool {
+    STARTUP.result() == Some(false)
+        || matches!(
+            reason,
+            FileProviderReason::DomainDisabled
+                | FileProviderReason::ExtensionNotRegistered
+                | FileProviderReason::DomainDisconnected
+        )
+}
 pub fn failure_reason(error: &ClipboardError) -> FileProviderReason {
     match error {
         ClipboardError::FileProvider(reason) => *reason,
@@ -2826,10 +2839,31 @@ mod tests {
         assert!(!launch_preparation_pending());
         record_result(&pending);
         assert_eq!(publication_reason(), FileProviderReason::DomainEnabled);
+        // One publication that failed leaves the extension in use. A domain
+        // that is off, missing or disconnected does not.
+        for reason in [
+            FileProviderReason::DomainEnabled,
+            FileProviderReason::RegistrationFailed,
+            FileProviderReason::BoundExpired,
+            FileProviderReason::ItemMissing,
+            FileProviderReason::Cancelled,
+        ] {
+            assert!(!unusable(reason), "{reason}");
+        }
+        for reason in [
+            FileProviderReason::DomainDisabled,
+            FileProviderReason::ExtensionNotRegistered,
+            FileProviderReason::DomainDisconnected,
+        ] {
+            assert!(unusable(reason), "{reason}");
+        }
         finish_launch_preparation(false);
         assert!(check_launch_preparation().is_err());
         record_result(&pending);
         assert_eq!(publication_reason(), FileProviderReason::RegistrationFailed);
+        // Launch preparation failed: nothing can be published in this process.
+        assert!(unusable(publication_reason()));
+        assert!(unusable(FileProviderReason::Cancelled));
     }
 
     #[test]
