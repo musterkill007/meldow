@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Make a new, local-only ad-hoc test ZIP from an offline Meldow release build.
+"""Make a new, local-only test ZIP from an offline Meldow release build.
 
 Run after build-support/build.py. No install, launch, registration, publication,
 notarization or Developer ID signing is performed by this command.
+
+The package is ad-hoc signed unless --signing-certificate names a self-signed
+identity. macOS ties privacy grants to the signature. An ad-hoc signature is
+new in every build, so each build asks for Accessibility again. Builds signed
+with the same self-signed certificate keep the grant.
 """
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
 import plistlib
 import re
+import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,6 +33,7 @@ from localizations import verify_localizations
 from macos_imports import verify_imports
 from provenance import digest, source_tree_sha256, verify, verify_no_builder_paths
 from report_manifest import image_identity
+from signing import private_run
 from sparkle import prepare, SHA256, VERSION
 from versioning import local_source_commit, release_version
 
@@ -32,6 +41,7 @@ TARGET = 'aarch64-apple-darwin'
 ROLES = ('backend', 'ui', 'agent', 'crash_collector')
 DISABLED = ('automatic_updates', 'local_update_installation', 'reporting', 'sponsor_manifest',
             'file_provider', 'virtual_microphone_installation', 'launch_at_login')
+PASSWORD = 'MELDOW_LOCAL_SIGNING_PASSWORD'
 
 
 def verify_source(commit, tree, inventory, root=ROOT):
@@ -136,10 +146,11 @@ def strip_verified_copies(app, files):
         verify_no_builder_paths(path)
 
 
-def local_metadata(commit, tree, version, build):
+def local_metadata(commit, tree, version, build, fingerprint=None):
+    signing = dict(signing='self-signed', signing_certificate_sha1=fingerprint) if fingerprint else dict(signing='ad-hoc')
     return dict(schema=1, product=I['name'], version=version, build=build, source_commit=commit,
                 source_tree_sha256=tree, architecture='arm64', minimum_os=I['macos_minimum'],
-                distribution='local-test', signing='ad-hoc', notarized=False, update_policy='disabled',
+                distribution='local-test', **signing, notarized=False, update_policy='disabled',
                 disabled_features=DISABLED, sparkle=dict(version=VERSION, archive_sha256=SHA256,
                                                          public_key_configured=False))
 
@@ -159,26 +170,63 @@ def signing_targets(app):
             (app, I['bundle_id'])]
 
 
-def sign_local(app, scratch):
+@contextlib.contextmanager
+def self_signed_identity(certificate, password, scratch):
+    """Lend codesign the identity through a keychain that exists only for this run.
+
+    codesign finds identities through the user's keychain search list, so the
+    list gains this keychain while signing and gets its previous entries back.
+    """
+    keychain = scratch / 'signing.keychain-db'
+    original = shlex.split(private_run('security', 'list-keychains', '-d', 'user').stdout)
+    secret = secrets.token_urlsafe(32)
+    private_run('security', 'create-keychain', '-p', secret, keychain)
+    try:
+        private_run('security', 'set-keychain-settings', keychain)
+        private_run('security', 'unlock-keychain', '-p', secret, keychain)
+        private_run('security', 'import', certificate, '-k', keychain, '-P', password, '-T', '/usr/bin/codesign')
+        private_run('security', 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', secret, keychain)
+        listed = private_run('security', 'find-identity', '-p', 'codesigning', keychain).stdout
+        fingerprints = set(re.findall(r'\b[0-9A-F]{40}\b', listed))
+        if len(fingerprints) != 1:
+            raise ValueError('Expected one code-signing identity in the certificate file')
+        private_run('security', 'list-keychains', '-d', 'user', '-s', keychain, *original)
+        try:
+            yield fingerprints.pop()
+        finally:
+            private_run('security', 'list-keychains', '-d', 'user', '-s', *original)
+    finally:
+        private_run('security', 'delete-keychain', keychain)
+
+
+def sign_local(app, scratch, fingerprint=None):
     # Keep the pinned Sparkle distribution's existing signatures intact. Only
-    # the named product copies in our private staging area receive ad-hoc seals.
+    # the named product copies in our private staging area receive new seals.
     entitlements = scratch / 'host.plist'
     plist(entitlements, {'com.apple.security.device.audio-input': True})
     for path, identifier in signing_targets(app):
         if path.resolve() != path or scratch not in path.parents:
             raise RuntimeError('Refusing to sign outside private local staging')
         options = ['--entitlements', entitlements] if path == app else []
-        run('/usr/bin/codesign', '--force', '--sign', '-', '--timestamp=none',
+        run('/usr/bin/codesign', '--force', '--sign', fingerprint or '-', '--timestamp=none',
             '--identifier', identifier, *options, path)
 
 
-def verify_local(app):
+def verify_local(app, fingerprint=None):
     mac = I['macos']
     for path, identifier in signing_targets(app):
         run('/usr/bin/codesign', '--verify', '--strict', '--deep', '-R', f'=identifier "{identifier}"', path)
-        signed = run('/usr/bin/codesign', '-d', '--verbose=2', path, capture_output=True, text=True)
-        if 'Signature=adhoc' not in signed.stderr.splitlines():
-            raise RuntimeError('Local build must be ad-hoc signed')
+        signed = run('/usr/bin/codesign', '-d', '--verbose=2', '-r-', path, capture_output=True, text=True)
+        adhoc = 'Signature=adhoc' in signed.stderr.splitlines()
+        if fingerprint is None:
+            if not adhoc:
+                raise RuntimeError('Local build must be ad-hoc signed')
+            continue
+        # This requirement is what macOS stores with a privacy grant. It names
+        # the certificate and no build, so the next build still satisfies it.
+        stable = f'designated => identifier "{identifier}" and certificate leaf = H"{fingerprint.lower()}"'
+        if adhoc or 'TeamIdentifier=not set' not in signed.stderr.splitlines() or stable not in signed.stdout.splitlines():
+            raise RuntimeError('Local build must carry the self-signed identity and no Apple team')
     for bundle in [app, app / 'Contents/Helpers' / mac['app']]:
         info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
         verify_product_name(bundle, info, I['name'])
@@ -196,16 +244,23 @@ def verify_local(app):
         raise RuntimeError('Unexpected local entitlement')
 
 
-def verified_zip(app, scratch, version):
+def verified_zip(app, scratch, version, fingerprint=None):
     archive = scratch / (artifact_stem(version, 'macos', 'arm64') + '-local.zip')
     run('/usr/bin/ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, archive)
     unpacked = scratch / 'unpacked'
     run('/usr/bin/ditto', '-x', '-k', archive, unpacked)
-    verify_local(unpacked / app.name)
+    verify_local(unpacked / app.name, fingerprint)
     return archive
 
 
 def assemble(args, output, scratch):
+    if not args.signing_certificate:
+        return assemble_signed(args, output, scratch, None)
+    with self_signed_identity(args.signing_certificate, os.environ[PASSWORD], scratch) as fingerprint:
+        assemble_signed(args, output, scratch, fingerprint)
+
+
+def assemble_signed(args, output, scratch, fingerprint):
     version = release_version(I['version'], args.source_commit, args.build)
     verify_policy()
     verify_source(args.source_commit, args.source_tree_sha256, args.source_inventory)
@@ -215,14 +270,14 @@ def assemble(args, output, scratch):
     framework = embed_sparkle(app, offline_sparkle(args.sparkle_cache, scratch))
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', framework)
     strip_verified_copies(app, files)
-    record = local_metadata(args.source_commit, args.source_tree_sha256, version, args.build)
+    record = local_metadata(args.source_commit, args.source_tree_sha256, version, args.build, fingerprint)
     (app / 'Contents/Resources' / I['metadata_file']).write_text(json.dumps(record, indent=2) + '\n')
     verify_imports([app], I['macos_minimum'])
     run('node', ROOT / 'build-support/check-package-licenses.mjs', app, 'macos-arm64', cwd=ROOT)
     verify_source(args.source_commit, args.source_tree_sha256, args.source_inventory)
-    sign_local(app, scratch)
-    verify_local(app)
-    archive = verified_zip(app, scratch, version)
+    sign_local(app, scratch, fingerprint)
+    verify_local(app, fingerprint)
+    archive = verified_zip(app, scratch, version, fingerprint)
     record['archive'] = dict(name=archive.name, size=archive.stat().st_size, sha256=digest(archive))
     if any(item != scratch for item in output.iterdir()):
         raise FileExistsError('Output directory changed during packaging')
@@ -262,9 +317,13 @@ def main():
     p.add_argument('--build', type=int, required=True)
     p.add_argument('--sparkle-cache', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--signing-certificate', type=Path,
+                   help=f'PKCS #12 file with one self-signed code-signing identity; its password is read from {PASSWORD}')
     args = p.parse_args()
     if sys.platform != 'darwin':
         p.error('The local test package requires macOS')
+    if args.signing_certificate and (not args.signing_certificate.is_file() or PASSWORD not in os.environ):
+        p.error(f'--signing-certificate needs an existing file and {PASSWORD}')
     try:
         package(args)
     except (KeyError, ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as error:

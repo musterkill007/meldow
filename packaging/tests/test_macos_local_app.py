@@ -1,8 +1,11 @@
 """Offline tests of the local Mac assembler. No application is launched or registered."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -181,7 +184,7 @@ class LocalMacApp(unittest.TestCase):
 
     def test_rejected_input_cannot_leave_a_partial_application(self):
         args = SimpleNamespace(output=self.root / 'fresh', source_commit=COMMIT, source_tree_sha256=TREE,
-                               source_inventory=None, build=BUILD)
+                               source_inventory=None, build=BUILD, signing_certificate=None)
         with patch.object(local, 'verify_source', side_effect=ValueError('dirty checkout')), \
                 patch.object(local, 'sign_local') as signer:
             with self.assertRaisesRegex(ValueError, 'dirty checkout'):
@@ -189,18 +192,98 @@ class LocalMacApp(unittest.TestCase):
             signer.assert_not_called()
         self.assertFalse(args.output.exists())
 
-    @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS codesign, clang and ditto')
-    def test_adhoc_signatures_survive_zip_on_inert_example_images(self):
+    def test_signing_kind_is_recorded_with_the_certificate(self):
+        adhoc = local.local_metadata(COMMIT, TREE, VERSION, BUILD)
+        self.assertEqual(adhoc['signing'], 'ad-hoc')
+        self.assertNotIn('signing_certificate_sha1', adhoc)
+        signed = local.local_metadata(COMMIT, TREE, VERSION, BUILD, 'AB' * 20)
+        self.assertEqual((signed['signing'], signed['signing_certificate_sha1']), ('self-signed', 'AB' * 20))
+        self.assertEqual({k: v for k, v in signed.items() if not k.startswith('signing')},
+                         {k: v for k, v in adhoc.items() if k != 'signing'})
+
+    def test_certificate_needs_an_existing_file_and_its_password(self):
+        certificate = self.root / 'identity.p12'
+        arguments = ['local_app.py', '--binaries', str(self.binaries), '--source-commit', COMMIT,
+                     '--source-tree-sha256', TREE, '--build', str(BUILD), '--sparkle-cache', str(self.root),
+                     '--output', str(self.root / 'fresh'), '--signing-certificate', str(certificate)]
+        environment = {k: v for k, v in os.environ.items() if k != local.PASSWORD}
+        with patch.object(local, 'package') as package, patch.object(sys, 'platform', 'darwin'), \
+                patch.object(sys, 'argv', arguments), contextlib.redirect_stderr(io.StringIO()):
+            for exists, password in ((False, 'secret'), (True, None)):
+                if exists:
+                    certificate.write_bytes(b'fixture')
+                supplied = {local.PASSWORD: password} if password else {}
+                with self.subTest(exists=exists, password=password), \
+                        patch.dict(os.environ, {**environment, **supplied}, clear=True), \
+                        self.assertRaises(SystemExit):
+                    local.main()
+            package.assert_not_called()
+
+    def inert_images(self):
         # These executables do nothing, have isolated example identifiers and
-        # are never launched. No private signing credentials are required.
+        # are never launched.
         image = self.root / 'test-image'
         subprocess.run(['xcrun', 'clang', '-arch', 'arm64', '-mmacosx-version-min=14.2', '-x', 'c', '-',
                         '-Wl,-rpath,@executable_path/../Frameworks', '-o', image],
                        input=b'int main(void) { return 0; }\n', check=True)
         for role in local.ROLES:
             shutil.copyfile(image, self.binaries / local.I['binaries'][role])
-        files = {local.I['binaries'][role]: digest(image) for role in local.ROLES}
+        return {local.I['binaries'][role]: digest(image) for role in local.ROLES}
+
+    @unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('MELDOW_TEST_SELF_SIGNING') == '1',
+                         'changes the keychain search list while it runs; set MELDOW_TEST_SELF_SIGNING=1')
+    def test_self_signed_builds_share_one_stable_requirement(self):
+        # A throwaway certificate made here. Apple's LibreSSL writes a PKCS #12
+        # file that every supported macOS imports.
+        password = 'throwaway'
+        key, certificate, identity = (self.root / name for name in ('key.pem', 'certificate.pem', 'identity.p12'))
+        (self.root / 'request.cnf').write_text(
+            '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Meldow test signing\n'
+            '[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\n'
+            'extendedKeyUsage=critical,codeSigning\n')
+        quiet = dict(check=True, capture_output=True)
+        subprocess.run(['/usr/bin/openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
+                        '-keyout', key, '-out', certificate, '-config', self.root / 'request.cnf'], **quiet)
+        subprocess.run(['/usr/bin/openssl', 'pkcs12', '-export', '-inkey', key, '-in', certificate, '-out', identity,
+                        '-passout', 'pass:' + password], **quiet)
+        search_list = subprocess.check_output(['security', 'list-keychains', '-d', 'user'])
+        files = self.inert_images()
         mac = {**local.I['macos'], 'ui_id': 'org.example.meldow.ui', 'agent_id': 'org.example.meldow.agent'}
+        builds = []
+        with patch.dict(local.I, {'bundle_id': 'org.example.meldow', 'macos': mac}):
+            for name in ('first', 'second'):
+                scratch = self.root / name
+                scratch.mkdir()
+                app = scratch / 'Meldow.app'
+                local.stage_app(app, self.binaries, VERSION, BUILD)
+                local.strip_verified_copies(app, files)
+                # Different content gives each build its own code hash.
+                (app / 'Contents/Resources/build-marker').write_text(name)
+                with local.self_signed_identity(identity, password, scratch) as fingerprint:
+                    local.sign_local(app, scratch, fingerprint)
+                self.assertFalse((scratch / 'signing.keychain-db').exists())
+                local.verify_local(app, fingerprint)
+                with self.assertRaisesRegex(RuntimeError, 'ad-hoc'):
+                    local.verify_local(app)
+                described = subprocess.run(['/usr/bin/codesign', '-d', '--verbose=4', '-r-', app],
+                                           check=True, capture_output=True, text=True)
+                builds.append((described.stdout, re.search(r'^CDHash=(\w+)$', described.stderr, re.M)[1]))
+            local.verified_zip(app, scratch, VERSION, fingerprint)
+        (first, first_hash), (second, second_hash) = builds
+        self.assertEqual(first, second)
+        self.assertIn('certificate leaf = H"' + fingerprint.lower(), first)
+        self.assertNotEqual(first_hash, second_hash)
+        self.assertEqual(subprocess.check_output(['security', 'list-keychains', '-d', 'user']), search_list)
+        with self.assertRaises(RuntimeError), local.self_signed_identity(identity, 'wrong', self.root):
+            self.fail('a wrong password must not yield an identity')
+        self.assertFalse((self.root / 'signing.keychain-db').exists())
+        self.assertEqual(subprocess.check_output(['security', 'list-keychains', '-d', 'user']), search_list)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS codesign, clang and ditto')
+    def test_adhoc_signatures_survive_zip_on_inert_example_images(self):
+        # No private signing credentials are required.
+        files = self.inert_images()
+        mac ={**local.I['macos'], 'ui_id': 'org.example.meldow.ui', 'agent_id': 'org.example.meldow.agent'}
         with patch.dict(local.I, {'bundle_id': 'org.example.meldow', 'macos': mac}):
             local.stage_app(self.app, self.binaries, VERSION, BUILD)
             if cache := os.environ.get('MELDOW_TEST_SPARKLE_CACHE'):
