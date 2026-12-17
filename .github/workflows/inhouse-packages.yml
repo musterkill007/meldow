@@ -1,0 +1,136 @@
+name: In-house test packages
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build number, one higher than the previous in-house build
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: inhouse-packages
+  cancel-in-progress: false
+env:
+  CARGO_INCREMENTAL: '0'
+  PYTHONUTF8: '1'
+  MACOSX_DEPLOYMENT_TARGET: '14.2'
+  CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+  BUILD: ${{ inputs.build }}
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' && github.repository_owner != 'oinkvm'
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos
+            target: aarch64-apple-darwin
+            jobs: '2'
+          - os: windows-2022
+            platform: windows
+            target: x86_64-pc-windows-msvc
+            jobs: '4'
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_BUILD_JOBS: ${{ matrix.jobs }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check the build number before compiling
+        shell: bash
+        run: |
+          if ! [[ "$BUILD" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo '::error::The build must be a whole number from 1 to 999999999'
+            exit 1
+          fi
+      - name: Check the self-signed certificate before compiling
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.MELDOW_INHOUSE_SIGNING_P12 }}
+          MELDOW_LOCAL_SIGNING_PASSWORD: ${{ secrets.MELDOW_INHOUSE_SIGNING_PASSWORD }}
+        run: |
+          if [[ -z "$CERTIFICATE" || -z "$MELDOW_LOCAL_SIGNING_PASSWORD" ]]; then
+            echo '::error::Add the repository secrets MELDOW_INHOUSE_SIGNING_P12 and MELDOW_INHOUSE_SIGNING_PASSWORD'
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/inhouse-signing.p12"
+          # Apple's LibreSSL reads the file as macOS will. This fails on a wrong password.
+          /usr/bin/openssl pkcs12 -in "$RUNNER_TEMP/inhouse-signing.p12" -passin env:MELDOW_LOCAL_SIGNING_PASSWORD -noout
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
+        with:
+          toolchain: '1.99.0'
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          key: release-${{ matrix.target }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.6'
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.14.1'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-about*
+            ${{ runner.temp }}/package-tools
+          key: release-tools-${{ runner.os }}-${{ runner.arch }}-rust1.99.0-about0.9.2-wix5.0.2-sparkle2.9.6
+      - name: Pin build tools
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
+          npm install --global npm@11.11.0
+          if ! cargo about --version 2>/dev/null | grep -q '0.9.2$'; then cargo install cargo-about --version 0.9.2 --locked --features cli; fi
+      - name: Build the self-signed Mac package
+        if: runner.os == 'macOS'
+        env:
+          MELDOW_LOCAL_SIGNING_PASSWORD: ${{ secrets.MELDOW_INHOUSE_SIGNING_PASSWORD }}
+        run: |
+          tree="$(python build-support/provenance.py)"
+          python build-support/build.py --target aarch64-apple-darwin --source-tree-sha256 "$tree" --source-commit "$GITHUB_SHA" --build "$BUILD" --sparkle-cache "$RUNNER_TEMP/package-tools"
+          python packaging/macos/local_app.py --binaries "$PWD/target/aarch64-apple-darwin/release" --source-commit "$GITHUB_SHA" --source-tree-sha256 "$tree" --build "$BUILD" --sparkle-cache "$RUNNER_TEMP/package-tools" --signing-certificate "$RUNNER_TEMP/inhouse-signing.p12" --output "$RUNNER_TEMP/packages"
+      - name: Remove the certificate file
+        if: always() && runner.os == 'macOS'
+        run: rm -f "$RUNNER_TEMP/inhouse-signing.p12"
+      - name: Build the unsigned Windows installer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python build-support/package.py --platform windows --source-commit "$GITHUB_SHA" --build "$BUILD" --output-root "$RUNNER_TEMP/packages" --tool-cache "$RUNNER_TEMP/package-tools"
+      - name: Check the package against this commit and build
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: python build-support/inhouse_release.py stage --platform "$PLATFORM" --packages "$RUNNER_TEMP/packages" --output "$RUNNER_TEMP/distribution"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: inhouse-${{ matrix.platform }}-${{ inputs.build }}
+          path: ${{ runner.temp }}/distribution/*
+          if-no-files-found: error
+  draft:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.6'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: inhouse-*-${{ inputs.build }}
+          path: ${{ runner.temp }}/downloaded
+      - name: Check both packages and open a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python build-support/inhouse_release.py draft --downloads "$RUNNER_TEMP/downloaded" --output "$RUNNER_TEMP/release"

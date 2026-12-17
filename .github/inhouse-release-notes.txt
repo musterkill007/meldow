@@ -1,0 +1,43 @@
+## English
+
+This is a test build. The packages carry no Apple Developer ID or Windows publisher signature, and Apple has not notarized the Mac app. In the Mac package, automatic updates, launch at login, the virtual microphone installer, the File Provider extension and crash reporting are off. Install the same build on every computer in the group.
+
+### Mac (Apple silicon, macOS 14.2 or later)
+
+1. Quit Meldow if it is running. Unzip the package and move `Meldow.app` to Applications.
+2. macOS blocks an app that is not notarized. Clear the download mark in Terminal:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Meldow.app
+   ```
+
+   Or open the app once, then choose Open Anyway in System Settings under Privacy & Security.
+3. On first use, turn on Meldow in Privacy & Security under Accessibility. The extended display also needs Screen Recording.
+4. These permissions carry over from an earlier build signed with the certificate named above. If the earlier build had another signature, remove the old Meldow entry from each list and turn on the new one.
+
+### Windows (x64)
+
+1. Quit Meldow if it is running, then open the MSI.
+2. Windows reports an unknown publisher. In the SmartScreen window, choose More info and then Run anyway.
+
+## 简体中文
+
+这是测试版。安装包没有 Apple Developer ID 签名，也没有 Windows 发布者签名，Mac 应用未经 Apple 公证。Mac 版关闭了自动更新、开机自启、虚拟麦克风安装、File Provider 扩展和崩溃上报。同一组内的每台电脑请安装同一个版本。
+
+### Mac（Apple 芯片，macOS 14.2 或更高版本）
+
+1. 如果 Meldow 正在运行，先退出。解压安装包，把 `Meldow.app` 移到「应用程序」。
+2. macOS 会拦截未公证的应用。在终端清除下载标记：
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Meldow.app
+   ```
+
+   也可以先打开一次应用，再到「系统设置」的「隐私与安全性」中点「仍要打开」。
+3. 首次使用时，在「隐私与安全性」的「辅助功能」中开启 Meldow。使用扩展屏还需要开启「屏幕录制」。
+4. 如果旧版本使用上面列出的证书签名，这些授权会保留。如果旧版本的签名不同，请先在各列表中移除旧的 Meldow 条目，再开启新的条目。
+
+### Windows（x64）
+
+1. 如果 Meldow 正在运行，先退出，然后打开 MSI。
+2. Windows 会提示发布者未知。在 SmartScreen 窗口中点「更多信息」，再点「仍要运行」。

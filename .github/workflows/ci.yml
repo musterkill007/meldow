@@ -96,6 +96,9 @@ jobs:
           python build-support/ci.py
       - name: Packaging pure tests
         shell: bash
+        env:
+          # Signs inert example images with a throwaway certificate on the Mac runner.
+          MELDOW_TEST_SELF_SIGNING: '1'
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then export PATH="/c/Program Files/Git/usr/bin:$PATH"; fi
           openssl version
