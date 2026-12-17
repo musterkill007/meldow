@@ -156,7 +156,8 @@ private func clearOinkPreferences() {
 // alone is insufficient evidence that this installation owns its contents.
 private func ownsReport(_ url: URL) -> Bool {
     guard url.pathExtension == "ips", ["Meldow-", "meldow-", "MeldowFileProvider-"].contains(where: { url.lastPathComponent.hasPrefix($0) }),
-          (try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map({ $0.isRegularFile == true && $0.isSymbolicLink == false }) == true,
+          let kind = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+          kind.isRegularFile == true, kind.isSymbolicLink == false,
           let file = try? FileHandle(forReadingFrom: url) else { return false }
     defer { try? file.close() }
     guard let bytes = try? file.read(upToCount: 16 * 1024),
