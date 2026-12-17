@@ -668,7 +668,7 @@ export const ko: Catalog = {
   "当前版本": "현재 버전",
   "版本 更新 升级 检查": "버전 업데이트 확인 version update",
   "版本信息和开源软件许可": "버전 정보 및 오픈 소스 라이선스",
-  "about 关于 版本 开源 许可 github": "관하여 정보 버전 오픈 소스 라이선스 about github",
+  "about 关于 版本 开源 许可 隐私政策 github": "관하여 정보 버전 오픈 소스 라이선스 개인정보 처리방침 about github",
   "隐藏赞助按钮": "후원 버튼 숨기기",
   "赞助 sponsor hide": "후원 숨기기 sponsor",
   "界面使用的语言": "인터페이스에 사용할 언어",

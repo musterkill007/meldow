@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Button, Dialog, type DialogProps } from 'oink-ui';
 import { tr, useLanguage, type Language } from '../i18n';
 import type { ReportStatus } from './model';
@@ -13,6 +13,11 @@ const notices: Record<Language, string> = { en, 'zh-Hans': zh, ja, ko };
 
 export function canEnableReports(report: ReportStatus | null) {
   return report?.configured === true && report.delivery_disabled === false;
+}
+
+/** The report switch has a use when reports can be sent or an earlier consent can be withdrawn. */
+export function reportChoiceOffered(report: ReportStatus | null | undefined) {
+  return canEnableReports(report ?? null) || report?.consent?.choice === 'granted';
 }
 
 function reportDescription(report: ReportStatus | null) {
@@ -46,12 +51,13 @@ function NoticeText({ status }: { status: string }) {
   );
 }
 
-export function PrivacyNotice({ label, report }: { label: string; report: ReportStatus | null }) {
+/** `lead` replaces the report status in front of the link. The notice itself always opens with the status. */
+export function PrivacyNotice({ label, report, lead }: { label: string; report: ReportStatus | null; lead?: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const status = reportDescription(report);
   return <>
-    {status}{' '}
+    {lead ?? status}{' '}
     <button ref={trigger} type="button" className="privacy-link ok-focusable" aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{label}</button>
     <Dialog {...({ contained: true } as Partial<DialogProps>)} open={open} onOpenChange={setOpen}

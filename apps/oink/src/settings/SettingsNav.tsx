@@ -5,6 +5,7 @@ import { formatNumber, tr, useLanguage } from '../i18n';
 import type { Platform } from '../window/DesktopWindow';
 import { navigationGroups, settingsText } from './organization';
 import { settingsIndex, type SectionId } from './schema';
+import { useSponsorItems } from '../sponsor/Sponsor';
 
 export function SettingsNav({ platform, query, onQuery, active, onJump }: {
   platform: Platform;
@@ -16,7 +17,8 @@ export function SettingsNav({ platform, query, onQuery, active, onJump }: {
   useLanguage();
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLElement>(null);
-  const { entries } = settingsIndex(platform, query, useAgent());
+  const sponsor = useSponsorItems().items.length > 0;
+  const { entries } = settingsIndex(platform, query, useAgent(), undefined, { sponsor });
   const first = entries.find(s => s.matched);
   const current = entries.find(s => s.id === active && s.matched) ?? first;
   const searching = !!query.trim();

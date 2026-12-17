@@ -665,7 +665,7 @@ export const en = {
   "当前版本": "Current version",
   "版本 更新 升级 检查": "version update upgrade check",
   "版本信息和开源软件许可": "Version and open source licenses",
-  "about 关于 版本 开源 许可 github": "about version open source license github",
+  "about 关于 版本 开源 许可 隐私政策 github": "about version open source license privacy policy github",
   "隐藏赞助按钮": "Hide sponsor button",
   "赞助 sponsor hide": "sponsor donate hide",
   "界面使用的语言": "Language used by the interface",

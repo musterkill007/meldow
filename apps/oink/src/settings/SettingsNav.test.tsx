@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OinkProvider } from 'oink-ui';
 import { setLanguage, tr } from '../i18n';
 import { agent } from '../api/store';
@@ -9,16 +9,21 @@ import type { DeviceCardsView } from '../api/cards';
 import type { InputSettings } from '../api/types';
 import { SettingsNav } from './SettingsNav';
 import { sectionsFor, settingsIndex, type SectionId } from './schema';
+import { sponsorList } from '../sponsor/remoteList';
+
+vi.mock('../sponsor/remoteList', () => ({ sponsorList: vi.fn() }));
 
 beforeAll(() => {
   Object.defineProperty(window, 'matchMedia', { value: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
+beforeEach(() => { vi.mocked(sponsorList).mockResolvedValue(null); });
 afterEach(() => {
   cleanup();
   agent.adopt('input', null);
   agent.adopt('cards', null);
   agent.adopt('permissions', []);
+  agent.adopt('report', null);
 });
 
 function Rail({ platform, jump }: { platform: 'win' | 'mac'; jump: (section: SectionId) => void }) {
@@ -36,11 +41,49 @@ it.each(['zh-Hans', 'en', 'ja', 'ko'])('keeps all applicable categories and thei
     const sections = sectionsFor(platform);
     expect(buttons).toHaveLength(platform === 'mac' ? 9 : 8);
     expect(buttons.map(b => b.textContent)).toEqual(sections.map(s => s.title));
-    const { entries } = settingsIndex(platform, '', agent.get(), true);
+    const { entries } = settingsIndex(platform, '', agent.get(), true, { sponsor: true, reports: true });
     expect(entries.flatMap(s => s.groups.flatMap(g => g.items.map(i => i.id))))
       .toEqual(sections.flatMap(s => s.items.map(i => i.id)));
     unmount();
   }
+});
+
+it('offers to hide the sponsor button only in a build that shows one', async () => {
+  setLanguage('en');
+  const listed = (sponsor: boolean) => settingsIndex('mac', '', agent.get(), true, { sponsor }).entries
+    .flatMap(section => section.groups.flatMap(group => group.items.map(item => item.id))).includes('hideSponsor');
+  expect(listed(false)).toBe(false);
+  expect(listed(true)).toBe(true);
+
+  const appearance = () => screen.getByRole('button', { name: 'Appearance' }) as HTMLButtonElement;
+  const first = render(<Rail platform="mac" jump={vi.fn()}/>);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Hide sponsor button' } });
+  await waitFor(() => expect(sponsorList).toHaveBeenCalled());
+  expect(appearance().disabled).toBe(true);
+  first.unmount();
+
+  vi.mocked(sponsorList).mockResolvedValue([{ id: 'link', name: { default: 'Support' },
+    icon: 'data:image/png;base64,aWNvbg==', action: { type: 'link', url: 'https://example.org/support' } }]);
+  render(<Rail platform="mac" jump={vi.fn()}/>);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Hide sponsor button' } });
+  await waitFor(() => expect(appearance().disabled).toBe(false));
+});
+
+it.each([
+  [null, false],
+  [{ configured: false, delivery_disabled: true, choice: 'denied' }, false],
+  [{ configured: true, delivery_disabled: true, choice: 'denied' }, false],
+  [{ configured: true, delivery_disabled: false, choice: 'unasked' }, true],
+  [{ configured: false, delivery_disabled: true, choice: 'granted' }, true],
+] as const)('lists the report switch only while it has a use: %j', (report, listed) => {
+  setLanguage('en');
+  agent.adopt('report', report && { configured: report.configured, delivery_disabled: report.delivery_disabled,
+    consent: { choice: report.choice, policy_version: 3, generation: 1 } });
+  const diagnostics = (query: string) => settingsIndex('mac', query, agent.get(), true).entries.find(section => section.id === 'diagnostics')!;
+  expect(diagnostics('').groups.flatMap(group => group.items.map(item => item.id)).includes('crashReports')).toBe(listed);
+  expect(diagnostics(tr('上报崩溃记录和性能数据')).matched).toBe(listed);
+  // The privacy notice is found through About either way.
+  expect(settingsIndex('mac', 'privacy policy', agent.get(), true).entries.find(section => section.id === 'general')!.matched).toBe(true);
 });
 
 it.each(['mac', 'win'] as const)('finds device shortcuts and moves focus between matching categories on %s', platform => {

@@ -24,16 +24,21 @@ const intro = {
 } satisfies Record<Language, { title: string; text: string }>;
 
 const stepLabel = { welcome: '外观', perms: '权限', telemetry: '隐私', connect: '添加设备' } satisfies Record<OnboardingStep, MessageKey>;
-export const setupSteps: Record<Platform, readonly OnboardingStep[]> = {
+const setupSteps: Record<Platform, readonly OnboardingStep[]> = {
   mac: ['welcome', 'perms', 'telemetry', 'connect'],
   win: ['welcome', 'telemetry', 'connect'],
 };
 
-export function WorkspaceIntro({ step, platform, connected, version }: {
-  step: OnboardingStep; platform: Platform; connected: boolean; version: string;
+/** A build that cannot send reports has no report page. A page that is already open stays in the list. */
+export function stepsFor(platform: Platform, reports: boolean, current: OnboardingStep): readonly OnboardingStep[] {
+  return setupSteps[platform].filter(step => step !== 'telemetry' || reports || step === current);
+}
+
+export function WorkspaceIntro({ step, platform, connected, version, reports }: {
+  step: OnboardingStep; platform: Platform; connected: boolean; version: string; reports: boolean;
 }) {
   const copy = intro[useLanguage()];
-  const all = setupSteps[platform];
+  const all = stepsFor(platform, reports, step);
   const steps = connected && step !== 'connect' ? all.slice(0, -1) : all;
   const current = steps.indexOf(step) + 1;
   const label = tr(stepLabel[step]);

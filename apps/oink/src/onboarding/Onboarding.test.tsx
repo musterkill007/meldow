@@ -61,6 +61,26 @@ it.each([
 });
 
 it.each([
+  ['mac', 'not configured', { configured: false, delivery_disabled: true }, 3, 'Permissions'],
+  ['win', 'not configured', { configured: false, delivery_disabled: true }, 2, 'Add device'],
+  ['win', 'paused', { configured: true, delivery_disabled: true }, 2, 'Add device'],
+  ['win', 'not read yet', null, 2, 'Add device'],
+] as const)('leaves the report page out on %s when reporting is %s', async (platform, _, report, count, second) => {
+  const { props, view } = fixture({ platform });
+  props.preferences = { ...props.preferences, report: report && { ...report, consent: { choice: 'unasked', policy_version: 3, generation: 0 } } };
+  render(view());
+  const progress = screen.getByRole('progressbar', { name: 'Welcome to Meldow' });
+  expect(progress.getAttribute('aria-valuemax')).toBe(String(count));
+  await next();
+  await waitFor(() => expect(progress.getAttribute('aria-valuenow')).toBe('2'));
+  expect(progress.getAttribute('aria-valuetext')).toContain(second);
+  // Windows has no permission page, so the device page follows the first one.
+  if (platform === 'win') await screen.findByText('Share a keyboard and mouse');
+  expect(screen.queryByText('Help us improve Meldow')).toBeNull();
+  expect(props.preferences.chooseReport).not.toHaveBeenCalled();
+});
+
+it.each([
   ['zh-Hans', '一套键鼠', 'Mac 桌面扩展到 Windows'],
   ['en', 'one keyboard and mouse', 'Mac desktop to a Windows display'],
   ['ja', 'キーボードとマウス', 'Mac のデスクトップを Windows'],

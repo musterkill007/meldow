@@ -11,6 +11,9 @@ import { DEFAULT_PREFS, type PermissionId, type PrefsApi } from './prefs';
 import { sectionsFor, searchSections } from './schema';
 import { createLayoutProfilesFixture } from '../api/layoutProfiles.fixture';
 import type { UpdateStatus } from '../api/update';
+import { sponsorList } from '../sponsor/remoteList';
+
+vi.mock('../sponsor/remoteList', () => ({ sponsorList: vi.fn(async () => null) }));
 beforeAll(() => {
   Object.defineProperty(window, 'matchMedia', { value: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -65,6 +68,21 @@ it.each([['en', 'Software updates'], ['en', 'background'], ['zh-Hans', '软件�
   setLanguage(language);
   const found = searchSections('mac', query).get('general');
   expect(found === 'all' || found?.has('updates')).toBe(true);
+});
+
+it('lists the sponsor switch only in a build that shows a sponsor button', async () => {
+  setLanguage('en');
+  const without = render(view());
+  await act(async () => {});
+  expect(sponsorList).toHaveBeenCalled();
+  expect(without.container.querySelector('[data-item="hideSponsor"]')).toBeNull();
+  expect(without.container.querySelector('[data-item="language"]')).not.toBeNull();
+  without.unmount();
+
+  vi.mocked(sponsorList).mockResolvedValueOnce([{ id: 'link', name: { default: 'Support' },
+    icon: 'data:image/png;base64,aWNvbg==', action: { type: 'link', url: 'https://example.org/support' } }]);
+  const { container } = render(view());
+  await waitFor(() => expect(container.querySelector('[data-item="hideSponsor"]')).not.toBeNull());
 });
 
 it('keeps the per-screen pointer speeds collapsed until the panel is opened', () => {

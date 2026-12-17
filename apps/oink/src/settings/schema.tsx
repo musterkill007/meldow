@@ -5,6 +5,7 @@ import type { Platform } from '../window/DesktopWindow';
 import { SHORTCUTS, deviceShortcuts } from './Shortcuts';
 import type { AgentState } from '../api/store';
 import { groupsFor, settingsText } from './organization';
+import { reportChoiceOffered } from './PrivacyNotice';
 export type SectionId = 'general' | 'appearance' | 'layout' | 'input' | 'clipboard' | 'audio' | 'shortcuts' | 'permissions' | 'diagnostics';
 type Text = string | ((p: Platform) => string);
 export interface ItemMeta {
@@ -88,7 +89,7 @@ export const SECTIONS: SectionMeta[] = [
                     return tr('关于 Meldow');
                 }, get desc() {
                     return tr('版本信息和开源软件许可');
-                }, get keywords() { return tr('about 关于 版本 开源 许可 github'); } },
+                }, get keywords() { return tr('about 关于 版本 开源 许可 隐私政策 github'); } },
             { id: 'updates', get label() { return tr('自动检查更新'); }, get desc() { return tr('在后台定时检查新版本并提示升级'); }, get keywords() { return tr('版本 更新 升级 检查 自动 后台 软件更新'); } },
             { id: 'uninstall', only: 'mac', get label() { return tr('卸载 Meldow'); }, get desc() { return tr('移除 Meldow 及其数据、权限和系统组件'); }, get keywords() { return tr('卸载 移除 删除 废纸篓 清除 数据 权限 卸载 Meldow…'); } },
         ],
@@ -341,7 +342,12 @@ function matchSections(p: Platform, query: string, sections: SectionMeta[]): Map
 export function settingsIndex(
     platform: Platform, query: string, state: AgentState,
     networkApplicable = state.permissions?.some(p => p.kind === 'local_network' && p.state !== 'NotApplicable'),
+    /** A row is left out while this build gives it nothing to act on: no sponsor
+     * button to hide, no report to send and no consent to withdraw. */
+    offers: { sponsor?: boolean; reports?: boolean } = {},
 ) {
+    const sponsor = offers.sponsor ?? false;
+    const reports = offers.reports ?? reportChoiceOffered(state.report);
     const arrangement = state.layoutProfiles?.devices.find(d => d.device === state.overview?.this_device.id);
     const shortcuts = [
         ...SHORTCUTS.filter(s => !s.only || s.only === platform),
@@ -349,7 +355,9 @@ export function settingsIndex(
     ];
     const sections = sectionsFor(platform, shortcuts).map(s => ({
         ...s, items: s.items.filter(item => (item.id !== 'perm-network' || networkApplicable)
-            && (item.id !== 'syncSystemArrangement' || arrangement?.availability !== 'unsupported')),
+            && (item.id !== 'syncSystemArrangement' || arrangement?.availability !== 'unsupported')
+            && (item.id !== 'hideSponsor' || sponsor)
+            && (item.id !== 'crashReports' || reports)),
     }));
     const found = matchSections(platform, query, sections);
     const entries = sections.map(section => {

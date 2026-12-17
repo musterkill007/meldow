@@ -21,12 +21,13 @@ import { PermissionControl } from '../permissions/PermissionControl';
 import { PermissionGlyph } from '../permissions/PermissionGlyph';
 import { useGrant } from './useGrant';
 import { UninstallControl } from './UninstallControl';
-import { canEnableReports, PrivacyNotice } from './PrivacyNotice';
+import { canEnableReports, PrivacyNotice, reportChoiceOffered } from './PrivacyNotice';
 import { UpdateCheck, UpdatePreferences, manualUpdates } from './UpdatePreferences';
 import { ShortcutRecorder, spokenKeys } from './Shortcuts';
 import type { ShortcutId } from './Shortcuts';
 import type { LogLevel, PermissionId, Prefs, PrefsApi } from './prefs';
 import { settingsIndex, text } from './schema';
+import { useSponsorItems } from '../sponsor/Sponsor';
 import { settingsText } from './organization';
 import { LayoutProfileFailure } from '../api/layoutProfiles';
 import { profileErrorText } from '../arrange/snapshot';
@@ -87,7 +88,8 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
     const scroller = useRef<HTMLDivElement | null>(null);
     const uid = useId();
     useLanguage();
-    const { shortcuts, entries, arrangement } = settingsIndex(platform, query, agentState, perms.network !== 'not_required');
+    const sponsor = useSponsorItems().items.length > 0;
+    const { shortcuts, entries, arrangement } = settingsIndex(platform, query, agentState, perms.network !== 'not_required', { sponsor, reports: reportChoiceOffered(api.report) });
     const [syncPending, setSyncPending] = useState(false);
     const contactsAvailable = agentState.input?.contacts_injection_available === true;
     const setSync = async (enabled: boolean, label: string) => {
@@ -307,7 +309,11 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
                 };
             case 'updates': return { desc: manualUpdates(agentState.update) ? tr('将本机适用的 Meldow 安装包拖入主窗口，核对版本后再安装。') : undefined, node: <UpdatePreferences status={agentState.update} label={label}/> };
             case 'about':
-                return { node: <Button size="sm" onClick={onAbout}>{tr('查看')}</Button> };
+                // The notice stays within reach in a build that has no report switch to carry it.
+                return {
+                    desc: <PrivacyNotice label={tr('隐私政策')} report={api.report} lead={<>{hl(text(item.desc, platform), query)} ·</>}/>,
+                    node: <Button size="sm" onClick={onAbout}>{tr('查看')}</Button>,
+                };
             case 'language':
                 return {
                     node: (<Select size="sm" aria-label={label} value={prefs.language} onChange={(v) => { set('language', v); onLog(tr('语言 → {0}', v === 'auto' ? tr('自动') : LANGUAGES.find((l) => l.id === v)?.autonym)); }} options={[

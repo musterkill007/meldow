@@ -17,7 +17,7 @@ import type { PermState } from '../settings/SettingsPage';
 import type { Platform } from '../window/DesktopWindow';
 import { OnboardingPermissions } from './OnboardingPermissions';
 import { ThemeCards } from './ThemeCards';
-import { setupSteps, WorkspaceIntro } from './WorkspaceIntro';
+import { stepsFor, WorkspaceIntro } from './WorkspaceIntro';
 import './onboarding.css';
 
 export type OnboardingStep = 'welcome' | 'perms' | 'telemetry' | 'connect';
@@ -69,8 +69,9 @@ export function Onboarding({ platform, pairing, perms, onGrant, onOpenSettings, 
   const connectedRef = useRef(connected);
   connectedRef.current = connected;
 
+  const reports = canEnableReports(preferences.report);
   const next = () => {
-    const steps = setupSteps[platform];
+    const steps = stepsFor(platform, reports, step);
     const to = steps[steps.indexOf(step) + 1];
     if (!to || exiting) return;
     setExiting(true);
@@ -90,7 +91,7 @@ export function Onboarding({ platform, pairing, perms, onGrant, onOpenSettings, 
   return (
     <div className="ob" data-platform={platform} data-step={step} data-leaving={leaving ? '' : undefined} role="region" aria-label={tr('欢迎使用 Meldow')}>
       <div className="ob-layout">
-        <WorkspaceIntro step={step} platform={platform} version={version} connected={connected} />
+        <WorkspaceIntro step={step} platform={platform} version={version} connected={connected} reports={reports} />
         {step === 'welcome' && <Welcome leaving={exiting} preferences={preferences} onNext={next} />}
         {step === 'perms' && <OnboardingPermissions preferences={preferences} perms={perms} onGrant={onGrant} onOpenSettings={onOpenSettings} container={container} leaving={exiting} onDone={next} />}
         {step === 'telemetry' && <Telemetry leaving={exiting} preferences={preferences} onNext={next} />}

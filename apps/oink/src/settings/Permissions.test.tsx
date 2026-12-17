@@ -5,7 +5,7 @@ import { OinkProvider } from 'oink-ui';
 import { agent } from '../api/store';
 import type { InputSettings } from '../api/types';
 import { api as backend, shell } from '../api/client';
-import { setLanguage } from '../i18n';
+import { setLanguage, tr } from '../i18n';
 import { SettingsPage, type PermState } from './SettingsPage';
 import type { Platform } from '../window/DesktopWindow';
 import { DEFAULT_PREFS, type PermissionId, type PrefsApi } from './prefs';
@@ -192,7 +192,7 @@ describe('applicable independent permission rows', () => {
     ['zh-Hans', '隐私政策', '设备组与共享', '关闭'],
     ['ja', 'プライバシーポリシー', 'デバイスグループと共有', '閉じる'],
     ['ko', '개인정보 처리방침', '기기 그룹 및 공유', '닫기'],
-  ] as const)('opens the crash report privacy notice without changing consent in %s', async (language, name, section, close) => {
+  ] as const)('opens the privacy notice from the About row without changing consent in %s', async (language, name, section, close) => {
     setLanguage(language);
     const open = vi.spyOn(shell, 'openUrl').mockResolvedValue();
     const set = vi.spyOn(prefs, 'set');
@@ -200,7 +200,8 @@ describe('applicable independent permission rows', () => {
     for (const editable of [true, false]) {
       const canEdit = vi.spyOn(prefs, 'canEdit').mockReturnValue(editable);
       rerender(view());
-      const row = container.querySelector('[data-item="crashReports"]')!;
+      expect(container.querySelector('[data-item="crashReports"]')).toBeNull();
+      const row = container.querySelector('[data-item="about"]')!;
       const link = within(row as HTMLElement).getByRole('button', { name });
       fireEvent.click(link);
       const notice = await within(document.body).findByRole('dialog', { name });
@@ -237,32 +238,32 @@ describe('applicable independent permission rows', () => {
       } },
     });
     const { container, rerender } = render(settings(false, true, false));
-    const row = container.querySelector<HTMLElement>('[data-item="crashReports"]')!;
-    const toggle = () => within(row).getByRole('switch') as HTMLInputElement;
-    expect(row.textContent).toContain(missing);
-    expect(row.textContent).not.toContain(paused);
-    expect(toggle().disabled).toBe(true);
-    expect(toggle().checked).toBe(false);
-    fireEvent.click(within(row).getByRole('button'));
+    const row = () => container.querySelector<HTMLElement>('[data-item="crashReports"]');
+    const toggle = () => within(row()!).getByRole('switch') as HTMLInputElement;
+    // Nothing can be sent and no consent stands, so the switch is left out. About carries the notice.
+    expect(row()).toBeNull();
+    const about = container.querySelector<HTMLElement>('[data-item="about"]')!;
+    expect(about.textContent).not.toContain(missing);
+    fireEvent.click(within(about).getByRole('button', { name: tr('隐私政策') }));
     const notice = await within(document.body).findByRole('article');
     expect(notice.querySelector('p')?.textContent).toContain(missing);
     expect(notice.textContent).toContain(sponsor);
     expect(notice.textContent).toContain(updates);
     rerender(settings(true, true, false));
     expect(notice.querySelector('p')?.textContent).toContain(paused);
-    expect(toggle().disabled).toBe(true);
+    expect(row()).toBeNull();
     rerender(settings(true, false, true));
     expect(notice.querySelector('p')?.textContent).toContain(recipient);
     expect(notice.textContent).not.toContain(missing);
-    expect(row.textContent).toContain(recipient);
-    expect(row.textContent).not.toContain(paused);
+    expect(row()!.textContent).toContain(recipient);
+    expect(row()!.textContent).not.toContain(paused);
     expect(toggle().checked).toBe(true);
     expect(toggle().disabled).toBe(false);
     fireEvent.click(within(within(document.body).getByRole('dialog')).getByRole('button'));
     await waitFor(() => expect(within(document.body).queryByRole('dialog')).toBeNull());
     expect(set).not.toHaveBeenCalled();
     rerender(settings(true, true, true));
-    expect(row.textContent).toContain(revoke);
+    expect(row()!.textContent).toContain(revoke);
     expect(toggle().disabled).toBe(false);
     fireEvent.click(toggle());
     expect(set).toHaveBeenCalledExactlyOnceWith('crashReports', false);
