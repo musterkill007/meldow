@@ -175,7 +175,12 @@ fn each_member_exports_its_current_runtime_environment_without_a_local_save() {
                     .await;
                 }
                 let bundle = call(&a, |n| n.export_diagnostics()).await.unwrap();
-                assert_eq!(bundle.included_device_count, Some(3));
+                assert_eq!(
+                    bundle.included_device_count,
+                    Some(3),
+                    "missing members: {}",
+                    manifest(&bundle.path)["missing_members"]
+                );
                 assert_eq!(bundle.missing_device_count, Some(0));
                 let m = manifest(&bundle.path);
                 let mut zip = zip::ZipArchive::new(std::fs::File::open(&bundle.path).unwrap()).unwrap();
