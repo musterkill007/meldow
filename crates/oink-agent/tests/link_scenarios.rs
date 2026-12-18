@@ -211,12 +211,13 @@ async fn row(devs: &[&Dev]) {
         })
         .collect::<Vec<_>>();
     let end = Instant::now() + Duration::from_secs(15);
+    let ids = devs.iter().map(|d| d.node.id()).collect::<Vec<_>>();
     // Auto-save also needs owner visibility. The retained layout can arrive
     // before those Facts or the target catalog; neither a retained source
     // snapshot nor input sharing alone makes this command ready.
     while !devs
         .iter()
-        .all(|d| d.node.layout().0.screens.len() == devs.len() && common::profile_layout_ready(&d.node))
+        .all(|d| d.node.layout().0.screens.len() == devs.len() && common::profile_layout_places(&d.node, &ids))
     {
         assert!(
             Instant::now() < end,

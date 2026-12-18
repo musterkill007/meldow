@@ -99,14 +99,35 @@ pub fn profile_layout_ready(node: &Node) -> bool {
     )
 }
 
+/// The snapshot leaves out a member that is offline and whose screen preferences have
+/// not arrived yet, and still reads as ready. An edit that places that member is then
+/// refused as stale, and the query fails once the member is back before its
+/// preferences. A fixture that arranges `devices` waits until the snapshot places
+/// each of them.
+#[allow(dead_code, reason = "shared fixture also compiled into tests without layout edits")]
+pub fn profile_layout_places(node: &Node, devices: &[oink_foundation::DeviceId]) -> bool {
+    AgentApi::layout_profile_command(node, super::test_agent::layout_profiles::types::Command::Query).is_ok_and(
+        |state| {
+            state["readiness"] == "ready"
+                && state["snapshot"]["placements"].as_array().is_some_and(|placed| {
+                    devices.iter().all(|device| {
+                        let key = serde_json::json!(super::test_agent::api::DeviceKey(*device));
+                        placed.iter().any(|placement| placement["device"] == key)
+                    })
+                })
+        },
+    )
+}
+
 /// Screen facts and input admission can precede catalog handoff. Manual edits
 /// also need the target catalog and its owner visibility snapshot to be ready.
 #[allow(dead_code, reason = "shared fixture also compiled into tests without layout edits")]
 pub async fn editable_layouts(nodes: &[&Node], screen_count: usize) {
+    let devices = nodes.iter().map(|node| node.id()).collect::<Vec<_>>();
     converge(nodes, "editable shared layouts", || {
         nodes
             .iter()
-            .all(|node| node.layout().0.screens.len() == screen_count && profile_layout_ready(node))
+            .all(|node| node.layout().0.screens.len() == screen_count && profile_layout_places(node, &devices))
     })
     .await;
 }
