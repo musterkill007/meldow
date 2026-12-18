@@ -944,18 +944,23 @@ impl Store {
                 })
             };
             let historical_epoch = start == i64::MIN && !current_source_epoch;
-            let Some(offset) = self.offset(meta, current_epoch) else {
+            let Some((offset, slack)) = self.offset_bounds(meta, current_epoch) else {
                 // The source already selected this range. Unknown historical
                 // clocks stay explicitly uncalibrated, never assume zero skew.
                 kept.push_back(meta.clone());
                 continue;
             };
+            // A peer's offset comes from one exchange and is wrong by up to its
+            // uncertainty. The peer already cut its rows at the cutoff on its own
+            // clock. Drop a row only when it is outside the range for every offset
+            // the exchange allows. A reply that was handled late otherwise moves
+            // the estimate back and cuts the newest rows of that peer.
             let start = if start == i64::MIN {
                 i64::MIN
             } else {
-                start.saturating_add(offset)
+                start.saturating_add(offset).saturating_sub(slack)
             };
-            let end = end.saturating_add(offset);
+            let end = end.saturating_add(offset).saturating_add(slack);
             if historical_epoch || (meta.first_us >= start && meta.last_us <= end) {
                 kept.push_back(meta.clone());
                 continue;
@@ -1325,6 +1330,15 @@ impl Store {
             Some(0)
         } else {
             self.offset_sample(meta, local_clock).map(|c| c.offset_us)
+        }
+    }
+    /// The offset of a segment's clock and how far that estimate can be wrong.
+    fn offset_bounds(&self, meta: &Meta, local_clock: i64) -> Option<(i64, i64)> {
+        if meta.device == self.device {
+            Some((0, 0))
+        } else {
+            self.offset_sample(meta, local_clock)
+                .map(|c| (c.offset_us, i64::try_from(c.uncertainty_us).unwrap_or(i64::MAX)))
         }
     }
     fn offset_sample(&self, meta: &Meta, local_clock: i64) -> Option<&ClockSample> {

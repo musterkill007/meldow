@@ -527,6 +527,40 @@ mod tests {
         segment
     }
     #[test]
+    fn late_reply_does_not_clip_peer_rows_before_the_cutoff() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut local = Store::open(dir.path().into(), "a".repeat(24), true).unwrap();
+        local.recover_for_test().unwrap();
+        let mut local = local.export_snapshot().unwrap();
+        let original = peer_segment();
+        let bytes = original.encode(MAX_SEGMENT_RAW).unwrap();
+        local
+            .add_network(&"b".repeat(24), &bytes, &segment(&bytes).unwrap())
+            .unwrap();
+        // Both clocks agree. The request takes 1 us and the reply is handled 200 us
+        // after it was sent, which moves the estimated offset back by 99 us.
+        let mut sample = ClockSample::estimate("b".repeat(24), "c".repeat(24), 30, 31, 32, 232).unwrap();
+        assert_eq!((sample.offset_us, sample.uncertainty_us), (-99, 100));
+        sample.local_clock = local.export_clock().clock_id;
+        sample.local_instance = local.instance.clone();
+        sample.last_source_mono_us = u64::MAX;
+        local.clocks.push(sample);
+        let rows = |store: &Store| {
+            segment(&store.read(store.segments.back().unwrap()).unwrap())
+                .unwrap()
+                .rows()
+                .unwrap()
+                .0
+                .len()
+        };
+        // The peer recorded 10, 20 and 30 before the cutoff at 30.
+        local.restrict_range(0, 30).unwrap();
+        assert_eq!(rows(&local), 3);
+        // A row further past the cutoff than the exchange can explain is still cut.
+        local.restrict_range(0, 15).unwrap();
+        assert_eq!(rows(&local), 1);
+    }
+    #[test]
     fn unknown_events_and_snapshot_trees_survive_clipping_and_archive_without_relabelling() {
         let dir = tempfile::tempdir().unwrap();
         let mut local = Store::open(dir.path().into(), "a".repeat(24), true).unwrap();
@@ -557,7 +591,7 @@ mod tests {
             first_source_mono_us: 0,
             last_source_mono_us: u64::MAX,
             offset_us: 0,
-            uncertainty_us: 10,
+            uncertainty_us: 4,
         });
         local.restrict_range(15, 25).unwrap();
         let retained = segment(&local.read(local.segments.back().unwrap()).unwrap()).unwrap();
