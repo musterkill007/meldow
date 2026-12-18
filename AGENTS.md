@@ -1,11 +1,11 @@
 # Meldow agent instructions
 
-Meldow is a GPL-3.0-only fork of [Oink](https://github.com/oinkvm/oink), based on upstream commit `4101114`. [CONTRIBUTING.md](CONTRIBUTING.md) lists the checks CI runs, the license of contributions and the naming rules. This file adds what an agent needs to build, package and test.
+Meldow is a GPL-3.0-only modified version of an upstream project, based on upstream commit `4101114`. [NOTICE](NOTICE) names that project and its repository. [CONTRIBUTING.md](CONTRIBUTING.md) lists the checks CI runs, the license of contributions and the naming rules. This file adds what an agent needs to build, package and test.
 
 ## Working rules
 
-- Before fixing a bug in code inherited from Oink, look for a fix in the upstream repository (`https://github.com/oinkvm/oink`, commits after `4101114`). Port it with its tests and name the upstream commit in the commit message. The extended display (`window_share`) exists only in Meldow.
-- Keep the internal `oink-*`, `apps/oink` and `OINK_*` names.
+- Before fixing a bug in inherited code, look for a fix in the upstream repository, in commits after `4101114`. Port it with its tests and name the upstream commit in the commit message. The extended display (`window_share`) exists only in Meldow.
+- Keep the internal `oink-*`, `apps/oink` and `OINK_*` names. Apart from them, name the upstream project only in the legal notices and in the README paragraph on where Meldow came from. In commit messages, release notes and other documents write "upstream".
 - Packaging refuses uncommitted product sources. A new `.md` file stays out of the source export unless it is listed in `PRODUCT_DOCUMENTS` in `build-support/provenance.py`.
 - Say so when a change to Windows code was only type-checked and never ran on Windows.
 - Keep machine details out of everything that is published: files, commit messages, release notes and packages. That covers home directory paths, user, host and device names, network addresses, account names and mail addresses. Do not write down here where local tools or credentials are kept. Ask instead.

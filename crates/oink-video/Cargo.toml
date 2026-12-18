@@ -1,6 +1,6 @@
 [package]
 name = "oink-video"
-description = "Native window capture and WebRTC video for Oink window sharing"
+description = "Native window capture and WebRTC video for Meldow window sharing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -35,8 +35,8 @@ Submit only work that you wrote or have the right to submit. If a change include
 
 ## Origin and naming
 
-Meldow is a modified version of [Oink](https://github.com/oinkvm/oink).
+Meldow is a modified version of another project. [NOTICE](NOTICE) names that project, its authors and its repository.
 
 - Keep the attribution in `LICENSE`, `LICENSE-ADDITIONAL-TERMS.md`, `NOTICE` and the About window.
-- Use the Oink name only to say where Meldow came from. Do not use it or Oink artwork to describe or promote Meldow.
+- Name the upstream project only in those legal notices and in the README paragraph that says where Meldow came from. Everywhere else, including commit messages and release notes, write "upstream". Do not use the upstream name or artwork to describe or promote Meldow.
 - Internal names such as `crates/oink-*`, `apps/oink` and `OINK_*` are kept on purpose. Do not rename them in a pull request.

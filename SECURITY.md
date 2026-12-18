@@ -32,6 +32,6 @@ Reports are welcome for any part of Meldow, including the following:
 
 Members of a device group can control each other’s computers. That is how Meldow works and is not a vulnerability by itself.
 
-## Oink
+## Upstream project
 
-Meldow is a modified version of [Oink](https://github.com/oinkvm/oink). Report problems in Meldow here, not to the Oink project. If the problem may also affect Oink, say so in your report.
+Meldow is a modified version of another project, which [NOTICE](NOTICE) names. Report problems in Meldow here, not to the upstream project. If the problem may also affect upstream, say so in your report.
