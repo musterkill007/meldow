@@ -45,9 +45,10 @@ def main():
     if a.plan or not selected:
         return
     packages = [arg for name in selected for arg in ['-p', name]] if a.base else ['--workspace']
+    # --no-fail-fast runs every test binary, so one run lists all the failing ones.
     for args in [['clippy', '--locked', '--all-targets', *packages, '--', '-D', 'warnings'],
-                 ['test', '--locked', *packages], ['check', '--locked', '--release', *packages],
-                 ['test', '--locked', '--release', '--lib', *packages]]:
+                 ['test', '--locked', '--no-fail-fast', *packages], ['check', '--locked', '--release', *packages],
+                 ['test', '--locked', '--no-fail-fast', '--release', '--lib', *packages]]:
         environment = os.environ.copy()
         if '--release' in args:
             # Release parser/cfg tests need optimized cfg, not expensive LTO.

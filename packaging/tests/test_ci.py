@@ -25,8 +25,8 @@ class AffectedSelection(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             CI.main()
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertIn(['cargo', 'test', '--locked', '--workspace'], commands)
-        self.assertIn(['cargo', 'test', '--locked', '--release', '--lib', '--workspace'], commands)
+        self.assertIn(['cargo', 'test', '--locked', '--no-fail-fast', '--workspace'], commands)
+        self.assertIn(['cargo', 'test', '--locked', '--no-fail-fast', '--release', '--lib', '--workspace'], commands)
         self.assertIn(['cargo', 'clippy', '--locked', '--all-targets', '--workspace', '--', '-D', 'warnings'], commands)
         for call in run.call_args_list:
             environment = call.kwargs['env']
