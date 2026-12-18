@@ -26,6 +26,7 @@ const cases = [
   { kind: 'permissions', patch: { actionability: { mouse: 'open_permissions' } }, target: '.dev-ico' },
   { kind: 'permissions', patch: { actionability: { keyboard: 'open_permissions' } }, target: '.dev-ico:nth-child(2)' },
   { kind: 'permissions', patch: { mouse: 'fault' }, target: '.dev-ico' },
+  { kind: 'audio_capture', patch: { speaker: { mode: 'fault', volume: 100, muted: false, permissionMissing: true } }, target: '[data-glyph="speaker"]' },
 ] satisfies { kind: string; patch: Partial<Device>; target: string }[];
 it.each(cases.flatMap(c => [true, false].filter(local => local || c.patch.mouse !== 'fault').map(local => ({ ...c, local }))))('device row $kind local=$local uses the shared hint for its icon and action', async ({ kind, patch, target, local }) => {
   const grant = vi.fn(), toggle = vi.fn(), microphone = vi.fn();

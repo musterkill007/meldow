@@ -114,6 +114,7 @@ export const en = {
   "缺少辅助功能权限": "Accessibility permission missing",
   "缺少输入监控权限": "Input Monitoring permission missing",
   "缺少麦克风权限": "Microphone permission missing",
+  "缺少系统音频录制权限": "System Audio Recording permission missing",
   "缺少虚拟麦克风": "Virtual microphone missing",
 
   "麦克风：{0}": "Microphone: {0}",
@@ -1035,6 +1036,7 @@ export const en = {
   "缺少辅助功能权限，{0}": "Accessibility permission missing, {0}",
   "缺少输入监控权限，{0}": "Input Monitoring permission missing, {0}",
   "缺少麦克风权限，{0}": "Microphone permission missing, {0}",
+  "缺少系统音频录制权限，{0}": "System Audio Recording permission missing, {0}",
   "不可用，请安装虚拟麦克风，{0}": "Unavailable; install the virtual microphone, {0}",
   "hint|前往授权": "grant access",
   "权限设置：{0}": "Permission settings: {0}",

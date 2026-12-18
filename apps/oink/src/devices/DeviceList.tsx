@@ -3,7 +3,7 @@ import { useRef, type MouseEvent, type ReactNode } from 'react';
 import { Tooltip } from 'oink-ui';
 import { Badge, CursorMark, GameMark, Glyph, OsLogo, PauseMark, Signal, SignalMark } from './icons';
 import type { BadgeName, GlyphName } from './icons';
-import type { Device, DeviceGroup } from './types';
+import type { Device, DeviceGroup, DevicePermission } from './types';
 import { canDisableInput, faultReason, formatLastSeen, offlineReasonText, gameActive } from './data';
 import type { ShareKind } from './data';
 import { VolumeRow, hasVolume } from './VolumeRow';
@@ -197,7 +197,7 @@ function MetaLine({ d, now, onToggle, onSpeaker, onMicrophone, onGrantPermission
     onSpeaker?: (action:SpeakerAction) => void;
     onSelect:()=>void;
     onMicrophone?: (action:MicrophoneAction) => void;
-    onGrantPermission?: (kind: 'input_monitoring' | 'microphone') => void;
+    onGrantPermission?: (kind: DevicePermission) => void;
     interactive: boolean;
     tabbable: boolean;
     exitName: string | null;
@@ -246,9 +246,13 @@ function MetaLine({ d, now, onToggle, onSpeaker, onMicrophone, onGrantPermission
             const inputDouble = (kind === 'keyboard' || kind === 'mouse') && d[kind] !== 'disabled' && canDisableInput(d, kind);
             if (inputDouble) tooltip.push(tr('双击：{0}', tr('input-action|禁用')));
             const needsPermission = (kind === 'mouse' || kind === 'keyboard') && (d.inputPermissionMissing || d.actionability?.[kind] === 'open_permissions' || (d.group === 'self' && d.os === 'mac' && d[kind] === 'fault'));
+            // A Mac forwards its sound only with the System Audio Recording permission. The hint
+            // names it in place of the fault lines, and a click on that Mac asks for it.
+            const audioPermission = kind === 'speaker' && d.speaker.mode === 'fault' && !!d.speaker.permissionMissing;
             const permission = needsPermission ? { kind: d.inputPermissionMissing ? 'input_monitoring' as const : 'permissions' as const, local: d.group === 'self',
-                onGrant: !interactive ? undefined : d.inputPermissionMissing && onGrantPermission ? () => onGrantPermission('input_monitoring') : activate ? () => activate('single') : undefined } : undefined;
-            return <StatusIcon key={ind.glyph} ind={ind} permission={permission} tooltip={tooltip} tabbable={tabbable} action={interactive && (kind==='speaker' || actionFor(d,kind)) ? tooltip.slice(1).join('；') : null} double={available || inputDouble} onActivate={activate}/>;
+                onGrant: !interactive ? undefined : d.inputPermissionMissing && onGrantPermission ? () => onGrantPermission('input_monitoring') : activate ? () => activate('single') : undefined }
+                : audioPermission ? { kind: 'audio_capture' as const, local: d.group === 'self', onGrant: interactive && onGrantPermission ? () => onGrantPermission('audio_capture') : undefined } : undefined;
+            return <StatusIcon key={ind.glyph} ind={ind} permission={permission} tooltip={audioPermission ? undefined : tooltip} tabbable={tabbable} action={interactive && (kind==='speaker' || actionFor(d,kind)) ? tooltip.slice(1).join('；') : null} double={available || inputDouble} onActivate={activate}/>;
         })}
       </span>
     </span>);
@@ -308,7 +312,7 @@ export interface DeviceListProps {
     onMicrophone?: (id: string, a: MicrophoneAction) => void;
     onPause?: (id: string, paused: boolean) => void;
     onGrantAccessibility?: () => void;
-    onGrantPermission?: (id: string, kind: 'input_monitoring' | 'microphone') => void;
+    onGrantPermission?: (id: string, kind: DevicePermission) => void;
     growIds?: ReadonlySet<string>;
     /** Actions for online peers that can participate in this role. */
     extendScreen?: {
@@ -386,7 +390,7 @@ export function DeviceItem({ d, now, selected, collapsed, exitName = null, onSel
     grow?: boolean;
     hiddenScreens?: number;
     onGrantAccessibility?: () => void;
-    onGrantPermission?: (kind: 'input_monitoring' | 'microphone') => void;
+    onGrantPermission?: (kind: DevicePermission) => void;
     extend?: ExtendScreenEntry;
 }) {
     selected = selected && !collapsed;

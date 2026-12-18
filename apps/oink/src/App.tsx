@@ -14,6 +14,7 @@ import { ControlActions, type ControlAction } from './devices/controlActions';
 import { controlCommand, controlObservation, volumeFacts } from './devices/controlPlan';
 import { canDisableInput, toggleShare } from './devices/data';
 import type { ShareKind, ShareValue } from './devices/data';
+import type { DevicePermission } from './devices/types';
 import type { SpeakerAction, MicrophoneAction } from './devices/VolumeRow';
 import { freeGroup, mergeVisibleGroups } from './arrange/groups';
 import { Arrangement, type ScreenMove } from './arrange/Arrangement';
@@ -338,7 +339,7 @@ export function App() {
         controls.set(id,{kind:'microphoneVolume',volume:action.type==='mute'?d.microphone.volume:action.value,
             muted:action.type==='mute'?!d.microphone.muted:false,final:action.type==='mute'||action.final===true});
     };
-    const grantDevicePermission=(id:string,kind:'input_monitoring'|'microphone')=>{
+    const grantDevicePermission=(id:string,kind:DevicePermission)=>{
         if(!state.cards?.cards.some(c=>c.device===id&&c.isSelf))return;
         void api.requestPermission(kind).then(()=>agent.query('permissions',api.permissions)).catch(error=>{
             if(kind==='microphone')toast.danger({title:tr('无法更改麦克风设置'),description:problemText(error instanceof ApiFailure?error.problem.code:'backend_failed')});

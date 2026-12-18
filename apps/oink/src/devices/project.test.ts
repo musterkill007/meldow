@@ -183,6 +183,14 @@ describe('live audio resource observations',()=>{
       if(!denied)expect(speaker.label).not.toContain(language==='en'?'unavailable':'不可用');
     }
   });
+  it.each([
+    {os:'macos',code:'permission_required',missing:true},{os:'macos',code:'permission_denied',missing:true},
+    {os:'macos',code:'capture_unavailable',missing:false},{os:'windows',code:'permission_required',missing:false},
+  ] as const)('marks only a Mac without the system audio permission: $os $code',({os,code,missing})=>{
+    const observed:DeviceCard={...card(),os};
+    observed.status!.speaker={...observed.status!.speaker,configuredMode:'source',icon:'fault',condition:'faulted',activity:'failed',fault:{code,unknownCode:null,problem:null}};
+    expect(presentCards(view(observed),[])[0].speaker.permissionMissing).toBe(missing);
+  });
 });
 
 it.each(['en','zh-Hans'] as const)('shows a paired source with forwarding disabled as local in %s', language => {

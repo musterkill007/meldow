@@ -6,7 +6,7 @@ import { ContextMenu, Icon, MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuRadi
 import { PermissionHint } from '../permissions/PermissionHint';
 import { Glyph } from './icons';
 import type { GlyphName } from './icons';
-import type { Device, GameMode } from './types';
+import type { Device, DevicePermission, GameMode } from './types';
 import { VolumeRow, type SpeakerAction, type MicrophoneAction } from './VolumeRow';
 import { faultReason, screenValue } from './data';
 import type { ShareKind, ShareValue } from './data';
@@ -140,7 +140,7 @@ export interface SideContextMenuProps {
     nearby: Peer[];
     onShare: (id: string, kind: ShareKind, value: ShareValue) => void;
     onMicrophone?: (id:string,action:MicrophoneAction)=>void;
-    onGrantPermission?: (id:string,kind:'input_monitoring'|'microphone')=>void;
+    onGrantPermission?: (id:string,kind:DevicePermission)=>void;
     onGameMode: (id: string, mode: GameMode) => void;
     onPause: (id: string, paused: boolean) => void;
     onLeave: (id: string) => void;

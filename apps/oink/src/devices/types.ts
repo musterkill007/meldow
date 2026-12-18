@@ -5,6 +5,8 @@ export type ShareState = 'shared' | 'local' | 'fault' | 'unknown';
 export type ScreenState = 'shared' | 'disabled' | 'unknown' | 'fault';
 export type GameMode = 'auto' | 'on' | 'off';
 export type KeyboardState = 'shared' | 'local' | 'disabled' | 'fault' | 'unknown';
+/** A permission the device row and its menu can ask for on this computer. */
+export type DevicePermission = 'input_monitoring' | 'microphone' | 'audio_capture';
 export interface SpeakerState {
     activity?: import('../api/cards').SpeakerCard['activity'];
     /** Configured role survives a capture/playback fault icon. */
@@ -14,6 +16,8 @@ export interface SpeakerState {
     exitUnknown?: boolean;
     canMakeExit?: boolean;
     mode: 'unused' | 'exit' | 'forwarding' | 'fault' | 'unknown';
+    /** The fault is a Mac without the System Audio Recording permission, which only that Mac can grant. */
+    permissionMissing?: boolean;
     volume: number;
     volumeKnown?: boolean;
     mutedKnown?: boolean;
