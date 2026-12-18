@@ -217,7 +217,7 @@ async fn row(devs: &[&Dev]) {
     // snapshot nor input sharing alone makes this command ready.
     while !devs
         .iter()
-        .all(|d| d.node.layout().0.screens.len() == devs.len() && common::profile_layout_places(&d.node, &ids))
+        .all(|d| d.node.layout().0.screens.len() == devs.len() && common::profile_layout_ready(&d.node, &ids))
     {
         assert!(
             Instant::now() < end,

@@ -407,10 +407,11 @@ async fn pair_route_clipboard_layout_disconnect_scenario() {
     ));
 
     // ---- 布局：两边独立自动排列，结果一致；B 在 A 的哪一边由设备 ID 决定。
+    let ids = [an.id(), bn.id()];
     wait_for("layouts include both devices", 5.0, || {
         [&an, &bn]
             .iter()
-            .all(|node| node.layout().0.screens.len() == 2 && common::profile_layout_ready(node))
+            .all(|node| node.layout().0.screens.len() == 2 && common::profile_layout_ready(node, &ids))
     })
     .await;
     assert_eq!(an.layout().0, bn.layout().0);

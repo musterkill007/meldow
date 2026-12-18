@@ -1275,6 +1275,7 @@ fn multi_group_profile_overflow_completes_handoff_without_pending_joins() {
         }
         for first in [0, 2] {
             common::pair(&nodes[first + 1], &nodes[first]).await;
+            let ids = [nodes[first].id(), nodes[first + 1].id()];
             common::converge(
                 &[&nodes[first], &nodes[first + 1]],
                 "original group profile handoff completes",
@@ -1285,7 +1286,7 @@ fn multi_group_profile_overflow_completes_handoff_without_pending_joins() {
                         && a == b
                         && [&nodes[first], &nodes[first + 1]]
                             .iter()
-                            .all(|n| common::profile_layout_ready(n))
+                            .all(|n| common::profile_layout_ready(n, &ids))
                 },
             )
             .await;
@@ -1654,9 +1655,10 @@ async fn pairing_visibility_matrix(source_count: usize, target_count: usize) {
                     range.start
                 ),
                 || {
+                    let ids = nodes[range.clone()].iter().map(|n| n.id()).collect::<Vec<_>>();
                     nodes[range.clone()]
                         .iter()
-                        .all(|n| n.layout().0.screens.len() == range.len() * 2 && common::profile_layout_ready(n))
+                        .all(|n| n.layout().0.screens.len() == range.len() * 2 && common::profile_layout_ready(n, &ids))
                 },
             )
             .await;
@@ -2157,7 +2159,7 @@ fn awaiting_target_catalog_never_mutates_retained_source_profiles() {
         let current = query(&a).await;
         assert_eq!(current.readiness, Readiness::Syncing);
         assert!(
-            !common::profile_layout_ready(&a),
+            !common::profile_layout_ready(&a, &[a.id(), b.id()]),
             "retained source snapshot is not writable target readiness"
         );
         let n = a.clone();
@@ -2323,7 +2325,9 @@ fn hotplug_fixture_waits_for_handoff_even_when_provisional_catalogs_match() {
             ca.as_ref().is_some_and(|c| {
                 c.group.0 == b.group_id().unwrap() && c.profiles.len() == 1 && c.completed_joins.is_empty()
             }) && ca == cb
-                && [&a, &b].iter().all(|n| common::profile_layout_ready(n))
+                && [&a, &b]
+                    .iter()
+                    .all(|n| common::profile_layout_ready(n, &[a.id(), b.id()]))
         })
         .await;
         let nodes = [&a, &b];

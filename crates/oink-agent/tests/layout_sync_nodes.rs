@@ -179,12 +179,13 @@ async fn three_nodes_manual_coordinates_offline_and_restart_scenario() {
     let c_frequency = c.input_settings().unwrap().event_frequency;
     common::pair(&c, &a).await;
     let all = [&a, &b, &c];
+    let ids = all.map(|n| n.id());
     wait_for("all three online and in every layout", 15.0, || {
         all.iter().all(|n| {
             n.online_set().len() == 3 && n.layout().0.screens.len() == 3
                 // Layout registers and owner Facts travel independently. A
                 // manual auto-save needs known visibility and the writable target catalog.
-                && common::profile_layout_ready(n)
+                && common::profile_layout_ready(n, &ids)
         })
     })
     .await;
