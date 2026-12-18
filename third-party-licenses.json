@@ -2455,14 +2455,14 @@
       ]
     },
     {
-      "id": "cargo:cookie@0.18.2",
+      "id": "cargo:cookie@0.18.3",
       "name": "cookie",
-      "version": "0.18.2",
+      "version": "0.18.3",
       "ecosystem": "cargo",
       "repository": "https://github.com/SergioBenitez/cookie-rs",
       "source": {
-        "url": "https://crates.io/api/v1/crates/cookie/0.18.2/download",
-        "integrity": "sha256:1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+        "url": "https://crates.io/api/v1/crates/cookie/0.18.3/download",
+        "integrity": "sha256:d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -4923,14 +4923,14 @@
       ]
     },
     {
-      "id": "cargo:form_urlencoded@1.2.2",
+      "id": "cargo:form_urlencoded@1.2.3",
       "name": "form_urlencoded",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "ecosystem": "cargo",
       "repository": "https://github.com/servo/rust-url",
       "source": {
-        "url": "https://crates.io/api/v1/crates/form_urlencoded/1.2.2/download",
-        "integrity": "sha256:cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+        "url": "https://crates.io/api/v1/crates/form_urlencoded/1.2.3/download",
+        "integrity": "sha256:afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -9696,14 +9696,14 @@
       ]
     },
     {
-      "id": "cargo:pin-project-lite@0.2.17",
+      "id": "cargo:pin-project-lite@0.2.19",
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "ecosystem": "cargo",
       "repository": "https://github.com/taiki-e/pin-project-lite",
       "source": {
-        "url": "https://crates.io/api/v1/crates/pin-project-lite/0.2.17/download",
-        "integrity": "sha256:a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+        "url": "https://crates.io/api/v1/crates/pin-project-lite/0.2.19/download",
+        "integrity": "sha256:f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
       },
       "licenseExpression": "Apache-2.0 OR MIT",
       "selectedLicense": "MIT",
@@ -10361,14 +10361,14 @@
       ]
     },
     {
-      "id": "cargo:quinn-proto@0.11.18",
+      "id": "cargo:quinn-proto@0.11.19",
       "name": "quinn-proto",
-      "version": "0.11.18",
+      "version": "0.11.19",
       "ecosystem": "cargo",
       "repository": "https://github.com/quinn-rs/quinn",
       "source": {
-        "url": "https://crates.io/api/v1/crates/quinn-proto/0.11.18/download",
-        "integrity": "sha256:a9746dbde176634f4f2f1faf2404e30a31b2bc1e9cafb5329c95d8177a18c9fc"
+        "url": "https://crates.io/api/v1/crates/quinn-proto/0.11.19/download",
+        "integrity": "sha256:0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -10396,14 +10396,14 @@
       ]
     },
     {
-      "id": "cargo:quinn-udp@0.5.15",
+      "id": "cargo:quinn-udp@0.5.16",
       "name": "quinn-udp",
-      "version": "0.5.15",
+      "version": "0.5.16",
       "ecosystem": "cargo",
       "repository": "https://github.com/quinn-rs/quinn",
       "source": {
-        "url": "https://crates.io/api/v1/crates/quinn-udp/0.5.15/download",
-        "integrity": "sha256:35a133f956daabe89a61a685c2649f13d82d5aa4bd5d12d1277e1072a21c0694"
+        "url": "https://crates.io/api/v1/crates/quinn-udp/0.5.16/download",
+        "integrity": "sha256:af66907df18639dcf4db56ca65490cabc4b27a97dbadd96f2926cca73298f016"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -12828,14 +12828,14 @@
       ]
     },
     {
-      "id": "cargo:serde@1.0.229",
+      "id": "cargo:serde@1.0.230",
       "name": "serde",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "ecosystem": "cargo",
       "repository": "https://github.com/serde-rs/serde",
       "source": {
-        "url": "https://crates.io/api/v1/crates/serde/1.0.229/download",
-        "integrity": "sha256:4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+        "url": "https://crates.io/api/v1/crates/serde/1.0.230/download",
+        "integrity": "sha256:8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -12862,14 +12862,14 @@
       ]
     },
     {
-      "id": "cargo:serde_core@1.0.229",
+      "id": "cargo:serde_core@1.0.230",
       "name": "serde_core",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "ecosystem": "cargo",
       "repository": "https://github.com/serde-rs/serde",
       "source": {
-        "url": "https://crates.io/api/v1/crates/serde_core/1.0.229/download",
-        "integrity": "sha256:67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+        "url": "https://crates.io/api/v1/crates/serde_core/1.0.230/download",
+        "integrity": "sha256:10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -12896,14 +12896,14 @@
       ]
     },
     {
-      "id": "cargo:serde_derive@1.0.229",
+      "id": "cargo:serde_derive@1.0.230",
       "name": "serde_derive",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "ecosystem": "cargo",
       "repository": "https://github.com/serde-rs/serde",
       "source": {
-        "url": "https://crates.io/api/v1/crates/serde_derive/1.0.229/download",
-        "integrity": "sha256:e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+        "url": "https://crates.io/api/v1/crates/serde_derive/1.0.230/download",
+        "integrity": "sha256:b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -12963,14 +12963,14 @@
       ]
     },
     {
-      "id": "cargo:serde_json@1.0.151",
+      "id": "cargo:serde_json@1.0.157",
       "name": "serde_json",
-      "version": "1.0.151",
+      "version": "1.0.157",
       "ecosystem": "cargo",
       "repository": "https://github.com/serde-rs/json",
       "source": {
-        "url": "https://crates.io/api/v1/crates/serde_json/1.0.151/download",
-        "integrity": "sha256:c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+        "url": "https://crates.io/api/v1/crates/serde_json/1.0.157/download",
+        "integrity": "sha256:debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -16256,14 +16256,14 @@
       ]
     },
     {
-      "id": "cargo:url@2.5.8",
+      "id": "cargo:url@2.5.9",
       "name": "url",
-      "version": "2.5.8",
+      "version": "2.5.9",
       "ecosystem": "cargo",
       "repository": "https://github.com/servo/rust-url",
       "source": {
-        "url": "https://crates.io/api/v1/crates/url/2.5.8/download",
-        "integrity": "sha256:ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+        "url": "https://crates.io/api/v1/crates/url/2.5.9/download",
+        "integrity": "sha256:f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
       },
       "licenseExpression": "MIT OR Apache-2.0",
       "selectedLicense": "MIT",
@@ -17382,6 +17382,43 @@
       ]
     },
     {
+      "id": "cargo:windows-sys@0.52.0",
+      "name": "windows-sys",
+      "version": "0.52.0",
+      "ecosystem": "cargo",
+      "repository": "https://github.com/microsoft/windows-rs",
+      "source": {
+        "url": "https://crates.io/api/v1/crates/windows-sys/0.52.0/download",
+        "integrity": "sha256:282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+      },
+      "licenseExpression": "MIT OR Apache-2.0",
+      "selectedLicense": "MIT",
+      "modified": false,
+      "scope": [
+        "build",
+        "runtime",
+        "test"
+      ],
+      "platforms": [
+        "windows-x64"
+      ],
+      "copyright": [],
+      "licenseFiles": [
+        {
+          "path": "licenses/texts/b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "licenses/texts/c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b.txt",
+          "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+        },
+        {
+          "path": "licenses/texts/c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383.txt",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ]
+    },
+    {
       "id": "cargo:windows-sys@0.59.0",
       "name": "windows-sys",
       "version": "0.59.0",
@@ -17419,6 +17456,42 @@
       ]
     },
     {
+      "id": "cargo:windows-sys@0.60.2",
+      "name": "windows-sys",
+      "version": "0.60.2",
+      "ecosystem": "cargo",
+      "repository": "https://github.com/microsoft/windows-rs",
+      "source": {
+        "url": "https://crates.io/api/v1/crates/windows-sys/0.60.2/download",
+        "integrity": "sha256:f2f500e4d28234f72040990ec9d39e3a6b950f9f22d3dba18416c35882612bcb"
+      },
+      "licenseExpression": "MIT OR Apache-2.0",
+      "selectedLicense": "MIT",
+      "modified": false,
+      "scope": [
+        "runtime",
+        "test"
+      ],
+      "platforms": [
+        "windows-x64"
+      ],
+      "copyright": [],
+      "licenseFiles": [
+        {
+          "path": "licenses/texts/b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "licenses/texts/c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b.txt",
+          "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+        },
+        {
+          "path": "licenses/texts/c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383.txt",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ]
+    },
+    {
       "id": "cargo:windows-sys@0.61.2",
       "name": "windows-sys",
       "version": "0.61.2",
@@ -17432,7 +17505,6 @@
       "selectedLicense": "MIT",
       "modified": false,
       "scope": [
-        "build",
         "runtime",
         "test"
       ],
@@ -17470,6 +17542,42 @@
       "modified": false,
       "scope": [
         "build",
+        "runtime",
+        "test"
+      ],
+      "platforms": [
+        "windows-x64"
+      ],
+      "copyright": [],
+      "licenseFiles": [
+        {
+          "path": "licenses/texts/b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "licenses/texts/c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b.txt",
+          "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+        },
+        {
+          "path": "licenses/texts/c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383.txt",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ]
+    },
+    {
+      "id": "cargo:windows-targets@0.53.5",
+      "name": "windows-targets",
+      "version": "0.53.5",
+      "ecosystem": "cargo",
+      "repository": "https://github.com/microsoft/windows-rs",
+      "source": {
+        "url": "https://crates.io/api/v1/crates/windows-targets/0.53.5/download",
+        "integrity": "sha256:4945f9f551b88e0d65f3db0bc25c33b8acea4d9e41163edf90dcd0b19f9069f3"
+      },
+      "licenseExpression": "MIT OR Apache-2.0",
+      "selectedLicense": "MIT",
+      "modified": false,
+      "scope": [
         "runtime",
         "test"
       ],
@@ -17615,6 +17723,42 @@
       "modified": false,
       "scope": [
         "build",
+        "runtime",
+        "test"
+      ],
+      "platforms": [
+        "windows-x64"
+      ],
+      "copyright": [],
+      "licenseFiles": [
+        {
+          "path": "licenses/texts/b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        },
+        {
+          "path": "licenses/texts/c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b.txt",
+          "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+        },
+        {
+          "path": "licenses/texts/c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383.txt",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ]
+    },
+    {
+      "id": "cargo:windows_x86_64_msvc@0.53.1",
+      "name": "windows_x86_64_msvc",
+      "version": "0.53.1",
+      "ecosystem": "cargo",
+      "repository": "https://github.com/microsoft/windows-rs",
+      "source": {
+        "url": "https://crates.io/api/v1/crates/windows_x86_64_msvc/0.53.1/download",
+        "integrity": "sha256:d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
+      },
+      "licenseExpression": "MIT OR Apache-2.0",
+      "selectedLicense": "MIT",
+      "modified": false,
+      "scope": [
         "runtime",
         "test"
       ],
