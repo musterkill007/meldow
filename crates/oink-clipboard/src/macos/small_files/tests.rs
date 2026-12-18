@@ -189,7 +189,7 @@ fn prefetch_writes_once_preserves_names_metadata_and_expires_after_24_hours() {
     let record = cleanup::load(first.parent().unwrap().parent().unwrap()).unwrap();
     maintain(&cache, false, record.created_ms + RETENTION_MS).unwrap();
     assert!(first.exists(), "exactly 24h has not exceeded retention");
-    let scan = maintain(&cache, false, record.created_ms + RETENTION_MS + 1).unwrap();
+    let scan = reclaim(&cache, false, record.created_ms + RETENTION_MS + 1, &first);
     assert_reclaimed(&first, &scan);
 }
 #[test]
@@ -374,7 +374,7 @@ fn restart_cleanup_skips_current_clipboard() {
         maintain(root.path(), false, u64::MAX).unwrap();
         assert!(file.exists());
         board.clearContents();
-        let scan = maintain(root.path(), false, u64::MAX).unwrap();
+        let scan = reclaim(root.path(), false, u64::MAX, &file);
         assert_reclaimed(&file, &scan);
     });
 }
@@ -387,16 +387,7 @@ fn cleanup_removes_orphan_partials_and_skips_active_ones() {
     maintain(root.path(), true, u64::MAX).unwrap();
     assert!(partial.exists());
     drop(lock);
-    // Other native tests spawn child processes concurrently. A forked child
-    // can briefly retain the flock descriptor until its CLOEXEC takes effect.
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        maintain(root.path(), false, 0).unwrap();
-        if !partial.exists() || Instant::now() >= deadline {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    maintain_until(root.path(), false, 0, |_| !partial.exists());
     assert!(!partial.exists());
 }
 
@@ -413,7 +404,7 @@ fn native_consumer_lease_protects_a_batch_between_file_reads() {
     maintain(root.path(), true, u64::MAX).unwrap();
     assert!(file.exists());
     drop(lease);
-    let scan = maintain(root.path(), true, u64::MAX).unwrap();
+    let scan = reclaim(root.path(), true, u64::MAX, &file);
     assert_reclaimed(&file, &scan);
 }
 
@@ -718,7 +709,7 @@ fn cleanup_retains_recent_batches_until_expiry() {
     assert_eq!(recent.next_expiry, Some(now + RETENTION_MS + 1));
     maintain(root.path(), false, now + RETENTION_MS).unwrap();
     assert!(file.exists(), "exactly 24 hours is still retained");
-    let expired = maintain(root.path(), false, now + RETENTION_MS + 1).unwrap();
+    let expired = reclaim(root.path(), false, now + RETENTION_MS + 1, &file);
     assert_reclaimed(&file, &expired);
     assert_eq!(expired.next_expiry, None);
 }
@@ -797,6 +788,26 @@ fn cleanup_worker_wakes_at_expiry_and_on_cache_event() {
     wait_deleted(&second);
 }
 
+/// Other native tests spawn child processes concurrently. A forked child can briefly
+/// retain a flock descriptor until its CLOEXEC takes effect. A scan then finds the
+/// cache or a batch locked, and reports itself incomplete or keeps the batch. This
+/// scans again, for at most two seconds, until a scan meets `done`.
+fn maintain_until(root: &Path, clear: bool, now: u64, done: impl Fn(&cleanup::Scan) -> bool) -> cleanup::Scan {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let scan = maintain(root, clear, now).unwrap();
+        if done(&scan) || Instant::now() >= deadline {
+            return scan;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The scan that removes `file`, see [`maintain_until`].
+fn reclaim(root: &Path, clear: bool, now: u64, file: &Path) -> cleanup::Scan {
+    maintain_until(root, clear, now, |scan| !scan.incomplete && !file.exists())
+}
+
 fn assert_reclaimed(file: &Path, scan: &cleanup::Scan) {
     assert!(!scan.incomplete, "ordinary-user cleanup must complete");
     assert!(!file.exists(), "unreferenced file must be reclaimed");
@@ -826,7 +837,7 @@ fn expiry_unlinks_cache_while_posix_reader_and_mapping_remain_usable() {
         )
     };
     assert_ne!(mapping, libc::MAP_FAILED);
-    let scan = maintain(root.path(), false, u64::MAX).unwrap();
+    let scan = reclaim(root.path(), false, u64::MAX, &file);
     let mut bytes = Vec::new();
     let read = reader.read_to_end(&mut bytes);
     // SAFETY: mapping remains live after unlink and contains exactly three bytes.
@@ -853,11 +864,11 @@ fn source_lease_still_protects_expired_cache() {
     );
     drop(policy);
     let source = crate::cache::SourceLease::reading(file.clone());
-    let protected = maintain(root.path(), true, u64::MAX).unwrap();
+    let protected = maintain_until(root.path(), true, u64::MAX, |scan| !scan.incomplete);
     assert!(file.exists());
     assert!(!protected.incomplete);
     assert_eq!(protected.kept, protected.bytes);
     drop(source);
-    let unprotected = maintain(root.path(), false, u64::MAX).unwrap();
+    let unprotected = reclaim(root.path(), false, u64::MAX, &file);
     assert_reclaimed(&file, &unprotected);
 }
