@@ -1788,6 +1788,7 @@ fn startup_removes_export_pins_and_partials_left_by_a_fatal_exit() {
 // network ports. No installed process or desktop input is involved.
 #[cfg(unix)]
 #[test]
+#[ignore = "slow: child process startup and signal integration"]
 fn startup_child() {
     use crate::host::{AgentHost, IpcMode};
     use std::io::Write;
@@ -1888,11 +1889,16 @@ fn isolated_process_startup_and_term_are_bounded() {
     let temp = tempfile::tempdir().unwrap();
     let spawn = |mode| {
         let mut c = Command::new(std::env::current_exe().unwrap());
-        c.args(["diagnostics::tests::startup_child", "--exact", "--nocapture"])
-            .env("OINK_DIAG_STARTUP_HOME", temp.path())
-            .env("OINK_DIAG_STARTUP_MODE", mode)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        c.args([
+            "diagnostics::tests::startup_child",
+            "--exact",
+            "--nocapture",
+            "--ignored",
+        ])
+        .env("OINK_DIAG_STARTUP_HOME", temp.path())
+        .env("OINK_DIAG_STARTUP_MODE", mode)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
         c
     };
     let fixture = spawn("fixture").output().unwrap();

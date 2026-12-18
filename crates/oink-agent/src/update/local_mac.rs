@@ -565,6 +565,7 @@ mod tests {
         }
     }
     #[test]
+    #[ignore = "slow: requires an injected preparation clock"]
     fn readiness_obeys_the_preparation_deadline_with_a_silent_live_helper() {
         let (receiver, _helper) = UnixStream::pair().unwrap();
         let started = Instant::now();

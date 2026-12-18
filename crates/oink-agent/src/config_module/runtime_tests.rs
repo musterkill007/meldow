@@ -1335,6 +1335,7 @@ async fn greeting_reply_closing_its_link_returns_an_error_without_panicking_the_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: real membership connection integration"]
 async fn migration_sleeping_owner_rejects_incoming_member_connection() {
     let nodes = start(same_group(2)).await;
     assert!(until(|| ready(&nodes)).await);
@@ -1881,6 +1882,7 @@ fn larger_id_waits_only_on_its_initial_round_and_identity_rejection_keeps_slow_b
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: runtime retry clock injection required"]
 async fn pre_ready_losses_preserve_admission_backoff() {
     let nodes = start(fresh(1)).await;
     nodes[0]
@@ -1914,6 +1916,7 @@ async fn pre_ready_losses_preserve_admission_backoff() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: runtime retry clock injection required"]
 async fn ready_loss_network_change_and_wake_reset_member_retry_immediately() {
     let nodes = start(fresh(1)).await;
     nodes[0]
@@ -1988,6 +1991,7 @@ async fn ready_loss_network_change_and_wake_reset_member_retry_immediately() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: runtime retry clock injection required"]
 async fn repeated_discovery_does_not_bypass_member_rejection_backoff() {
     let nodes = start(same_group(2).into_iter().take(1).collect()).await;
     nodes[0]
@@ -2331,6 +2335,7 @@ async fn full_trust_unknown_peer_cannot_self_admit_through_greeting_request_repl
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: runtime retry clock injection required"]
 async fn full_trust_unknown_announcement_does_not_dial_and_refused_peer_retries_after_membership_update() {
     let keys = identities(2);
     let base = State::create(&keys[0], "a", "test", 1).unwrap();

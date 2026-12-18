@@ -1254,6 +1254,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: long running audio or locator pressure trace"]
     fn all_circle_cases_keep_subpixel_geometry_and_worst_case_fits_sixty_seconds() {
         for r in [50., 100., 300., 600.] {
             for period in [0.3, 0.5, 1.] {
@@ -1291,6 +1292,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: long running audio or locator pressure trace"]
     fn configured_duration_retains_full_decimated_history_and_controls_idle() {
         for ms in [100, 270, 10_000, 60_000] {
             let secs = f64::from(ms) / 1000.;

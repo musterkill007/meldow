@@ -631,6 +631,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: held-process wait-handle fixture"]
     fn held_process_fixture() {
         if std::env::var_os("OINK_HELD_PROCESS_FIXTURE").is_some() {
             std::thread::sleep(Duration::from_secs(15));
@@ -640,7 +641,7 @@ mod tests {
     #[test]
     fn wait_handle_detects_a_later_exit_without_granting_process_mutation() {
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "platform::backend::tests::held_process_fixture"])
+            .args(["--exact", "platform::backend::tests::held_process_fixture", "--ignored"])
             .env("OINK_HELD_PROCESS_FIXTURE", "1")
             .spawn()
             .unwrap();

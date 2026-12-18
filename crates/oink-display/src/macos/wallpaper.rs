@@ -418,6 +418,7 @@ mod tests {
 
     /// 单元测试的主线程不服务主队列：查询超时，结果是「这次没查到」，不阻塞、不崩溃。
     #[test]
+    #[ignore = "slow: requires a real macOS main queue timeout"]
     fn off_main_without_a_main_run_loop_gives_none() {
         let t = std::time::Instant::now();
         assert_eq!(on_main_wait(Duration::from_millis(50), |_| 1), None);

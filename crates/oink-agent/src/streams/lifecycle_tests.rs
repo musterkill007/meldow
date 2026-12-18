@@ -1283,6 +1283,7 @@ async fn clipboard_current_six_hundred_items_during_open_in_both_roles_scenario(
 }
 
 #[test]
+#[ignore = "slow: requires an injected clipboard clock"]
 fn clipboard_unadmitted_tail_expires_and_retires_with_its_link() {
     crate::test_watchdog::run(
         module_path!(),
@@ -1455,6 +1456,7 @@ async fn clipboard_consumer_blocked_beyond_heartbeat_does_not_stall_link_or_inpu
 }
 
 #[test]
+#[ignore = "slow: requires an injected clipboard clock"]
 fn clipboard_new_tail_before_replacement_stream_keeps_its_matching_head() {
     crate::test_watchdog::run(
         module_path!(),

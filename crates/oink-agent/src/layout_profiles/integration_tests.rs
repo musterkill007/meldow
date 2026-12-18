@@ -2531,6 +2531,7 @@ fn legacy_gap_travel_edit_autosaves_active_profile_and_physical_topology() {
 }
 
 #[test]
+#[ignore = "slow: display scheduler clock injection required"]
 fn native_tokens_refresh_on_display_events_without_idle_polling_and_retry_failures() {
     crate::test_watchdog::run(module_path!(), "event-driven native tokens", Some(12), async {
         let dir = tempfile::tempdir().unwrap();

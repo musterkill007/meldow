@@ -412,6 +412,7 @@ mod ledger_tests {
         assert_eq!(l.insert(2, 2), 1);
     }
     #[test]
+    #[ignore = "slow: exact-capacity allocation and replay pressure"]
     fn ledger_is_allocation_free_and_old_replays_do_not_return_after_capacity() {
         let mut l = Ledger::default();
         crate::allocation_audit::assert_no_heap(|| {

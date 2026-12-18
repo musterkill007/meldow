@@ -34,7 +34,7 @@ fn idle_service_does_not_spin() {
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("stderr.log");
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "idle_fake_service_child", "--nocapture"])
+        .args(["--exact", "idle_fake_service_child", "--ignored", "--nocapture"])
         .env("OINK_IDLE_CHILD", &dir)
         .stdout(Stdio::null())
         .stderr(std::fs::File::create(&log).unwrap())
@@ -60,6 +60,7 @@ fn idle_service_does_not_spin() {
 
 /// This child exercises the production owners without installing native input hooks.
 #[test]
+#[ignore = "slow: child entry for the idle CPU qualification harness"]
 fn idle_fake_service_child() {
     let _scenario = test_watchdog::Scenario::new(module_path!(), "idle_fake_service_child");
     let Some(directory) = std::env::var_os("OINK_IDLE_CHILD") else {

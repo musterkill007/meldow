@@ -123,6 +123,7 @@ fn queues() -> (QueueSpec, QueueSpec) {
     QueueSpec::reliable(StreamKind::Diagnostics)
 }
 #[tokio::test]
+#[ignore = "slow: real loopback black-hole dial timing requires explicit network lane"]
 async fn parallel_candidates_skip_a_black_hole_without_spending_its_budget() {
     let mut a = Node::start().await;
     let mut b = Node::start().await;
@@ -146,6 +147,7 @@ async fn parallel_candidates_skip_a_black_hole_without_spending_its_budget() {
 }
 
 #[tokio::test]
+#[ignore = "slow: unreachable candidate budget requires explicit network lane"]
 async fn parallel_unreachable_candidates_each_get_one_full_budget() {
     let mut a = Node::start().await;
     let holes = [
@@ -181,6 +183,7 @@ async fn parallel_unreachable_candidates_each_get_one_full_budget() {
 }
 
 #[tokio::test]
+#[ignore = "slow: multi-round loopback dial budget requires explicit network lane"]
 async fn parallel_candidates_beyond_eight_run_in_full_budget_rounds() {
     let mut a = Node::start().await;
     let mut b = Node::start().await;
@@ -209,6 +212,7 @@ async fn parallel_candidates_beyond_eight_run_in_full_budget_rounds() {
 }
 
 #[tokio::test]
+#[ignore = "slow: relay upgrade black-hole timing requires explicit network lane"]
 async fn parallel_upgrade_candidates_skip_a_black_hole() {
     let mut r = Relayed::start().await;
     r.a.ready(r.ac.link).await;

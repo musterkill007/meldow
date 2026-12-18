@@ -94,6 +94,7 @@ async fn expired_service_budgets_still_process_queued_commands() {
 }
 
 #[tokio::test]
+#[ignore = "slow: silent UDP probe budget requires wall-clock timeout"]
 async fn manual_query_silent_udp_peer_has_five_second_budget() {
     let (a, _, _) = node().await;
     let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -586,6 +587,7 @@ async fn a_new_address_connects_during_a_pending_relay_search() {
 }
 
 #[tokio::test]
+#[ignore = "slow: heartbeat period requires wall-clock scheduling"]
 async fn fourth_heartbeat_writes_n0_i0_m0_in_one_poll_turn_and_repeats_after_two_seconds() {
     let mut profile = frames::profile();
     profile

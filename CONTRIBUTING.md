@@ -24,6 +24,7 @@ python3 -m unittest discover -s packaging/tests
 The [CI workflow](.github/workflows/ci.yml) runs these checks on macOS and Windows for every pull request.
 
 - Add or update tests when you change behavior.
+- Tests marked `#[ignore = "slow: …"]` check timing against the real clock or run a long stress load. They fail at random on a busy computer, so `cargo test` and CI leave them out. After changing the code they cover, run them on a quiet computer with `cargo test --locked -p <crate> -- --ignored <filter>`.
 - Test changes to input, the clipboard, displays and audio on physical Macs and PCs where you can. Say in the pull request what you tested and on which systems.
 - After adding or updating a dependency, run `npm run licenses` and commit the regenerated notices. This step needs `cargo-about` 0.9.2. New dependencies must be compatible with GPL-3.0-only.
 

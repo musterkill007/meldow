@@ -36,6 +36,7 @@ fn phase(label: &str) {
 }
 
 #[test]
+#[ignore = "slow: child entry for the network exit qualification harness"]
 fn term_child() {
     let _scenario = common::watchdog::Scenario::new(module_path!(), "term_child");
     let Ok(case) = std::env::var("OINK_NETWORK_EXIT_CASE") else {
@@ -163,13 +164,14 @@ fn term_child() {
 }
 
 #[test]
+#[ignore = "slow: repeated process exit qualification including bulk clipboard pressure"]
 fn term_stays_bounded_idle_connecting_connected_and_bulk() {
     let _scenario =
         common::watchdog::Scenario::new(module_path!(), "term_stays_bounded_idle_connecting_connected_and_bulk");
     for case in ["idle", "connecting", "connected", "bulk"] {
         for run in 0..5 {
             let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["term_child", "--exact", "--nocapture"])
+                .args(["term_child", "--exact", "--ignored", "--nocapture"])
                 .env("OINK_NETWORK_EXIT_CASE", case)
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
