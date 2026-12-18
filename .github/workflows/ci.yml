@@ -100,8 +100,9 @@ jobs:
           # Signs inert example images with a throwaway certificate on the Mac runner.
           MELDOW_TEST_SELF_SIGNING: '1'
         run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then export PATH="/c/Program Files/Git/usr/bin:$PATH"; fi
-          openssl version
+          # The feed tools accept OpenSSL 3 only. Git for Windows comes first in this shell and ships a later release.
+          if [[ "$RUNNER_OS" == Windows ]]; then export PATH="/c/Program Files/OpenSSL/bin:$PATH"; fi
+          openssl version | grep '^OpenSSL 3\.'
           python -m unittest discover -s packaging/tests -v
       - name: Compile and inspect Windows MSI without installation
         if: runner.os == 'Windows'

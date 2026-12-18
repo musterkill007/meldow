@@ -97,10 +97,11 @@ class LocalMacApp(unittest.TestCase):
         local.verify_source(COMMIT, tree, inventory, source)
         with self.assertRaisesRegex(ValueError, 'commit'):
             local.verify_source('c' * 40, tree, inventory, source)
-        file.chmod(0o755)
-        with self.assertRaisesRegex(RuntimeError, 'mode changed'):
-            local.verify_source(COMMIT, tree, inventory, source)
-        file.chmod(0o644)
+        if os.name != 'nt':  # Windows keeps no executable bit to change.
+            file.chmod(0o755)
+            with self.assertRaisesRegex(RuntimeError, 'mode changed'):
+                local.verify_source(COMMIT, tree, inventory, source)
+            file.chmod(0o644)
         file.write_text('changed')
         with self.assertRaisesRegex(RuntimeError, 'Source changed'):
             local.verify_source(COMMIT, tree, inventory, source)
