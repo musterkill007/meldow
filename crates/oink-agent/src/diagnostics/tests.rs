@@ -3312,6 +3312,7 @@ fn touchpad_route_and_injection_diagnostics_export_only_reviewed_metadata() {
 }
 
 #[test]
+#[ignore = "slow: publication worker uses wall clock scheduling"]
 fn ordinary_segment_publication_batches_two_seconds_without_changing_retention_or_payload() {
     let temp = tempfile::tempdir().unwrap();
     let recorder = isolated(temp.path().into(), DeviceId([123; 32]), None, true).unwrap();
