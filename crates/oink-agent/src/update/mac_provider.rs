@@ -18,6 +18,12 @@ impl Suspension {
             manager,
             prepared: false,
         };
+        // The self-signed package ships without the File Provider and its
+        // manager. No domain belongs to such a build, so nothing is suspended
+        // and the replacement may proceed.
+        if matches!(result.manager.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
+            return Ok(result);
+        }
         #[derive(serde::Deserialize)]
         struct Domain {
             id: String,
@@ -92,6 +98,21 @@ mod tests {
         std::fs::write(&path, format!("#!/bin/sh\necho \"$1\" >> \"$0.calls\"\ncase \"$1\" in\ninspect) echo '[{{\"id\":\"meldow-workspace-files\",\"hidden\":true,\"userEnabled\":true,\"disconnected\":{disconnected}}}]';;\nprepare-update) if [ '{response}' = failed ]; then exit 1; fi; echo '{response}';;\nfinish-update) echo connected;;\nesac\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
         path
+    }
+    #[test]
+    fn package_without_a_manager_suspends_nothing_and_allows_the_replacement() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("meldow-file-provider");
+        let guard = Suspension::prepare(path.clone(), Instant::now() + Duration::from_secs(16), &|| true).unwrap();
+        assert!(!guard.prepared, "no domain was disconnected, so none is reconnected");
+        drop(guard);
+        assert!(!path.with_extension("calls").exists());
+        // A manager that exists and cannot run still stops the replacement.
+        std::fs::write(&path, "").unwrap();
+        assert!(matches!(
+            Suspension::prepare(path, Instant::now() + Duration::from_secs(16), &|| true),
+            Err(Error::Transaction)
+        ));
     }
     #[test]
     #[ignore = "slow: requires a provider state and deadline injection point"]
