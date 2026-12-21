@@ -35,7 +35,9 @@ def prepare():
     reg = feed_site.state_info(STATE)
     # The archived rollback must itself be a valid signed snapshot before any
     # new site is deployed; it is not merely a copy of untrusted branch bytes.
-    feed_site.verify_all(STATE)
+    # Its Windows manifest may be past its end: the renewal that replaces a
+    # lapsed manifest passes through here and must not be stopped by it.
+    feed_site.verify_all(STATE, allow_expired=True)
     feed.write(Path('transaction.json'), {'head': git('rev-parse', 'HEAD'), 'revision': reg['revision']})
     feed_site.merge(STATE, Path('candidate-state'), NEXT, reg['revision'])
 

@@ -98,24 +98,24 @@ class SiteTests(unittest.TestCase):
         feed.write(self.state / 'site' / MAC_PATH.replace('/beta/', f'/{channel}/'), raw)
         return record
 
-    def windows(self, sequence, releases=None):
+    def windows(self, sequence, releases=None, start=NOW):
         reg = feed.registry(self.state)
         for channel in EPOCH['channels']:
             payload = feed.encode({'schema': 1, 'product': 'app.meldow.workspace', 'keyEpoch': EPOCH['epoch'],
-                                   'channel': channel, 'sequence': sequence, 'generatedAt': feed.iso(NOW),
-                                   'expiresAt': feed.iso(NOW + 30*86400), 'releases': releases or []})
+                                   'channel': channel, 'sequence': sequence, 'generatedAt': feed.iso(start),
+                                   'expiresAt': feed.iso(start + 30*86400), 'releases': releases or []})
             raw = feed.encode({'envelopeSchema': 1, 'payload': base64.b64encode(payload).decode(),
                                'signatures': [{'keyId': EPOCH['epoch'], 'ed25519': feed.sign(payload,EPOCH['epoch'],PUB)}]})
             feed.write(self.state / 'site' / feed.relative(EPOCH['epoch'], channel), raw)
             reg['feeds'][EPOCH['epoch']][channel].update(last_allocated=sequence, manifest_sha256=feed.digest(raw))
         feed.write(self.state / 'registry.json', reg)
 
-    def install(self, platform, build=1):
+    def install(self, platform, build=1, start=NOW):
         reg = feed.registry(self.state)
         if platform == 'mac':
             catalog = {MAC_PATH: self.mac(build)}
         else:
-            self.windows(build)
+            self.windows(build, start=start)
             reg = feed.registry(self.state)
             catalog = None
         reg['platforms'][platform] = {'enabled': True, 'revision': build,
@@ -403,6 +403,30 @@ class SiteTests(unittest.TestCase):
         self.packages[url] = b'TAMPERED PACKAGE'
         with self.assertRaisesRegex(ValueError, 'asset_digest'):
             feed_site.merge(self.state, candidate, self.root / 'tampered', 0)
+
+    def test_renewal_replaces_a_windows_manifest_that_has_expired(self):
+        # Renewal stopped for a month, so the deployed manifest is past its end.
+        self.install('windows', start=NOW - 31 * 86400)
+        with self.assertRaisesRegex(ValueError, 'manifest_expired'):
+            feed_site.verify_all(self.state)
+        candidate = self.make_candidate('windows')
+        os.rename(candidate, self.root / 'candidate-state')
+        before = feed_site.files(self.state)
+        with patch.object(deploy, 'STATE', self.state), patch.object(deploy, 'NEXT', self.root / 'next-state'), \
+             patch.object(deploy, 'git', return_value='a' * 40), patch.dict(os.environ, {'PLATFORM': 'windows'}):
+            cwd = os.getcwd()
+            os.chdir(self.root)
+            try:
+                deploy.prepare()
+            finally:
+                os.chdir(cwd)
+        self.assertEqual(feed_site.files(self.state), before)
+        feed_site.verify_all(self.root / 'next-state')
+        # The snapshot kept for a rollback is still checked: only its age is excused.
+        path = self.state / 'site' / feed.relative(EPOCH['epoch'], 'stable')
+        path.write_bytes(path.read_bytes().replace(b'"signatures"', b'"signatures" '))
+        with self.assertRaisesRegex(ValueError, 'platform_digest'):
+            feed_site.verify_all(self.state, allow_expired=True)
 
     def test_other_platform_revision_can_advance_during_signing(self):
         proposed = self.make_candidate('mac')

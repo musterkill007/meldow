@@ -359,7 +359,7 @@ def sign_plans(state, config):
 
 
 
-def verify_site(state, config, public=False):
+def verify_site(state, config, public=False, allow_expired=False):
     reg = registry(state)
     for epoch in config['windows']:
         for channel in epoch['channels']:
@@ -367,7 +367,7 @@ def verify_site(state, config, public=False):
             path = relative(epoch['epoch'], channel)
             raw = download(base() + path, MAX_FEED) if public else (state / 'site' / path).read_bytes()
             require(digest(raw) == slot['manifest_sha256'], 'deployment_digest')
-            obj = manifest(raw, epoch, channel)
+            obj = manifest(raw, epoch, channel, allow_expired)
             require(obj['sequence'] <= slot['last_allocated'], 'deployment_sequence')
             if public:
                 slot['verified_at'] = iso(int(dt.datetime.now(dt.timezone.utc).timestamp()))

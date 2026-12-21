@@ -89,7 +89,7 @@ def appcast(raw, config, channel, verify_signature=True):
     return entries
 
 
-def verify_platform(state, platform, config, packages=False, signatures=True, verified_files=None):
+def verify_platform(state, platform, config, packages=False, signatures=True, verified_files=None, allow_expired=False):
     reg = state_info(state)
     slot = reg['platforms'][platform]
     if not slot['enabled']:
@@ -107,7 +107,7 @@ def verify_platform(state, platform, config, packages=False, signatures=True, ve
             record = feed.loads(raw)
             feed.require(record['release']['build'] == int(match[1]) and
                          (state / 'records' / (feed.digest(raw) + '.json')).read_bytes() == raw, 'record_digest')
-        feed.verify_site(state, config)
+        feed.verify_site(state, config, allow_expired=allow_expired)
         if packages:
             feed.verify_packages(state, config)
     else:
@@ -127,11 +127,12 @@ def verify_platform(state, platform, config, packages=False, signatures=True, ve
             feed.require(all(record[k] == v for k, v in latest.items()) and re.fullmatch('[0-9a-f]{64}', record['sha256']), 'mac_catalog')
 
 
-def verify_all(state, packages=False, signatures=True, verified_mac_files=None):
+def verify_all(state, packages=False, signatures=True, verified_mac_files=None, allow_expired=False):
     for platform in PLATFORMS:
         # An absent platform needs no keys and is never synthesized.
         if state_info(state)['platforms'][platform]['enabled']:
-            verify_platform(state, platform, feed.trust(platform), packages, signatures, verified_mac_files if platform == 'mac' else None)
+            verify_platform(state, platform, feed.trust(platform), packages, signatures,
+                            verified_mac_files if platform == 'mac' else None, allow_expired)
 
 
 def candidate(state, platform, output, catalog=None):

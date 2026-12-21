@@ -42,7 +42,7 @@ the following repository variables only for the authorized Meldow repository.
 | `MELDOW_RELEASE_REPOSITORY` | Must match both the executing repository and the checked-in repository. |
 | `MELDOW_RELEASE_ENABLED` | Set to `true` to allow a manual package build and draft release. |
 | `MELDOW_UPDATE_FEEDS_ENABLED` | Set to `true` to allow site setup, manual feed publishing and renewal of enabled Windows catalogs. |
-| `MELDOW_UPLOAD_SYMBOLS` | Set to `true` for signed-off native debug symbol uploads. |
+| `MELDOW_UPLOAD_SYMBOLS` | Leave unset. The upload of debug symbols needs the reporting address, which a release is built without. |
 
 The Mac package is signed with the certificate in the repository secrets
 `MELDOW_INHOUSE_SIGNING_P12` and `MELDOW_INHOUSE_SIGNING_PASSWORD`. Test
