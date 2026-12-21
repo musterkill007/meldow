@@ -6,7 +6,7 @@
   "windows": [
     {
       "epoch": "meldow-win-1",
-      "public_key": null,
+      "public_key": "ERWUu4wPNTYshAWZ1Vsb5AlAt47hy6enRWaunAs0ELc=",
       "authenticode_spki_sha256": [],
       "channels": [
         "stable",
@@ -17,7 +17,7 @@
   ],
   "mac": {
     "epoch": "meldow-mac-1",
-    "public_key": null,
+    "public_key": "HO0OBp/T3Ps0JcIaK5DJCn98BXMN9tHo7Nx0vmCM9kQ=",
     "sparkle_version": "2.9.6",
     "sparkle_archive_sha256": "52bf9e88cdd972fc0c81501377a880e90d47031bd8ca5462488f843e2609e192",
     "enabled": false
