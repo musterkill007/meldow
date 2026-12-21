@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
-"""Make a new, local-only test ZIP from an offline Meldow release build.
+"""Make the Mac ZIP of Meldow from an offline release build.
 
 Run after build-support/build.py. No install, launch, registration, publication,
 notarization or Developer ID signing is performed by this command.
 
+--source-commit makes an in-house test package labelled <version>-inhouse.<build>.
+--public-version makes the package of a public release, labelled <version>.
+
 The package is ad-hoc signed unless --signing-certificate names a self-signed
 identity. macOS ties privacy grants to the signature. An ad-hoc signature is
 new in every build, so each build asks for Accessibility again. Builds signed
-with the same self-signed certificate keep the grant.
+with the same self-signed certificate keep the grant across an update, so a
+public package needs the certificate.
+
+The package follows the Mac feed while packaging/update-trust.json enables it.
 """
 import argparse
+import base64
 import contextlib
 import json
 import os
@@ -27,7 +34,8 @@ import tempfile
 # assembler to the unrelated build-support/build.py binary compiler.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build import I, ROOT, assemble_base, embed_sparkle, plist, run
-from content import verify_audio_capture_host, verify_product_name, verify_tcc_policy, verify_update_transport
+from content import (mac_feed_url, verify_audio_capture_host, verify_product_name, verify_tcc_policy,
+                     verify_update_transport)
 from identity import artifact_stem
 from localizations import verify_localizations
 from macos_imports import verify_imports
@@ -95,6 +103,7 @@ def verify_binaries(directory, commit, tree, version, build):
 
 
 def verify_policy():
+    """Return the feed URL and Sparkle public key of an enabled Mac channel, or None."""
     policy = json.loads((ROOT / 'packaging/update-trust.json').read_bytes())
     mac = policy['mac']
     if (I['name'], I['bundle_id'], I['macos']['ui_id'], I['macos']['agent_id'],
@@ -105,10 +114,22 @@ def verify_policy():
     if tuple(I['binaries'][role] for role in ROLES) != (
             'meldow-backend', 'meldow', 'meldow-agent', 'meldow-crash-collector'):
         raise ValueError('Unexpected Meldow executable names')
-    if (I['macos']['team_id'] or policy['product'] != I['bundle_id'] or mac['enabled'] is not False
-            or mac['public_key'] is not None or policy['feed_origin'] is not None
+    if (I['macos']['team_id'] or policy['product'] != I['bundle_id'] or type(mac['enabled']) is not bool
             or (mac['sparkle_version'], mac['sparkle_archive_sha256']) != (VERSION, SHA256)):
-        raise ValueError('Local packages require disabled updates, no Apple team and the pinned Sparkle version')
+        raise ValueError('Self-signed packages require no Apple team and the pinned Sparkle version')
+    # The binaries compile the same file in. A package whose Info.plist named
+    # another feed or key than they expect would never update.
+    feed = mac_feed_url(policy)
+    if not feed:
+        return None
+    key = mac['public_key']
+    try:
+        complete = isinstance(key, str) and len(base64.b64decode(key, validate=True)) == 32
+    except ValueError:
+        complete = False
+    if not complete:
+        raise ValueError('Enabled Mac updates require the Sparkle Ed25519 public key')
+    return feed, key
 
 
 def offline_sparkle(cache, scratch):
@@ -146,20 +167,40 @@ def strip_verified_copies(app, files):
         verify_no_builder_paths(path)
 
 
-def local_metadata(commit, tree, version, build, fingerprint=None):
+def local_metadata(commit, tree, version, build, fingerprint=None, channel=None):
+    """A public package records no commit; the release adds the commit it was built from."""
     signing = dict(signing='self-signed', signing_certificate_sha1=fingerprint) if fingerprint else dict(signing='ad-hoc')
+    available = {'automatic_updates'} if channel else set()
+    if commit is None:
+        available.add('launch_at_login')
+    disabled = tuple(feature for feature in DISABLED if feature not in available)
     return dict(schema=1, product=I['name'], version=version, build=build, source_commit=commit,
                 source_tree_sha256=tree, architecture='arm64', minimum_os=I['macos_minimum'],
-                distribution='local-test', **signing, notarized=False, update_policy='disabled',
-                disabled_features=DISABLED, sparkle=dict(version=VERSION, archive_sha256=SHA256,
-                                                         public_key_configured=False))
+                distribution='local-test' if commit else 'public', **signing, notarized=False,
+                update_policy='sparkle' if channel else 'disabled', disabled_features=disabled,
+                sparkle=dict(version=VERSION, archive_sha256=SHA256, public_key_configured=bool(channel)))
 
 
-def stage_app(app, binaries, version, build):
+def update_settings(channel=None):
+    """Sparkle keys of one bundle. An enabled host follows only its signed HTTPS feed."""
+    if not channel:
+        return dict(SUEnableAutomaticChecks=False, SUAutomaticallyUpdate=False)
+    feed, key = channel
+    return dict(SUVerifyUpdateBeforeExtraction=True, SURequireSignedFeed=True, SUSignedFeedFailureExpirationInterval=0,
+                SUEnableJavaScript=False, SUEnableSystemProfiling=False, SUEnableAutomaticChecks=True,
+                SUAutomaticallyUpdate=False, SUPublicEDKey=key, SUFeedURL=feed)
+
+
+def test_marker(public=False):
+    """A test package may run beside an installed Meldow and leaves its login item alone."""
+    return {} if public else dict(MeldowLocalBuild=True)
+
+
+def stage_app(app, binaries, version, build, channel=None, public=False):
     helper, info, helper_info = assemble_base(app, binaries, version, build)
-    for bundle, metadata in [(app, info), (helper, helper_info)]:
-        plist(bundle / 'Contents/Info.plist', dict(metadata, MeldowLocalBuild=True, SUEnableAutomaticChecks=False,
-                                                 SUAutomaticallyUpdate=False))
+    # Sparkle runs in the host. The nested interface bundle never names a feed.
+    for bundle, metadata, settings in [(app, info, update_settings(channel)), (helper, helper_info, update_settings())]:
+        plist(bundle / 'Contents/Info.plist', dict(metadata, **test_marker(public), **settings))
 
 
 def signing_targets(app):
@@ -212,7 +253,7 @@ def sign_local(app, scratch, fingerprint=None):
             '--identifier', identifier, *options, path)
 
 
-def verify_local(app, fingerprint=None):
+def verify_local(app, fingerprint=None, channel=None, public=False):
     mac = I['macos']
     for path, identifier in signing_targets(app):
         run('/usr/bin/codesign', '--verify', '--strict', '--deep', '-R', f'=identifier "{identifier}"', path)
@@ -231,8 +272,11 @@ def verify_local(app, fingerprint=None):
         info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
         verify_product_name(bundle, info, I['name'])
         verify_localizations(bundle, info, permissions=bundle == app)
-        verify_update_transport(info)
-        if (info.get('MeldowLocalBuild') is not True or mac['app_group_key'] in info
+        settings = update_settings(channel if bundle == app else None)
+        verify_update_transport(info, settings.get('SUFeedURL'))
+        if (any(info.get(key) != value for key, value in settings.items())
+                or info.get('MeldowLocalBuild') is not test_marker(public).get('MeldowLocalBuild')
+                or mac['app_group_key'] in info
                 or info.get('CFBundleIdentifier') != (I['bundle_id'] if bundle == app else mac['ui_id'])):
             raise RuntimeError('Unexpected local bundle policy')
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
@@ -244,12 +288,17 @@ def verify_local(app, fingerprint=None):
         raise RuntimeError('Unexpected local entitlement')
 
 
-def verified_zip(app, scratch, version, fingerprint=None):
-    archive = scratch / (artifact_stem(version, 'macos', 'arm64') + '-local.zip')
+def archive_name(version, public=False):
+    """A public release offers the name its feed and download page link to."""
+    return artifact_stem(version, 'macos', 'arm64') + ('.zip' if public else '-local.zip')
+
+
+def verified_zip(app, scratch, version, fingerprint=None, channel=None, public=False):
+    archive = scratch / archive_name(version, public)
     run('/usr/bin/ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, archive)
     unpacked = scratch / 'unpacked'
     run('/usr/bin/ditto', '-x', '-k', archive, unpacked)
-    verify_local(unpacked / app.name, fingerprint)
+    verify_local(unpacked / app.name, fingerprint, channel, public)
     return archive
 
 
@@ -261,23 +310,25 @@ def assemble(args, output, scratch):
 
 
 def assemble_signed(args, output, scratch, fingerprint):
-    version = release_version(I['version'], args.source_commit, args.build)
-    verify_policy()
-    verify_source(args.source_commit, args.source_tree_sha256, args.source_inventory)
-    files = verify_binaries(args.binaries, args.source_commit, args.source_tree_sha256, version, args.build)
+    # The binaries of a public package were built without a commit as well.
+    commit = None if args.public_version else args.source_commit
+    version = release_version(I['version'], commit, args.build)
+    channel = verify_policy()
+    verify_source(commit, args.source_tree_sha256, args.source_inventory)
+    files = verify_binaries(args.binaries, commit, args.source_tree_sha256, version, args.build)
     app = scratch / I['macos']['app']
-    stage_app(app, args.binaries, version, args.build)
+    stage_app(app, args.binaries, version, args.build, channel, args.public_version)
     framework = embed_sparkle(app, offline_sparkle(args.sparkle_cache, scratch))
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', framework)
     strip_verified_copies(app, files)
-    record = local_metadata(args.source_commit, args.source_tree_sha256, version, args.build, fingerprint)
+    record = local_metadata(commit, args.source_tree_sha256, version, args.build, fingerprint, channel)
     (app / 'Contents/Resources' / I['metadata_file']).write_text(json.dumps(record, indent=2) + '\n')
     verify_imports([app], I['macos_minimum'])
     run('node', ROOT / 'build-support/check-package-licenses.mjs', app, 'macos-arm64', cwd=ROOT)
-    verify_source(args.source_commit, args.source_tree_sha256, args.source_inventory)
+    verify_source(commit, args.source_tree_sha256, args.source_inventory)
     sign_local(app, scratch, fingerprint)
-    verify_local(app, fingerprint)
-    archive = verified_zip(app, scratch, version, fingerprint)
+    verify_local(app, fingerprint, channel, args.public_version)
+    archive = verified_zip(app, scratch, version, fingerprint, channel, args.public_version)
     record['archive'] = dict(name=archive.name, size=archive.stat().st_size, sha256=digest(archive))
     if any(item != scratch for item in output.iterdir()):
         raise FileExistsError('Output directory changed during packaging')
@@ -312,7 +363,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--binaries', type=Path, required=True)
     p.add_argument('--source-inventory', type=Path)
-    p.add_argument('--source-commit', required=True)
+    versions = p.add_mutually_exclusive_group(required=True)
+    versions.add_argument('--source-commit', help='Full commit of an in-house test package')
+    versions.add_argument('--public-version', action='store_true',
+                          help='Package a public release; needs --signing-certificate')
     p.add_argument('--source-tree-sha256', required=True)
     p.add_argument('--build', type=int, required=True)
     p.add_argument('--sparkle-cache', type=Path, required=True)
@@ -324,6 +378,8 @@ def main():
         p.error('The local test package requires macOS')
     if args.signing_certificate and (not args.signing_certificate.is_file() or PASSWORD not in os.environ):
         p.error(f'--signing-certificate needs an existing file and {PASSWORD}')
+    if args.public_version and not args.signing_certificate:
+        p.error('A public package needs --signing-certificate; an ad-hoc signature changes with every build')
     try:
         package(args)
     except (KeyError, ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as error:

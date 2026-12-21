@@ -142,6 +142,28 @@ class LocalMacApp(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             local.assemble_base(self.app, self.binaries, VERSION, BUILD)
 
+    def test_only_the_host_of_an_enabled_channel_names_the_feed(self):
+        feed, key = 'https://updates.example/mac/v1/1/stable/appcast.xml', 'A' * 43 + '='
+        public = self.root / 'public/Meldow.app'
+        public.parent.mkdir()
+        local.stage_app(public, self.binaries, local.I['version'], BUILD, (feed, key), public=True)
+        host = plistlib.loads((public / 'Contents/Info.plist').read_bytes())
+        self.assertEqual((host['SUFeedURL'], host['SUPublicEDKey']), (feed, key))
+        for name in ('SUEnableAutomaticChecks', 'SURequireSignedFeed', 'SUVerifyUpdateBeforeExtraction'):
+            self.assertIs(host[name], True)
+        self.assertIs(host['SUAutomaticallyUpdate'], False)
+        self.assertEqual(host['CFBundleShortVersionString'], local.I['version'])
+        helper = plistlib.loads((public / 'Contents/Helpers/Meldow.app/Contents/Info.plist').read_bytes())
+        self.assertIs(helper['SUEnableAutomaticChecks'], False)
+        for info in (host, helper):
+            # The marker would keep a released package from opening at login.
+            self.assertNotIn('MeldowLocalBuild', info)
+            self.assertNotIn('MeldowAppGroup', info)
+        self.assertFalse({'SUFeedURL', 'SUPublicEDKey'} & set(helper))
+        local.verify_update_transport(host, feed)
+        with self.assertRaisesRegex(RuntimeError, 'feed URL'):
+            local.verify_update_transport(host)
+
     def test_only_verified_executable_copies_can_proceed_to_signing(self):
         local.stage_app(self.app, self.binaries, VERSION, BUILD)
         for bundle in [self.app, self.app / 'Contents/Helpers/Meldow.app']:
@@ -170,22 +192,61 @@ class LocalMacApp(unittest.TestCase):
                 local.offline_sparkle(cache, self.root)
             fetch.assert_not_called()
 
-    def test_configured_update_channel_cannot_be_inherited(self):
+    def test_package_follows_the_feed_only_with_a_complete_channel(self):
         policy = json.loads((ROOT / 'packaging/update-trust.json').read_bytes())
         location = self.root / 'packaging/update-trust.json'
         location.parent.mkdir()
         with patch.dict(local.I['binaries'], {'agent': '../external-program'}):
             with self.assertRaisesRegex(ValueError, 'executable names'):
                 local.verify_policy()
+        key = 'A' * 43 + '='
+        enabled = {**policy, 'repository': 'example/meldow', 'feed_origin': 'https://updates.example',
+                   'mac': {**policy['mac'], 'enabled': True, 'public_key': key}}
+
+        def channel(changed):
+            location.write_text(json.dumps(changed))
+            return local.verify_policy()
         with patch.object(local, 'ROOT', self.root):
-            for field, value in [('enabled', True), ('public_key', 'key'), ('sparkle_archive_sha256', '0' * 64)]:
-                with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'disabled updates'):
-                    location.write_text(json.dumps({**policy, 'mac': {**policy['mac'], field: value}}))
-                    local.verify_policy()
+            self.assertIsNone(channel({**policy, 'mac': {**policy['mac'], 'enabled': False}}))
+            self.assertEqual(channel(enabled), (
+                f"https://updates.example/mac/v1/{policy['mac']['epoch']}/stable/appcast.xml", key))
+            for field, value in [('sparkle_archive_sha256', '0' * 64), ('enabled', 'yes')]:
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'pinned Sparkle'):
+                    channel({**policy, 'mac': {**policy['mac'], field: value}})
+            for value in (None, 'key', 'A' * 44, 7):
+                with self.subTest(public_key=value), self.assertRaisesRegex(ValueError, 'public key'):
+                    channel({**enabled, 'mac': {**enabled['mac'], 'public_key': value}})
+            for field in ('repository', 'feed_origin'):
+                with self.subTest(missing=field), self.assertRaises(ValueError):
+                    channel({**enabled, field: None})
+
+    def test_public_package_needs_the_certificate_and_names_no_commit(self):
+        arguments = ['local_app.py', '--binaries', str(self.binaries), '--source-tree-sha256', TREE,
+                     '--build', str(BUILD), '--sparkle-cache', str(self.root), '--output', str(self.root / 'fresh')]
+        with patch.object(local, 'package') as package, patch.object(sys, 'platform', 'darwin'), \
+                contextlib.redirect_stderr(io.StringIO()):
+            for extra in ([], ['--public-version'], ['--public-version', '--source-commit', COMMIT]):
+                with self.subTest(extra=extra), patch.object(sys, 'argv', arguments + extra), \
+                        self.assertRaises(SystemExit):
+                    local.main()
+            package.assert_not_called()
+        self.assertEqual(local.archive_name('1.2.3', public=True), 'Meldow-1.2.3-macos-arm64.zip')
+        self.assertEqual(local.archive_name(VERSION), f'Meldow-{VERSION}-macos-arm64-local.zip')
+        channel = ('https://updates.example/appcast.xml', 'A' * 43 + '=')
+        test = local.local_metadata(COMMIT, TREE, VERSION, BUILD, 'AB' * 20, channel)
+        public = local.local_metadata(None, TREE, local.I['version'], BUILD, 'AB' * 20, channel)
+        self.assertEqual((test['distribution'], test['update_policy']), ('local-test', 'sparkle'))
+        self.assertEqual((public['distribution'], public['source_commit']), ('public', None))
+        self.assertIs(public['sparkle']['public_key_configured'], True)
+        self.assertEqual(set(local.DISABLED) - set(test['disabled_features']), {'automatic_updates'})
+        self.assertEqual(set(local.DISABLED) - set(public['disabled_features']),
+                         {'automatic_updates', 'launch_at_login'})
+        offline = local.local_metadata(COMMIT, TREE, VERSION, BUILD)
+        self.assertEqual((offline['update_policy'], offline['disabled_features']), ('disabled', local.DISABLED))
 
     def test_rejected_input_cannot_leave_a_partial_application(self):
-        args = SimpleNamespace(output=self.root / 'fresh', source_commit=COMMIT, source_tree_sha256=TREE,
-                               source_inventory=None, build=BUILD, signing_certificate=None)
+        args = SimpleNamespace(output=self.root / 'fresh', source_commit=COMMIT, public_version=False,
+                               source_tree_sha256=TREE, source_inventory=None, build=BUILD, signing_certificate=None)
         with patch.object(local, 'verify_source', side_effect=ValueError('dirty checkout')), \
                 patch.object(local, 'sign_local') as signer:
             with self.assertRaisesRegex(ValueError, 'dirty checkout'):
@@ -284,18 +345,29 @@ class LocalMacApp(unittest.TestCase):
     def test_adhoc_signatures_survive_zip_on_inert_example_images(self):
         # No private signing credentials are required.
         files = self.inert_images()
-        mac ={**local.I['macos'], 'ui_id': 'org.example.meldow.ui', 'agent_id': 'org.example.meldow.agent'}
+        mac = {**local.I['macos'], 'ui_id': 'org.example.meldow.ui', 'agent_id': 'org.example.meldow.agent'}
+        channel = ('https://updates.example/mac/v1/1/stable/appcast.xml', 'A' * 43 + '=')
+        kinds = dict(test=(VERSION, {}), public=(local.I['version'], dict(channel=channel, public=True)))
         with patch.dict(local.I, {'bundle_id': 'org.example.meldow', 'macos': mac}):
-            local.stage_app(self.app, self.binaries, VERSION, BUILD)
-            if cache := os.environ.get('MELDOW_TEST_SPARKLE_CACHE'):
-                distribution = local.offline_sparkle(Path(cache), self.root)
-                framework = local.embed_sparkle(self.app, distribution)
-                local.run('/usr/bin/codesign', '--verify', '--deep', '--strict', framework)
-            local.strip_verified_copies(self.app, files)
-            local.sign_local(self.app, self.root)
-            local.verify_local(self.app)
-            archive = local.verified_zip(self.app, self.root, VERSION)
-            self.assertTrue(archive.name.endswith('-local.zip'))
-            self.assertFalse((self.app / 'Contents/PlugIns').exists())
-            self.assertFalse((self.app / 'Contents/Resources/AudioPlugin').exists())
-            self.assertTrue(all(digest(self.binaries / name) == checksum for name, checksum in files.items()))
+            for kind, (version, package) in kinds.items():
+                with self.subTest(kind=kind):
+                    scratch = self.root / kind
+                    scratch.mkdir()
+                    app = scratch / 'Meldow.app'
+                    local.stage_app(app, self.binaries, version, BUILD, **package)
+                    if cache := os.environ.get('MELDOW_TEST_SPARKLE_CACHE'):
+                        distribution = local.offline_sparkle(Path(cache), scratch)
+                        framework = local.embed_sparkle(app, distribution)
+                        local.run('/usr/bin/codesign', '--verify', '--deep', '--strict', framework)
+                    local.strip_verified_copies(app, files)
+                    local.sign_local(app, scratch)
+                    local.verify_local(app, **package)
+                    # A package is never accepted as the other kind.
+                    other = next(options for name, (_, options) in kinds.items() if name != kind)
+                    with self.assertRaises(RuntimeError):
+                        local.verify_local(app, **other)
+                    archive = local.verified_zip(app, scratch, version, **package)
+                    self.assertEqual(archive.name, local.archive_name(version, kind == 'public'))
+                    self.assertFalse((app / 'Contents/PlugIns').exists())
+                    self.assertFalse((app / 'Contents/Resources/AudioPlugin').exists())
+        self.assertTrue(all(digest(self.binaries / name) == checksum for name, checksum in files.items()))
