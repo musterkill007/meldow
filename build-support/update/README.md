@@ -1,14 +1,15 @@
 # Meldow platform update feeds
 
-Meldow ships with network updates and reporting disabled by default. Release
-owners control the checked-in policy in `packaging/update-trust.json`. The
-product identifier is `app.meldow.workspace`. Each platform has an independent
-public key, epoch and enablement switch. A missing repository, origin or key
-blocks an enabled feed. A disabled build performs no automatic network checks.
-Meldow keeps its local package verification path for offline installation.
+Meldow ships with reporting disabled. Release owners control the update policy
+in `packaging/update-trust.json`. The product identifier is
+`app.meldow.workspace`. Each platform has an independent public key, epoch and
+enablement switch. A missing repository, origin or key blocks an enabled feed.
+A disabled build performs no automatic network checks. Meldow keeps its local
+package verification path for offline installation.
 
-Configure each platform in a reviewed change **after** real N→N+1 upgrade
-and recovery tests using dedicated TEST keys. The Mac package is signed with
+Both platforms are enabled. The first real N→N+1 upgrade of each platform runs
+between the first two public releases. The round with dedicated TEST keys that
+this document describes was not run before that. The Mac package is signed with
 the project's self-signed certificate. It has no Apple Developer ID signature
 and Apple has not notarized it, so macOS asks a user to allow the first
 installed copy by hand. Updates that Meldow installs afterwards need no such
