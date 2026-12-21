@@ -55,7 +55,7 @@ This checks types only. It links and runs nothing. The `windows-2022` job in `.g
 
 ## Test packages
 
-Test packages carry the version `0.4.0-inhouse.<build>` and no Apple Developer ID or Windows publisher signature. Updates are off. Give every package a build number one higher than the last, and install the same build on every computer of a group.
+Test packages carry the version `0.4.0-inhouse.<build>` and no Apple Developer ID or Windows publisher signature. A package checks for updates only when `packaging/update-trust.json` enables the feed of its platform. Give every package a build number one higher than the last, and install the same build on every computer of a group.
 
 ### On GitHub
 
@@ -63,7 +63,7 @@ The workflow `In-house test packages` (`.github/workflows/inhouse-packages.yml`)
 
 - The Mac package is signed with the project's self-signed certificate. The repository secret `MELDOW_INHOUSE_SIGNING_P12` holds the Base64 text of the certificate file and `MELDOW_INHOUSE_SIGNING_PASSWORD` its password.
 - `.github/inhouse-release-notes.txt` holds the install instructions that follow the generated file list in the release notes.
-- `Release packages` (`release.yml`) is the signed and notarized public release. It needs an Apple Developer ID and stays off until the repository variable `MELDOW_RELEASE_ENABLED` is set.
+- `Release packages` (`release.yml`) builds a public release as the draft `v<version>`: the Mac package under the same certificate, labelled with the plain version, and the MSI. It needs no Apple Developer ID. It stays off until the repository variables `MELDOW_RELEASE_ENABLED` and `MELDOW_RELEASE_REPOSITORY` are set and `packaging/update-trust.json` names the repository. `build-support/update/README.md` describes the release and the update feeds.
 
 ### Mac package built locally
 

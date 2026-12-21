@@ -8,17 +8,27 @@ blocks an enabled feed. A disabled build performs no automatic network checks.
 Meldow keeps its local package verification path for offline installation.
 
 Configure each platform in a reviewed change **after** real N→N+1 upgrade
-and recovery tests using dedicated TEST keys. Mac distribution also requires
-Developer ID signing and notarization. Existing manual-only installations
-require one manual installation of a feed-enabled Meldow build. Use Meldow's
-own account, domain, keys and signing identities. Keep the upstream project
-attribution in [NOTICE](../../NOTICE).
+and recovery tests using dedicated TEST keys. The Mac package is signed with
+the project's self-signed certificate. It has no Apple Developer ID signature
+and Apple has not notarized it, so macOS asks a user to allow the first
+installed copy by hand. Updates that Meldow installs afterwards need no such
+step. Existing manual-only installations require one manual installation of a
+feed-enabled Meldow build. Use Meldow's own account, feed address, keys and
+signing certificate. Keep the upstream project attribution in [NOTICE](../../NOTICE).
 
 ## Release and privacy settings
 
 The repository field identifies the approved GitHub `owner/repository`.
-The `feed_origin` field contains only a canonical HTTPS origin, with a lowercase
-DNS name and no credentials, port, path, trailing slash, query or fragment.
+The `feed_origin` field is one of two forms, with a lowercase DNS name and no
+credentials, port, trailing slash, query or fragment.
+
+- `https://<account>.github.io/<repository>`, the project site that GitHub
+  Pages serves for the repository. It needs no domain and no DNS record.
+- `https://<host>`, a domain of the project's own.
+
+Every installed copy keeps the address it was built with. A package released
+with one address never finds a feed that later moves to another, so renaming
+the account or the repository strands the copies already installed.
 The distribution channels use these relative paths.
 
 - `mac/v1/meldow-mac-1/{stable,beta}/appcast.xml`
@@ -33,30 +43,30 @@ the following repository variables only for the authorized Meldow repository.
 | `MELDOW_RELEASE_ENABLED` | Set to `true` to allow a manual package build and draft release. |
 | `MELDOW_UPDATE_FEEDS_ENABLED` | Set to `true` to allow site setup, manual feed publishing and renewal of enabled Windows catalogs. |
 | `MELDOW_UPLOAD_SYMBOLS` | Set to `true` for signed-off native debug symbol uploads. |
-| `MELDOW_APPLE_TEAM_ID` | Identifies the ten-character Apple developer team for Meldow distribution. |
 
-The release environment uses `MELDOW_MACOS_CERTIFICATE_P12`,
-`MELDOW_MACOS_CERTIFICATE_PASSWORD`, `MELDOW_APPLE_NOTARY_KEY_P8`,
-`MELDOW_APPLE_NOTARY_KEY_ID` and `MELDOW_APPLE_NOTARY_ISSUER` as secrets.
-Set `MELDOW_MACOS_SIGNING_FINGERPRINT` as a variable. For SignPath, provide
+The Mac package is signed with the certificate in the repository secrets
+`MELDOW_INHOUSE_SIGNING_P12` and `MELDOW_INHOUSE_SIGNING_PASSWORD`. Test
+packages and releases share it, so the privacy grants of a Mac carry over
+between them. `packaging/identity.json` records its SHA-1 as
+`signing_certificate_sha1`. A release and the Mac feed refuse a package signed
+with any other certificate. Replacing the certificate makes every user grant
+the permissions again, so change the secret and the recorded SHA-1 together
+and only when the certificate is lost. For SignPath, provide
 the `MELDOW_SIGNPATH_API_TOKEN` secret together with the
 `MELDOW_SIGNPATH_ORGANIZATION_ID` and `MELDOW_SIGNPATH_PROJECT_SLUG` variables,
-or leave all three empty.
+or leave all three empty for an unsigned MSI.
 
-Leave `MELDOW_REPORT_DSN` empty for an offline build. A reporting-enabled
-release requires a dedicated EU Sentry DSN and `MELDOW_REPORT_REGION=eu`.
-Both platform probes must observe the expected configuration, ungranted
-consent and empty queues without sending a report. Symbol upload requires
-the explicit upload switch, `MELDOW_SENTRY_ORG` and
-`MELDOW_SENTRY_AUTH_TOKEN` for the same project. Only manifest-verified PDB
-and dSYM DWARF files qualify. Keep raw dumps, sources and logs private.
+Leave `MELDOW_REPORT_DSN` empty. The self-signed Mac package is built without
+reporting, both packages of a release must agree, and a release stops before
+compiling when the DSN is set.
 
 ## GitHub Pages and DNS
 
-1. Verify ownership of the Meldow update domain. In the approved repository's
-   Pages settings, select GitHub Actions as the source and set the custom domain
-   to the hostname in `feed_origin`. Configure its DNS CNAME to point to the
-   owner's Pages hostname. Keep the DNS entry unproxied during verification.
+1. In the approved repository's Pages settings, select GitHub Actions as the
+   source. A project site, `https://<account>.github.io/<repository>`, needs
+   nothing more. For a domain of the project's own, verify its ownership, set
+   the custom domain to the hostname in `feed_origin` and point its DNS CNAME
+   to the owner's Pages hostname. Keep the DNS entry unproxied during verification.
 2. Create a fine-grained token limited to **Contents read/write** for the approved
    repository. Store it as `MELDOW_UPDATE_FEED_WRITER_TOKEN` in Actions secrets.
    Set an expiration and a renewal reminder. Restrict the writer to regular
@@ -89,8 +99,10 @@ and [Actions publishing](https://docs.github.com/en/pages/getting-started-with-g
 
 The owner dispatches **Bootstrap disabled update site** from the default branch.
 The job accepts only the original disabled snapshot and deploys its landing page
-and CNAME with no signing key, writer token or state mutation. Wait for DNS and
-certificate verification, enable **Enforce HTTPS**, and check the endpoints.
+with no signing key, writer token or state mutation. A project site is served
+over HTTPS at once. For a domain of the project's own, the snapshot also holds
+the CNAME file. Wait for DNS and certificate verification and enable
+**Enforce HTTPS**. Then check the endpoints.
 
 ```sh
 repo=$(PYTHONPATH=build-support/update python3 -c 'import feed; print(feed.repository(feed.configuration()))')
@@ -147,8 +159,9 @@ writer identity (`MELDOW_UPDATE_FEED_WRITER_TOKEN`). The branch is data only. In
 }
 ```
 
-Start `site/` with `CNAME` containing the approved feed hostname and a static
-`index.html` landing page. It has no platform feeds. `records/` holds public
+Start `site/` with a static `index.html` landing page. For a domain of the
+project's own it also holds `CNAME` with the approved feed hostname. A project
+site has no such file. The site has no platform feeds yet. `records/` holds public
 content-addressed Windows release records. Configure the Pages custom domain,
 DNS and HTTPS separately. CNAME alone does not configure the service.
 
@@ -215,10 +228,11 @@ The stored parent and previous-feed artifact remain recovery inputs.
 
 2. Reserve a monotonically increasing build shared by both platforms.
    Dispatch **Release packages** on the default branch. The result is a
-   **draft** containing the notarized DMG, MSI, stapled app ZIP, `release.json`
-   and `SHA256SUMS`. The initial body comes from `.github/release-notes.txt`.
-   Record any unsigned installer in the release limitations.
-3. Review the installer hashes, product identity, signatures, notarization,
+   **draft** containing the self-signed Mac ZIP, the MSI, `release.json`,
+   the source archive and `SHA256SUMS`. The initial body comes from
+   `.github/release-notes.txt`. Tell users there how to allow the Mac app and
+   the unsigned installer.
+3. Review the installer hashes, product identity, signatures,
    permissions, licensing and real upgrade results before approving publication.
    Publishing the GitHub release leaves the signed update catalogs unchanged.
 4. Once a stable release is public, dispatch **Seed published stable release
@@ -245,8 +259,8 @@ builds. Disabled feeds skip before accessing signing keys.
 
 The Mac signer verifies the approved release tag is an ancestor of the default
 branch. It checks the version, build, approved repository and origin, source
-tree, public root, team, notarization, developer signature and signed ten-second
-launch test. Sparkle signs the exact ZIP and final appcast. Both signatures are
+tree, public root and the code signature of the downloaded app against the
+project's signing certificate. Sparkle signs the exact ZIP and final appcast. Both signatures are
 checked against the committed public key. The stable feed retains historical
 entries, and beta subscribers receive stable builds unless a newer beta is
 already qualified. A same-run artifact carries only the signed candidate and
@@ -254,7 +268,7 @@ qualified catalog to the deployment job.
 
 The candidate includes `site/mac/v1/meldow-mac-1/stable/appcast.xml` and
 `catalog.json` keyed by complete relative path. Catalogs bind the arm64
-architecture, build, version, URL, length, SHA-256, native identity, notarization
+architecture, build, version, URL, length, SHA-256, signing certificate
 and qualified build. If verification fails, inspect the rollback before retrying.
 
 The reusable workflow callers forward `MELDOW_SPARKLE_ED25519_PRIVATE_KEY`
@@ -375,7 +389,7 @@ qualification. Local pure tests do not claim those actions occurred.
 ### Installer asset filenames
 
 New packages use `Meldow-<version>-windows-x64.msi` and
-`Meldow-<version>-macos-arm64.dmg` / `.zip`, without a separate build suffix.
+`Meldow-<version>-macos-arm64.zip`, without a separate build suffix.
 In-house versions already include `-inhouse.<build>` and remain unique.
 Build ordering and embedded metadata are unchanged. Release assembly, checksums,
 Windows manifests and Sparkle enclosures use the asset name from `release.json`.
