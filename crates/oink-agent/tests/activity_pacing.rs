@@ -156,3 +156,43 @@ async fn physical_user_hooks_ignore_wake_setting_but_respect_full_pause_scenario
     a.shutdown().await;
     b.shutdown().await;
 }
+
+#[test]
+fn activity_elsewhere_leaves_a_locked_computer_dark() {
+    common::watchdog::run(
+        module_path!(),
+        "activity_elsewhere_leaves_a_locked_computer_dark",
+        Some(4),
+        activity_elsewhere_leaves_a_locked_computer_dark_scenario(),
+    );
+}
+
+async fn activity_elsewhere_leaves_a_locked_computer_dark_scenario() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, ai) = start(&dir.path().join("a"), "locked-a", 0).await;
+    let (b, bi) = start(&dir.path().join("b"), "locked-b", 0).await;
+    common::pair(&a, &b).await;
+    assert!(b.input_settings().unwrap().wake_displays_on_input);
+    bi.set_session_locked(Some(true));
+    motion(&ai, true, 1.0);
+    wait("activity reaches the locked computer", || {
+        b.low_pacing(a.id()).is_some_and(|s| s.group_activity)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        (bi.activity_declaration_count(), bi.idle_reset_count()),
+        (0, 0),
+        "a locked computer keeps its display off"
+    );
+    bi.set_session_locked(Some(false));
+    // The sender reports activity at most once a second.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    motion(&ai, true, 1.0);
+    wait("an unlocked computer is kept awake again", || {
+        bi.activity_declaration_count() > 0
+    })
+    .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}

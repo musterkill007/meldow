@@ -46,6 +46,7 @@ struct State {
     idle_resets: u64,
     activity_declarations: u64,
     displays_asleep: bool,
+    session_locked: Option<bool>,
     held_session_keys: Vec<oink_input::KeyCode>,
 }
 
@@ -210,6 +211,9 @@ impl FakeInput {
     }
     pub fn set_displays_asleep(&self, asleep: bool) {
         self.state.lock().unwrap().displays_asleep = asleep;
+    }
+    pub fn set_session_locked(&self, locked: Option<bool>) {
+        self.state.lock().unwrap().session_locked = locked;
     }
     pub fn idle_reset_count(&self) -> u64 {
         self.state.lock().unwrap().idle_resets
@@ -487,6 +491,9 @@ impl InputBackend for FakeInput {
     }
     fn held_session_keys(&self) -> Vec<oink_input::KeyCode> {
         self.state.lock().unwrap().held_session_keys.clone()
+    }
+    fn session_locked(&self) -> Option<bool> {
+        self.state.lock().unwrap().session_locked
     }
     fn declare_user_activity(&self) -> Result<bool, InputError> {
         self.state.lock().unwrap().activity_declarations += 1;

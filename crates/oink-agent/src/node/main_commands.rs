@@ -447,9 +447,13 @@ impl Node {
         }
     }
 
+    /// Whether activity on another device may keep this computer's display awake.
+    /// Behind a lock screen nobody is watching that display, so it stays dark,
+    /// as the mirrored power holds already leave it.
     fn activity_allowed(&self) -> bool {
         self.inner.group.get().is_some_and(|group| !group.applied().paused)
             && self.settings().routing.wake_displays_on_input
+            && self.input_backend().session_locked() != Some(true)
     }
 
     fn routing_status(&self, status: StatusEvent) {
