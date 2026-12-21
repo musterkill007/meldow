@@ -2,12 +2,17 @@
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-zh-CN-dark.png">
-  <img alt="Meldow — Mac 与 Windows 的多设备工作空间" src=".github/assets/banner-zh-CN-light.png" width="860">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/workspace.svg#still">
+    <img src=".github/assets/workspace.svg" alt="一套键盘和鼠标控制两台电脑。指针从 Windows 移到 Mac，再将 Mac 窗口拖到 Windows 扩展屏上。" width="860">
+  </picture>
+</p>
 
-用一套键鼠操作桌上的多台 Mac 和 Windows 电脑。在同一张画布上排列屏幕，跨设备把文件拖进应用，让多台电脑的声音从同一副耳机播放。
+**Mac 和 Windows 共用一套键盘和鼠标。** 指针移过屏幕边缘，键盘输入也跟着切换。<br>
+**Windows 电脑还能当 Mac 的扩展屏。** 把 Mac 窗口拖过去，就能在 Windows 上直接操作。
+
+在同一张画布上排列屏幕，跨设备拖放文件，用一副耳机听多台电脑的声音。
 
 **0.4.0 为独立开发版，Mac 与 Windows 真机验收仍在进行。** 参与共享的设备请使用同一版本。目标平台为搭载 Apple 芯片、运行 macOS 14.2 或更高版本的 Mac，以及运行 Windows 10 22H2（内部版本 19045）或更高版本的 x64 电脑，包括 Windows 11。
 
@@ -20,7 +25,10 @@
 
 ## 将 Mac 桌面扩展到 Windows
 
-在 Mac 的设备列表中找到在线的 Windows 电脑，选择**开启扩展屏**，再把任意多个 Mac 窗口拖到新建的虚拟显示器上。Meldow 只采集这块屏幕，以 H.264 编码并通过 WebRTC 传到 Windows 查看器。查看器内的键鼠操作会传回 Mac。
+- **从 Mac 开启。** 在设备列表中找到在线的 Windows 电脑，选择**开启扩展屏**。
+- **从 Windows 发起。** 先在 Mac 上打开这台 Windows 电脑的设备菜单，选择**允许这台设备发起扩展屏并回传键鼠**。再到 Windows 的设备列表中选择**显示「Mac 名称」的扩展桌面**。
+
+把一个或多个 Mac 窗口拖到新建的虚拟显示器上。Meldow 只采集这块屏幕，以 H.264 编码并通过 WebRTC 传到 Windows 查看器。查看器内的键鼠操作会传回 Mac。
 
 - **跟随窗口**按 Windows 画面区域的物理像素调整分辨率。选择**固定 1080p**可保持分辨率不变。全屏时将指针移到底边即可显示工具栏。
 - 视频按比例缩放，总像素上限为 3840 × 2160，单边最长 4096 像素。目标帧率随显示器刷新率和分辨率调整，最高 240 fps。实际表现取决于硬件与网络。

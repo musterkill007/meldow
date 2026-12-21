@@ -2,12 +2,17 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어**
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-ko-dark.png">
-  <img alt="Meldow — Mac과 Windows를 연결하는 작업 공간" src=".github/assets/banner-ko-light.png" width="860">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/workspace.svg#still">
+    <img src=".github/assets/workspace.svg" alt="키보드와 마우스 한 세트로 두 컴퓨터를 제어합니다. 포인터를 Windows에서 Mac으로 옮긴 뒤 Mac 창을 Windows 화면으로 끌어옵니다." width="860">
+  </picture>
+</p>
 
-키보드와 마우스 한 세트로 여러 대의 Mac과 Windows PC를 제어하세요. 하나의 캔버스에 화면을 배치하고, 다른 기기의 앱에 파일을 끌어다 놓거나 여러 컴퓨터의 소리를 헤드폰 하나로 들을 수 있습니다.
+**Mac과 Windows PC에서 키보드와 마우스 한 세트를 함께 쓰세요.** 포인터를 옆 화면으로 옮기면 키보드 입력도 따라갑니다.<br>
+**Windows PC를 Mac의 확장 디스플레이로 사용할 수도 있습니다.** Mac 창을 끌어다 놓고 Windows에서 바로 조작하세요.
+
+하나의 캔버스에 화면을 배치하고, 기기 간에 파일을 끌어다 놓거나 여러 컴퓨터의 소리를 헤드폰 하나로 들을 수 있습니다.
 
 **0.4.0은 독립적으로 개발 중인 버전입니다.** 실제 Mac과 Windows 기기에서 검증을 진행하고 있습니다. 공유할 모든 기기에서 같은 버전을 사용하세요. 대상 환경은 Apple Silicon Mac(macOS 14.2 이상)과 x64 PC(Windows 10 22H2 빌드 19045 이상 또는 Windows 11)입니다.
 
@@ -20,7 +25,10 @@
 
 ## Mac 데스크탑을 Windows로 확장하기
 
-Mac의 기기 목록에서 온라인 상태인 Windows PC를 찾아 **확장 디스플레이 시작**을 선택하세요. 새 가상 디스플레이로 Mac의 창을 여러 개 옮길 수 있습니다. Meldow는 이 화면만 캡처해 H.264로 인코딩한 뒤 WebRTC를 통해 Windows 뷰어로 전송합니다. 뷰어에서 키보드와 마우스를 조작하면 입력이 Mac으로 전달됩니다.
+- **Mac에서 시작하기.** 기기 목록에서 온라인 상태인 Windows PC를 찾아 **확장 디스플레이 시작**을 선택하세요.
+- **Windows에서 시작하기.** 먼저 Mac에서 해당 Windows PC의 기기 메뉴를 열고 **이 기기의 확장 화면 요청 및 입력 허용**을 선택하세요. 그런 다음 Windows의 기기 목록에서 **「Mac 이름」의 확장 데스크톱 표시**를 선택하세요.
+
+Mac 창을 하나 이상 새 가상 디스플레이로 끌어다 놓으세요. Meldow는 이 화면만 캡처해 H.264로 인코딩한 뒤 WebRTC를 통해 Windows 뷰어로 전송합니다. 뷰어에서 키보드와 마우스를 조작하면 입력이 Mac으로 전달됩니다.
 
 - **창에 맞춤**을 선택하면 뷰어의 표시 영역에 맞춰 실제 픽셀 단위로 해상도가 조정됩니다. **1080p 고정**을 선택할 수도 있습니다. 전체 화면에서 포인터를 아래쪽 가장자리로 옮기면 도구 막대가 나타납니다.
 - 화면 비율을 유지하면서 전체 픽셀 수가 3840 × 2160 이하, 각 변이 4096픽셀 이하가 되도록 조정합니다. 목표 프레임 속도는 주사율과 해상도에 따라 최대 240 fps까지 조정됩니다. 실제 성능은 하드웨어와 네트워크 환경에 따라 달라집니다.

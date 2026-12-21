@@ -2,12 +2,17 @@
 
 **English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
-  <img alt="Meldow — a shared workspace for Mac and Windows" src=".github/assets/banner-light.png" width="860">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/workspace.svg#still">
+    <img src=".github/assets/workspace.svg" alt="One keyboard and mouse control both computers. The pointer crosses from Windows to the Mac and drags a Mac window onto the Windows screen." width="860">
+  </picture>
+</p>
 
-Use one keyboard and mouse across a desk full of Macs and Windows PCs. Place their displays on one canvas, drag files between apps and listen to several computers through one pair of headphones.
+**Share one keyboard and mouse across Mac and Windows.** Move the pointer to the next screen to switch computers.<br>
+**Use your Windows PC as a second display for your Mac.** Drag a Mac window onto the PC and control it from there.
+
+Arrange displays on one canvas, drag files between computers and listen to several devices through one pair of headphones.
 
 **0.4.0 is an independent development build.** Testing on physical Mac and Windows devices is still in progress. Use matching builds on all participating computers. Target systems are Apple silicon Macs running macOS 14.2 or later and x64 PCs running Windows 10 22H2 (build 19045) or later, including Windows 11.
 
@@ -20,7 +25,10 @@ Use one keyboard and mouse across a desk full of Macs and Windows PCs. Place the
 
 ## Extend a Mac desktop to Windows
 
-On the Mac, choose **Open extended display** for an online Windows PC. Drag Mac windows onto the new virtual display. Only that display is captured and sent to the Windows viewer using H.264 over WebRTC. Keyboard and pointer input in the viewer returns to the Mac.
+- **Start from the Mac.** In the device list, find an online Windows PC and select **Open extended display**.
+- **Start from Windows.** On the Mac, open the PC’s device menu and select **Allow display requests and input from this device**. Then select **Show the extended desktop from [Mac name]** in the Windows device list.
+
+Drag one or more Mac windows onto the new virtual display. Meldow captures only that display, encodes it in H.264 and streams it to the Windows viewer over WebRTC. The viewer sends keyboard and mouse input back to the Mac.
 
 - **Follow window** uses the viewer’s physical pixel dimensions. **Fixed 1080p** keeps the resolution steady. In full screen, move to the bottom edge for the toolbar.
 - The encoder scales the picture proportionally to fit a 3840 × 2160 pixel budget, with a 4096-pixel limit per side. Its target rate follows the monitor and resolution, up to 240 fps. Actual performance depends on the hardware and network.
