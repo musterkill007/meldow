@@ -210,6 +210,8 @@ class LocalMacApp(unittest.TestCase):
             self.assertIsNone(channel({**policy, 'mac': {**policy['mac'], 'enabled': False}}))
             self.assertEqual(channel(enabled), (
                 f"https://updates.example/mac/v1/{policy['mac']['epoch']}/stable/appcast.xml", key))
+            self.assertEqual(channel({**enabled, 'feed_origin': 'https://example.github.io/meldow'})[0],
+                             f"https://example.github.io/meldow/mac/v1/{policy['mac']['epoch']}/stable/appcast.xml")
             for field, value in [('sparkle_archive_sha256', '0' * 64), ('enabled', 'yes')]:
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'pinned Sparkle'):
                     channel({**policy, 'mac': {**policy['mac'], field: value}})

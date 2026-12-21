@@ -57,7 +57,18 @@ impl Config {
         let raw = self.feed_origin.as_deref().ok_or(Error::NotConfigured)?;
         let url = url::Url::parse(raw).map_err(|_| Error::NotConfigured)?;
         let host = url.domain().ok_or(Error::NotConfigured)?;
-        if raw != format!("https://{host}")
+        // The feed has a host of its own, or it is the project site that
+        // GitHub Pages serves one directory below the account's host.
+        let path = match url.path() {
+            "/" => "",
+            path => path,
+        };
+        let directory = path.strip_prefix('/').unwrap_or_default();
+        if raw != format!("https://{host}{path}")
+            || matches!(directory, "." | "..")
+            || !directory
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
             || !host.contains('.')
             || host.ends_with('.')
             || host.ends_with(".hachiwii.com")
@@ -206,7 +217,14 @@ mod tests {
             ("feed_origin", "https://updates.oink.hachiwii.com".into()),
             ("feed_origin", "http://updates.example.test".into()),
             ("feed_origin", "https://user@updates.example.test".into()),
-            ("feed_origin", "https://updates.example.test/path".into()),
+            ("feed_origin", "https://updates.example.test/".into()),
+            ("feed_origin", "https://updates.example.test/meldow/".into()),
+            ("feed_origin", "https://updates.example.test/meldow/feed".into()),
+            ("feed_origin", "https://updates.example.test/meldow?feed".into()),
+            ("feed_origin", "https://updates.example.test/meldow#feed".into()),
+            ("feed_origin", "https://updates.example.test/a/../meldow".into()),
+            ("feed_origin", "https://updates.example.test/%6Deldow".into()),
+            ("feed_origin", "https://updates.example.test:443/meldow".into()),
             ("repository", "oinkvm/oink".into()),
             ("repository", serde_json::Value::Null),
             ("product", "com.hachiwii.oink".into()),
@@ -218,6 +236,18 @@ mod tests {
             assert!(matches!(windows_release(&raw), Err(Error::NotConfigured)));
             assert_eq!(local_configured(&raw).is_ok(), name != "product");
         }
+    }
+    #[test]
+    fn project_site_one_directory_below_its_host_is_a_complete_origin() {
+        let mut config = configured_fixture();
+        config["feed_origin"] = "https://example.github.io/meldow".into();
+        config["mac"]["enabled"] = true.into();
+        config["mac"]["public_key"] = STANDARD.encode([1; 32]).into();
+        config["windows"][0]["enabled"] = true.into();
+        config["windows"][0]["public_key"] = STANDARD.encode([2; 32]).into();
+        let raw = serde_json::to_vec(&config).unwrap();
+        assert!(mac_configured(&raw).is_ok());
+        assert_eq!(windows_release(&raw).unwrap().1, "https://example.github.io/meldow");
     }
     #[test]
     fn local_packages_keep_pins_without_enabling_or_requiring_a_feed_key() {

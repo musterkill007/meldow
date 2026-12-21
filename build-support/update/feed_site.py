@@ -21,7 +21,15 @@ MELDOW = 'urn:meldow:workspace:update:1'
 
 
 def cname():
-    return (feed.base().removeprefix('https://').removesuffix('/') + '\n').encode('ascii')
+    """The site's own domain. A project site below a github.io path has none."""
+    host = feed.base().removeprefix('https://').removesuffix('/')
+    return None if '/' in host else (host + '\n').encode('ascii')
+
+
+def write_cname(site):
+    domain = cname()
+    if domain:
+        feed.write(site / 'CNAME', domain)
 
 
 def files(folder):
@@ -209,7 +217,7 @@ def merge(state, proposal_dir, output, expected_revision):
     # boundary; untouched platforms and HTTPS readback need only exact digests.
     verify_all(output, packages=platform == 'windows', signatures=platform == 'mac',
                verified_mac_files=old['files'] if platform == 'mac' else None)
-    feed.write(output / 'site/CNAME', cname())
+    write_cname(output / 'site')
     feed.write(output / 'site/heartbeat.json', {'schema': 1, 'revision': reg['revision'],
                'checked_at': feed.iso(int(feed.dt.datetime.now(feed.dt.timezone.utc).timestamp()))})
 
@@ -247,14 +255,14 @@ def verify_absent(reg, platforms=PLATFORMS):
 
 def initialize(output):
     """Prepare data locally; the user creates/pushes the data branch separately."""
-    domain = cname()
+    feed.base()
     output.mkdir(parents=True, exist_ok=False)
     feed.write(output / 'registry.json', {
         'schema': 1, 'revision': 0,
         'platforms': {p: {'enabled': False, 'revision': 0, 'files': {}} for p in PLATFORMS},
         'feeds': {'meldow-win-1': {c: {'records': [], 'last_allocated': 0, 'manifest_sha256': None}
                                  for c in ('stable', 'beta')}}})
-    feed.write(output / 'site/CNAME', domain)
+    write_cname(output / 'site')
     feed.write(output / 'site/index.html', b'<!doctype html><title>Meldow updates</title><p>Meldow update feeds.</p>\n')
 
 

@@ -187,13 +187,16 @@ def repository(config):
 
 
 def origin(config):
+    """A host of its own, or the project site that GitHub Pages serves below the repository name."""
     value = config.get('feed_origin')
     require(isinstance(value, str) and value.startswith('https://'), 'origin_unconfigured')
-    host = value.removeprefix('https://')
+    host, slash, path = value.removeprefix('https://').partition('/')
     require('.' in host and len(host) <= 253 and host != 'hachiwii.com' and not host.endswith('.hachiwii.com')
             and not host.rsplit('.', 1)[-1].isdigit()
             and all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
                     for label in host.split('.')), 'origin_unconfigured')
+    require(not slash or (re.fullmatch(r'[A-Za-z0-9._-]+', path) and path not in ('.', '..')),
+            'origin_unconfigured')
     return value
 
 

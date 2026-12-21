@@ -52,6 +52,16 @@ class SetupTests(unittest.TestCase):
             feed_site.verify_all(output)
             with self.assertRaises(FileExistsError): feed_site.initialize(output)
 
+    @patch.object(feed_site.feed, 'base', return_value='https://example.github.io/meldow/')
+    def test_project_site_has_no_domain_of_its_own_to_declare(self, _base):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'state'
+            feed_site.initialize(output)
+            self.assertEqual(set(feed_site.files(output / 'site')), {'index.html'})
+            landing = Path(tmp) / 'landing'
+            feed_site.bootstrap(output, landing)
+            self.assertEqual(set(feed_site.files(landing)), {'index.html'})
+
     def test_secret_only_uses_stdin_and_public_write_follows_success(self):
         for succeeds in (False, True):
             with self.subTest(succeeds=succeeds), tempfile.TemporaryDirectory() as tmp:

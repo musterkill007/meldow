@@ -34,15 +34,24 @@ class MeldowTrustTests(unittest.TestCase):
                 feed.repository({'repository': value})
         for value in (None, 'http://example.test', 'https://updates.oink.hachiwii.com', 'https://hachiwii.com',
                       'https://example.test/', 'https://host.test:443', 'https://user@host.test', 'https://127.0.0.1',
-                      'https://host.test?x', 'https://localhost', 'https://example.test.', 'https://host..test'):
+                      'https://host.test?x', 'https://localhost', 'https://example.test.', 'https://host..test',
+                      'https://example.test/meldow/', 'https://example.test/meldow/feed', 'https://example.test/..',
+                      'https://example.test/meldow?x', 'https://example.test/meldow#x', 'https://example.test/mel dow',
+                      'https://example.test/%6Deldow', 'https://example.test:443/meldow'):
             with self.subTest(origin=value), self.assertRaises(ValueError):
                 feed.origin({'feed_origin': value})
+        # GitHub Pages serves a project site one directory below the account's host.
+        for value in ('https://updates.example.test', 'https://example.github.io/meldow'):
+            self.assertEqual(feed.origin({'feed_origin': value}), value)
         with patch.object(feed, 'read', return_value={'schema': 1, 'product': 'com.hachiwii.oink'}), \
                 self.assertRaisesRegex(ValueError, 'trust_schema'):
             feed.configuration()
         with patch.object(feed, 'configuration', return_value={
                 'repository': 'example/meldow', 'feed_origin': 'https://updates.example.test'}):
             self.assertEqual(feed.base(), 'https://updates.example.test/')
+        with patch.object(feed, 'configuration', return_value={
+                'repository': 'example/meldow', 'feed_origin': 'https://example.github.io/meldow'}):
+            self.assertEqual(feed.base(), 'https://example.github.io/meldow/')
 
 
 class OpenSSLToolTests(unittest.TestCase):
