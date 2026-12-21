@@ -222,11 +222,16 @@ def merge(state, proposal_dir, output, expected_revision):
                'checked_at': feed.iso(int(feed.dt.datetime.now(feed.dt.timezone.utc).timestamp()))})
 
 
-def verify_public(state, platform=None):
+def verify_public(state, platform=None, previous=None):
     if platform is None:
         verify_all(state, signatures=False)
     else:
         verify_platform(state, platform, feed.trust(platform), signatures=False)
+    if previous is not None:
+        import readback
+        expected = public_files(state, platform)
+        readback.verify(expected, public_files(previous, platform))
+        return
     for path, raw in files(state / 'site').items():
         if platform is not None and not path.startswith(platform + '/'):
             continue
@@ -234,23 +239,35 @@ def verify_public(state, platform=None):
     verify_absent(state_info(state), PLATFORMS if platform is None else (platform,))
 
 
+def absent_paths(reg, platforms=PLATFORMS):
+    return [f'{platform}/v1/{epoch}/{channel}/{filename}'
+            for platform, epoch, filename in (('mac', 'meldow-mac-1', 'appcast.xml'),
+                                              ('windows', 'meldow-win-1', 'manifest.json'))
+            if platform in platforms and not reg['platforms'][platform]['enabled']
+            for channel in ('stable', 'beta')]
+
+
+def public_files(state, platform=None):
+    result = {path: raw for path, raw in files(state / 'site').items()
+              if platform is None or path.startswith(platform + '/')}
+    for path in absent_paths(state_info(state), PLATFORMS if platform is None else (platform,)):
+        result[path] = None
+    return result
+
+
 def verify_absent(reg, platforms=PLATFORMS):
     # A successful rollback must also remove a newly introduced platform prefix.
     import urllib.error
-    for platform in platforms:
-        if not reg['platforms'][platform]['enabled']:
-            epoch = 'meldow-mac-1' if platform == 'mac' else 'meldow-win-1'
-            filename = 'appcast.xml' if platform == 'mac' else 'manifest.json'
-            for channel in ('stable', 'beta'):
-                try:
-                    feed.download(f'{feed.base()}{platform}/v1/{epoch}/{channel}/{filename}', feed.MAX_FEED, False, True)
-                except urllib.error.HTTPError as error:
-                    try:
-                        feed.require(error.code == 404, 'disabled_feed_status')
-                    finally:
-                        error.close()
-                else:
-                    raise ValueError('disabled_feed_present')
+    for path in absent_paths(reg, platforms):
+        try:
+            feed.download(feed.base() + path, feed.MAX_FEED, False, True)
+        except urllib.error.HTTPError as error:
+            try:
+                feed.require(error.code == 404, 'disabled_feed_status')
+            finally:
+                error.close()
+        else:
+            raise ValueError('disabled_feed_present')
 
 
 def initialize(output):
