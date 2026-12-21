@@ -2,40 +2,96 @@
 
 ## English
 
-Meldow 0.4.0 is an independent development build. Testing on physical Macs and Windows PCs is in progress.
+Meldow puts the displays of several computers on one canvas, to be used with one keyboard and mouse. This is the first public release.
 
-- Before installing, back up the previous installer and a copy of the app separately. Keep its pairing data. If asked to replace an app of the same name, including Meldow.app, cancel and choose a separate test location or test computer.
-- Quit the previous app before switching. Pair the devices in your group again and review the permissions requested on each computer.
-- Arrange displays on one canvas and use one keyboard and mouse across multiple computers. Switch layouts, share the clipboard, drag files between apps and route audio from several devices to one output.
+- Switch layouts, share the clipboard, drag files between apps and route audio from several devices to one output.
 - On a Mac, open an extended display for an online Windows PC. The Windows viewer can follow the window size, stay at 1080p or go full screen. Each device can join one display session at a time.
-- To roll back, stop the extended display, quit this build on all devices and reopen the previous build.
+- Install the same version on every computer of a group.
+
+### Mac (Apple silicon, macOS 14.2 or later)
+
+1. Download the file whose name ends in `macos-arm64.zip`, unzip it and move `Meldow.app` to Applications.
+2. Meldow is signed with the project's own certificate and Apple has not notarized it, so macOS blocks the first start. Open the app once, then choose Open Anyway in System Settings under Privacy & Security. Or clear the download mark in Terminal:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Meldow.app
+   ```
+
+3. Turn on Meldow in Privacy & Security under Accessibility. The extended display also needs Screen Recording. Sending this Mac's sound to another computer needs System Audio Recording, which Meldow asks for in its settings under Permissions.
+
+### Windows (x64)
+
+1. Download the file whose name ends in `windows-x64.msi` and open it.
+2. The installer carries no publisher signature. In the SmartScreen window, choose More info and then Run anyway.
 
 ## 简体中文
 
-Meldow 0.4.0 独立开发版 · Mac 与 Windows 真机验收进行中。
+Meldow 把多台电脑的屏幕排在同一张画布上，用一套键鼠操作。这是第一个公开版本。
 
-- 安装前，将旧版安装包和应用副本备份到独立位置，保留配对数据。若系统提示替换同名的 Meldow.app 或其他同名应用，请取消，改用独立的测试位置或测试机。
-- 正式切换前退出旧版应用。首次使用需在组内设备上重新配对，逐台检查本版所需的系统权限。
-- 在同一张画布上排列屏幕，用一套键鼠操作多台电脑。可以切换布局、共享剪贴板、跨应用拖放文件，并将多台设备的声音转发到同一个音频出口。
+- 切换布局、共享剪贴板、跨应用拖放文件，并将多台设备的声音转发到同一个音频出口。
 - 在 Mac 上为在线的 Windows 电脑开启扩展屏。Windows 查看器可跟随窗口、固定 1080p 或全屏显示。每台设备同时只能参与一个扩展屏会话。
-- 回退时先停止扩展屏，在各台设备上退出本版，再打开旧版。
+- 同一组内的每台电脑请安装同一个版本。
+
+### Mac（Apple 芯片，macOS 14.2 或更高版本）
+
+1. 下载文件名以 `macos-arm64.zip` 结尾的文件，解压后把 `Meldow.app` 移到「应用程序」。
+2. Meldow 使用项目自己的证书签名，未经 Apple 公证，macOS 会拦截第一次启动。先打开一次应用，再到「系统设置」的「隐私与安全性」中点「仍要打开」。也可以在终端清除下载标记：
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Meldow.app
+   ```
+
+3. 在「隐私与安全性」的「辅助功能」中开启 Meldow。使用扩展屏还需要开启「屏幕录制」。把这台 Mac 的声音转发到其他电脑还需要「系统音频录制」，在 Meldow 的「设置」›「权限」中授权。
+
+### Windows（x64）
+
+1. 下载文件名以 `windows-x64.msi` 结尾的文件并打开。
+2. 安装包没有发布者签名。在 SmartScreen 窗口中点「更多信息」，再点「仍要运行」。
 
 ## 日本語
 
-Meldow 0.4.0 は独自に開発中のバージョンです。Mac と Windows の実機で検証を進めています。
+Meldow は複数のコンピューターの画面を 1 枚のキャンバスに並べ、1 組のキーボードとマウスで操作できるようにします。今回が最初の公開バージョンです。
 
-- インストール前に以前のインストーラとアプリのコピーを別の場所に保存し、ペアリング情報を残してください。同名の Meldow.app などの置き換えを求められたらキャンセルし、別の場所かテスト用のコンピューターを使用してください。
-- 切り替える前に以前のアプリを終了します。グループ内のデバイスを再度ペアリングし、各デバイスで必要な権限を確認してください。
-- 1 枚のキャンバスに画面を配置し、1 組のキーボードとマウスで複数のデバイスを操作できます。レイアウトの切り替え、クリップボードの共有、アプリ間のファイルのドラッグ＆ドロップ、複数のデバイスから 1 つの出力先への音声転送に対応します。
+- レイアウトの切り替え、クリップボードの共有、アプリ間のファイルのドラッグ＆ドロップ、複数のデバイスから 1 つの出力先への音声転送に対応します。
 - Mac でオンラインの Windows PC を選んで拡張ディスプレイを開始します。Windows のビューアではウインドウに合わせた表示、1080p 固定、フルスクリーンを選べます。同時に使える拡張セッションは各デバイス 1 つです。
-- 元に戻すには、拡張ディスプレイを停止し、すべてのデバイスでこのバージョンを終了してから以前のアプリを起動します。
+- 同じグループのコンピューターには同じバージョンをインストールしてください。
+
+### Mac（Apple シリコン、macOS 14.2 以降）
+
+1. 名前が `macos-arm64.zip` で終わるファイルをダウンロードして展開し、`Meldow.app` を「アプリケーション」に移動します。
+2. Meldow はプロジェクト独自の証明書で署名されており、Apple の公証を受けていないため、初回の起動は macOS にブロックされます。アプリを一度開いてから、「システム設定」の「プライバシーとセキュリティ」で「このまま開く」を選びます。ターミナルでダウンロードの印を消すこともできます。
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Meldow.app
+   ```
+
+3. 「プライバシーとセキュリティ」の「アクセシビリティ」で Meldow をオンにします。拡張ディスプレイには「画面収録」も必要です。この Mac の音声をほかのコンピューターに送るには「システムオーディオの録音」が必要で、Meldow の「設定」›「権限」で許可します。
+
+### Windows（x64）
+
+1. 名前が `windows-x64.msi` で終わるファイルをダウンロードして開きます。
+2. インストーラには発行元の署名がありません。SmartScreen のウインドウで「詳細情報」を選び、「実行」を選びます。
 
 ## 한국어
 
-Meldow 0.4.0은 독립적으로 개발 중인 버전입니다. 실제 Mac과 Windows 기기에서 검증을 진행하고 있습니다.
+Meldow는 여러 컴퓨터의 화면을 하나의 캔버스에 배치하고 키보드와 마우스 한 세트로 제어합니다. 첫 공개 버전입니다.
 
-- 설치 전에 기존 설치 파일과 앱 사본을 별도 위치에 백업하고 페어링 데이터를 보관하세요. 이름이 같은 Meldow.app 등의 앱을 교체할지 묻는 메시지가 표시되면 취소하고 별도의 테스트 위치나 테스트용 컴퓨터를 사용하세요.
-- 버전을 전환하기 전에 기존 앱을 종료하세요. 그룹의 기기를 다시 페어링하고 기기마다 필요한 권한을 확인하세요.
-- 하나의 캔버스에 화면을 배치하고 키보드와 마우스 한 세트로 여러 컴퓨터를 제어하세요. 레이아웃 전환, 클립보드 공유, 앱 간 파일 끌어다 놓기, 여러 기기의 오디오를 한 기기로 보내는 기능을 사용할 수 있습니다.
+- 레이아웃 전환, 클립보드 공유, 앱 간 파일 끌어다 놓기, 여러 기기의 오디오를 한 기기로 보내는 기능을 사용할 수 있습니다.
 - Mac에서 온라인 상태인 Windows PC를 선택해 확장 디스플레이를 시작하세요. Windows 뷰어에서 창에 맞춤, 1080p 고정, 전체 화면을 선택할 수 있습니다. 기기당 확장 디스플레이 세션은 한 번에 하나만 지원합니다.
-- 이전 버전으로 돌아가려면 확장 디스플레이를 중지하고 모든 기기에서 이 버전을 종료한 뒤 기존 앱을 여세요.
+- 같은 그룹의 모든 컴퓨터에 같은 버전을 설치하세요.
+
+### Mac(Apple Silicon, macOS 14.2 이상)
+
+1. 이름이 `macos-arm64.zip`으로 끝나는 파일을 다운로드해 압축을 풀고 `Meldow.app`을 응용 프로그램 폴더로 옮기세요.
+2. Meldow는 프로젝트 자체 인증서로 서명되었고 Apple의 공증을 받지 않았으므로 macOS가 첫 실행을 차단합니다. 앱을 한 번 연 다음 시스템 설정의 개인정보 보호 및 보안에서 "그래도 열기"를 선택하세요. 터미널에서 다운로드 표시를 지워도 됩니다.
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Meldow.app
+   ```
+
+3. 개인정보 보호 및 보안의 손쉬운 사용에서 Meldow를 켜세요. 확장 디스플레이에는 화면 기록도 필요합니다. 이 Mac의 소리를 다른 컴퓨터로 보내려면 시스템 오디오 녹음이 필요하며, Meldow의 설정 › 권한에서 허용하세요.
+
+### Windows(x64)
+
+1. 이름이 `windows-x64.msi`로 끝나는 파일을 다운로드해 여세요.
+2. 설치 프로그램에 게시자 서명이 없습니다. SmartScreen 창에서 "추가 정보"를 선택한 다음 "실행"을 선택하세요.
