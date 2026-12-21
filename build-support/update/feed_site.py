@@ -107,8 +107,10 @@ def verify_platform(state, platform, config, packages=False, signatures=True, ve
         verified = set()
         for path, record in slot['catalog'].items():
             match = re.fullmatch(r'mac/v1/meldow-mac-1/(stable|beta)/appcast.xml', path)
+            # The signer checked the package against the certificate of its
+            # day. A later change of certificate leaves this entry valid.
             feed.require(match and record['architecture'] == 'arm64' and
-                         record['developer_id_verified'] is True and record['notarized'] is True and
+                         re.fullmatch('[0-9A-F]{40}', record['signing_certificate_sha1']) and
                          record['qualified_build'] == record['build'], 'mac_qualification')
             raw = (state / 'site' / path).read_bytes()
             entries = appcast(raw, config, match[1], signatures and actual[path] != (verified_files or {}).get(path) and raw not in verified)

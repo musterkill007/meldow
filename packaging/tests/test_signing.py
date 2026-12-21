@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -10,16 +12,29 @@ SPEC.loader.exec_module(S)
 
 
 class MacSigning(unittest.TestCase):
-    def test_published_app_uses_one_gatekeeper_assessment_and_one_team_read(self):
-        results = [subprocess.CompletedProcess([],0,'',''),
-                   subprocess.CompletedProcess([],0,'','TeamIdentifier=TESTTEAM01\n')]
-        with patch.object(S, 'private_run', side_effect=results) as run:
-            S.verify_published_app(Path('Meldow.app'), 'TESTTEAM01')
-            self.assertEqual(run.call_args_list, [
-                unittest.mock.call('spctl','-a','-t','exec',Path('Meldow.app')),
-                unittest.mock.call('codesign','-dvv',Path('Meldow.app'))])
-        with patch.object(S, 'private_run', return_value=subprocess.CompletedProcess([],0,'','TeamIdentifier=OTHER\n')):
-            with self.assertRaisesRegex(RuntimeError, 'Team ID'): S.verify_published_app(Path('Meldow.app'), 'TESTTEAM01')
+    def test_published_app_must_satisfy_the_project_certificate_requirement(self):
+        with patch.object(S, 'private_run') as run:
+            S.verify_published_app(Path('Meldow.app'), 'org.example.meldow', 'AB' * 20)
+            # Gatekeeper is not asked: it rejects every self-signed app.
+            run.assert_called_once_with(
+                'codesign', '--verify', '--strict', '--deep', '-R',
+                '=identifier "org.example.meldow" and certificate leaf = H"' + 'ab' * 20 + '"', Path('Meldow.app'))
+            run.reset_mock()
+            for fingerprint in ('', 'AB' * 19, 'AB' * 20 + '" or anchor apple'):
+                with self.subTest(fingerprint=fingerprint), self.assertRaisesRegex(ValueError, 'fingerprint'):
+                    S.verify_published_app(Path('Meldow.app'), 'org.example.meldow', fingerprint)
+            run.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS codesign and clang')
+    def test_requirement_tells_an_adhoc_image_from_one_of_the_certificate(self):
+        with tempfile.TemporaryDirectory(suffix='.noindex') as tmp:
+            image = Path(tmp) / 'image'
+            subprocess.run(['xcrun', 'clang', '-arch', 'arm64', '-x', 'c', '-', '-o', image],
+                           input=b'int main(void) { return 0; }\n', check=True)
+            subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', '--identifier', 'org.example.meldow', image],
+                           check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, 'codesign operation failed'):
+                S.verify_published_app(image, 'org.example.meldow', 'AB' * 20)
 
     def test_ticket_service_wait_preserves_stapled_app_and_rechecks_validation(self):
         results = [subprocess.CompletedProcess([], code, '', '') for code in [0, 68, 0]]

@@ -20,29 +20,30 @@ TREE = 'b' * 64
 NOTES = {'en':'Test update', 'zh-Hans':'测试更新', 'ja':'テスト', 'ko':'테스트', 'es-MX':'Prueba'}
 
 
-@patch.dict(os.environ, MELDOW_APPLE_TEAM_ID="ABCDE12345")
 class MacReleaseTests(unittest.TestCase):
     def record(self):
         asset = dict(name='Meldow-0.1.1-macos-arm64.zip', size=20, sha256='c'*64)
         common = dict(version='0.1.1', build=30, built_commit=COMMIT, source_tree_sha256=TREE)
-        mac = dict(**common, product='Meldow', source_commit=None, team_id='ABCDE12345', notarized=True,
-                   notarization={k:dict(status='Accepted',stapled=True) for k in ['app','dmg']},
-                   launch_smoke=dict(status='passed',signed=True,seconds=10),
+        mac = dict(**common, product='Meldow', source_commit=None, distribution='public', signing='self-signed',
+                   signing_certificate_sha1=M.CERTIFICATE, notarized=False, update_policy='sparkle',
                    sparkle=dict(public_key_configured=True), artifacts=[asset])
         return dict(schema=1, product='Meldow', **common, platforms=dict(macos=mac), artifacts=[asset])
 
-    def test_only_bound_notarized_signed_smoked_stable_releases_can_be_signed(self):
+    def test_only_bound_stable_releases_under_the_project_certificate_can_be_signed(self):
+        self.assertEqual(M.CERTIFICATE, M.IDENTITY['macos']['signing_certificate_sha1'])
+        self.assertRegex(M.CERTIFICATE, '^[0-9A-F]{40}$')
         record = self.record()
         notes = dict(channel='stable', severity='normal', notes=NOTES)
         self.assertEqual(M.validate_release(record, notes, 'v0.1.1', COMMIT, TREE)['name'], record['artifacts'][0]['name'])
         for path, value in [(('built_commit',),'d'*40), (('source_tree_sha256',),'d'*64),
-                            (('platforms','macos','notarized'),False),
-                            (('platforms','macos','team_id'),'893V37X2CW'),
+                            (('platforms','macos','signing_certificate_sha1'),'C'*40),
+                            (('platforms','macos','signing'),'ad-hoc'),
+                            (('platforms','macos','distribution'),'local-test'),
+                            (('platforms','macos','notarized'),True),
+                            (('platforms','macos','update_policy'),'disabled'),
                             (('platforms','macos','product'),'Oink'),
                             (('platforms','macos','mac_update_test_feed'),True),
                             (('platforms','macos','source_commit'),COMMIT),
-                            (('platforms','macos','launch_smoke','signed'),False),
-                            (('platforms','macos','notarization','app','stapled'),False),
                             (('platforms','macos','sparkle','public_key_configured'),False)]:
             bad = copy.deepcopy(record); slot = bad
             for k in path[:-1]: slot = slot[k]

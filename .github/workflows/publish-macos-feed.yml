@@ -38,8 +38,6 @@ jobs:
     if: needs.gate.outputs.enabled == 'true'
     runs-on: macos-15
     environment: release
-    env:
-      MELDOW_APPLE_TEAM_ID: ${{ vars.MELDOW_APPLE_TEAM_ID }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -63,12 +61,6 @@ jobs:
         run: |
           echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
           "$(brew --prefix openssl@3)/bin/openssl" version | grep '^OpenSSL 3\.'
-      - name: Use TCP for Apple ticket delivery on hosted Macs
-        if: runner.environment == 'github-hosted'
-        run: |
-          # Same CloudKit HTTP/3 workaround as package signing; this VM only.
-          echo 'block return out quick proto udp from any to any port 443' | sudo pfctl -f -
-          sudo pfctl -E
       - name: Verify published source/native package; sign archive and stable appcast
         id: sign
         env:

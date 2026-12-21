@@ -60,14 +60,14 @@ def verify_signature(path, team):
         raise RuntimeError('Developer ID, hardened runtime, Team ID and secure timestamp verification failed')
 
 
-def verify_published_app(app, team):
-    # Gatekeeper validates the downloaded app's Developer ID signature and
-    # notarization. Read its signer once for our fixed Team ID requirement;
-    # repeating strict codesign/stapler validation here adds no trust.
-    private_run('spctl', '-a', '-t', 'exec', app)
-    details = private_run('codesign', '-dvv', app).stderr
-    if f'TeamIdentifier={team}' not in details:
-        raise RuntimeError('Published app Team ID mismatch')
+def verify_published_app(app, identifier, fingerprint):
+    # A release carries the project's self-signed certificate. macOS stores
+    # this requirement with each privacy grant, so an update signed otherwise
+    # would lose the grants of every Mac that installs it.
+    if not re.fullmatch('[0-9A-Fa-f]{40}', fingerprint):
+        raise ValueError('signing fingerprint must be a SHA1 certificate fingerprint')
+    requirement = f'=identifier "{identifier}" and certificate leaf = H"{fingerprint.lower()}"'
+    private_run('codesign', '--verify', '--strict', '--deep', '-R', requirement, app)
 
 
 def ticket_operation(operation, path, timeout=120):

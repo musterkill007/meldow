@@ -84,7 +84,7 @@ class SourceArchive(unittest.TestCase):
 
     def test_release_binds_real_source_without_changing_either_updater_input(self):
         downloads = self.home / 'downloads'
-        for platform, suffixes in [('macos', ['.zip', '.dmg']), ('windows', ['.msi'])]:
+        for platform, suffixes in [('macos', ['.zip']), ('windows', ['.msi'])]:
             path = downloads / platform
             path.mkdir(parents=True)
             artifacts = []
@@ -96,13 +96,12 @@ class SourceArchive(unittest.TestCase):
                           source_commit=None, built_commit=COMMIT, artifacts=artifacts,
                           reporting=dict(configured=False, report_sent=False, version=VERSION, build=32))
             if platform == 'macos':
-                record.update(notarized=True, team_id='ABCDE12345', sparkle=dict(public_key_configured=True),
-                              launch_smoke=dict(status='passed', seconds=10, signed=True),
-                              notarization={k: dict(status='Accepted', stapled=True) for k in ('app', 'dmg')})
+                record.update(distribution='public', signing='self-signed', notarized=False, update_policy='sparkle',
+                              signing_certificate_sha1=mac_release.CERTIFICATE, sparkle=dict(public_key_configured=True))
             (path / f'release-{platform}.json').write_text(json.dumps(record))
         with patch.object(S, 'export', partial(S.export, root=self.root)), \
                 patch.object(S, 'committed_files', return_value=self.blobs), \
-                patch.object(public_release, 'IDENTITY', dict(name='Meldow', version=VERSION)), \
+                patch.object(public_release, 'IDENTITY', {**public_release.IDENTITY, 'version': VERSION}), \
                 patch.object(public_release, 'source_tree_sha256', return_value=self.tree):
             files = public_release.assemble(downloads, self.output, 32, COMMIT)
             self.assertEqual(public_release.release_files(self.output, COMMIT), files)
@@ -110,9 +109,8 @@ class SourceArchive(unittest.TestCase):
         tag = 'v' + VERSION
         release = json.loads((self.output / 'release.json').read_bytes())
         annotations = dict(channel='stable', severity='normal', notes={'en':'Test', 'zh-Hans':'测试'})
-        with patch.object(mac_release, 'macos_team_id', return_value='ABCDE12345'):
-            archive = mac_release.validate_release(release, annotations, tag, COMMIT, self.tree)
-            self.assertEqual(archive['name'], 'Meldow-macos.zip')
+        archive = mac_release.validate_release(release, annotations, tag, COMMIT, self.tree)
+        self.assertEqual(archive['name'], 'Meldow-macos.zip')
         spec = importlib.util.spec_from_file_location('win_published', ROOT / 'build-support/update/windows-published.py')
         win = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(win)

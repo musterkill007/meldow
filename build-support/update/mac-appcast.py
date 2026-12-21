@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline operator hook using the pinned official Sparkle tools and Keychain.
 
-Never generates a key. Run only on approved, notarized final arm64 archives.
+Never generates a key. Run only on approved final arm64 archives.
 The caller supplies the public Sparkle distribution archive and a directory of
 approved archives/current appcast; only the named new build is added.
 """

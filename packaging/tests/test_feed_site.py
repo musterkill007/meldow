@@ -93,8 +93,8 @@ class SiteTests(unittest.TestCase):
 <meldow:releaseNotes>{{"en":"Test update","zh-Hans":"测试更新"}}</meldow:releaseNotes>
 </item></channel></rss>'''.encode()
         raw = xml + f'<!-- sparkle-signatures:\nedSignature: {feed.sign(xml,EPOCH["epoch"],PUB)}\nlength: {len(xml)}\n-->\n'.encode()
-        record = {'architecture': 'arm64', 'build': build, 'qualified_build': build, 'developer_id_verified': True,
-                  'notarized': True, 'sha256': feed.digest(package), 'url': url, 'length': len(package), 'version': f'1.0.{build}'}
+        record = {'architecture': 'arm64', 'build': build, 'qualified_build': build, 'signing_certificate_sha1': 'AB' * 20,
+                  'sha256': feed.digest(package), 'url': url, 'length': len(package), 'version': f'1.0.{build}'}
         feed.write(self.state / 'site' / MAC_PATH.replace('/beta/', f'/{channel}/'), raw)
         return record
 
@@ -334,7 +334,7 @@ class SiteTests(unittest.TestCase):
                 raw = original
                 if mutate == 'xml': raw = original.replace(b'Test update', b'Bad! update')
                 if mutate == 'package': proposal['slot']['catalog'][MAC_PATH]['sha256'] = '0'*64
-                if mutate == 'qualification': proposal['slot']['catalog'][MAC_PATH]['notarized'] = False
+                if mutate == 'qualification': proposal['slot']['catalog'][MAC_PATH]['signing_certificate_sha1'] = 'unsigned'
                 proposal['slot']['files'][MAC_PATH] = feed.digest(raw)
                 feed.write(proposed / 'candidate.json', proposal)
                 feed.write(proposed / 'site' / MAC_PATH, raw)

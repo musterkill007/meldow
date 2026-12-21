@@ -39,7 +39,7 @@ class PublicRelease(unittest.TestCase):
                 f'- {contact}privacy@fixture.internal\n- {retention}30{unit}\n', encoding='utf-8')
 
     def test_reporting_requires_a_visible_contact_and_same_retention_in_every_notice(self):
-        env = dict(MELDOW_REPORT_DSN=DSN, MELDOW_REPORT_REGION='eu')
+        R.require_report_notice(True)
         for name in R.REPORT_DISCLOSURES:
             path = self.notices / name
             original = path.read_text(encoding='utf-8')
@@ -49,8 +49,8 @@ class PublicRelease(unittest.TestCase):
                 with self.subTest(name=name):
                     path.write_text(invalid, encoding='utf-8')
                     with self.assertRaisesRegex(ValueError, 'privacy contact'):
-                        R.inputs('28', env)
-                    self.assertFalse(R.inputs('28', {}))
+                        R.require_report_notice(True)
+                    R.require_report_notice(False)
             path.write_text(original, encoding='utf-8')
 
     @staticmethod
@@ -63,13 +63,17 @@ class PublicRelease(unittest.TestCase):
         (output / 'SHA256SUMS').write_bytes(f'{digest(path)}  {path.name}\n'.encode())
         return dict(name=path.name, sha256=digest(path), size=path.stat().st_size)
 
-    def test_reporting_and_signpath_are_each_optional_but_must_be_valid_if_set(self):
-        env = dict(MELDOW_REPORT_DSN=DSN, MELDOW_REPORT_REGION='eu')
+    def test_a_release_carries_no_reporting_and_signpath_is_optional_but_complete(self):
+        reporting = dict(MELDOW_REPORT_DSN=DSN, MELDOW_REPORT_REGION='eu')
+        env = dict(MELDOW_REPORT_REGION='eu')
         self.assertFalse(R.reporting_configured({'OINK_REPORT_DSN': DSN, 'OINK_REPORT_REGION': 'eu'}))
-        self.assertFalse(R.reporting_configured({'MELDOW_REPORT_REGION': 'eu'}))
-        self.assertTrue(R.reporting_configured(env))
+        self.assertFalse(R.reporting_configured(env))
+        self.assertTrue(R.reporting_configured(reporting))
         self.assertFalse(R.inputs('28', {}))
         self.assertFalse(R.inputs('28', env))
+        # The self-signed Mac package cannot report, and both packages of a release agree.
+        with self.assertRaisesRegex(ValueError, 'MELDOW_REPORT_DSN'):
+            R.inputs('28', reporting)
         for build in ['0', '27', 'x', '2147483648']:
             with self.assertRaises(ValueError): R.inputs(build, env)
         for change in [dict(MELDOW_REPORT_DSN='invalid'), dict(MELDOW_REPORT_REGION='us'), dict(SIGNPATH_PROJECT_SLUG='only-one')]:
@@ -77,22 +81,22 @@ class PublicRelease(unittest.TestCase):
         self.assertTrue(R.inputs('28', {**env, 'SIGNPATH_PROJECT_SLUG':'x', 'SIGNPATH_ORGANIZATION_ID':'x', 'SIGNPATH_API_TOKEN':'fixture'}))
 
     def package(self, root, platform):
-        path = root / TREE / ('macos-arm64' if platform == 'macos' else 'windows-x64')
-        path.mkdir(parents=True)
-        name = 'Meldow-0.1.0-' + ('macos-arm64.dmg' if platform == 'macos' else 'windows-x64.msi')
+        # The Mac packager writes its record beside the ZIP, the MSI packager below the tree hash.
+        path = root if platform == 'macos' else root / TREE / 'windows-x64'
+        path.mkdir(parents=True, exist_ok=True)
+        name = 'Meldow-0.1.0-' + ('macos-arm64.zip' if platform == 'macos' else 'windows-x64.msi')
         f = path / name; f.write_bytes(platform.encode())
-        record = dict(product='Meldow', version='0.1.0', build=28, source_commit=None, source_tree_sha256=TREE,
-            notarized=True, notarization={k:dict(status='Accepted',stapled=True) for k in ['app','dmg']},
-            launch_smoke=dict(status='passed',signed=True,seconds=10),
-            artifacts=[dict(name=name,size=f.stat().st_size,sha256=digest(f))])
+        file = dict(name=name,size=f.stat().st_size,sha256=digest(f))
+        record = dict(product='Meldow', version='0.1.0', build=28, source_commit=None, source_tree_sha256=TREE)
         if platform == 'macos':
-            archive = path / name.replace('.dmg', '.zip')
-            archive.write_bytes(b'Stapled Sparkle archive')
-            record['artifacts'].append(dict(name=archive.name, size=archive.stat().st_size, sha256=digest(archive)))
-        (path / 'release.json').write_text(json.dumps(record))
+            record.update(distribution='public', signing='self-signed', notarized=False, archive=file,
+                          signing_certificate_sha1=R.IDENTITY['macos']['signing_certificate_sha1'])
+        else:
+            record['artifacts'] = [file]
+            (path / 'symbols.noindex').mkdir(); (path / 'symbols.noindex/private.pdb').write_bytes(b'private')
+        (path / ('local-build.json' if platform == 'macos' else 'release.json')).write_text(json.dumps(record))
         proof = dict(configured=False,report_sent=False,version='0.1.0',build=28)
         (path / 'report-configuration-check.json').write_text(json.dumps(proof))
-        (path / 'symbols.noindex').mkdir(); (path / 'symbols.noindex/private.pdb').write_bytes(b'private')
         return path,record
 
     @patch.object(R, 'source_tree_sha256', return_value=TREE)
@@ -110,12 +114,16 @@ class PublicRelease(unittest.TestCase):
                     assets=R.assemble(p/'download',p/'final',28,COMMIT)
             finally:
                 os.chdir(previous)
-            self.assertEqual({x.suffix for x in assets},{'.dmg','.zip','.msi','.json','.gz',''})
-            self.assertEqual(len(list((p/'final').iterdir())),6)
+            self.assertEqual({x.suffix for x in assets},{'.zip','.msi','.json','.gz',''})
+            self.assertEqual(len(list((p/'final').iterdir())),5)
             self.assertFalse((p/'final/update.json').exists())
             release=json.loads((p/'final/release.json').read_text())
             self.assertEqual({a['name'] for a in release['artifacts']},
-                             {a.name for a in assets if a.suffix in ('.dmg','.zip','.msi')})
+                             {a.name for a in assets if a.suffix in ('.zip','.msi')})
+            mac = release['platforms']['macos']
+            self.assertEqual(mac['artifacts'], [release['artifacts'][0]])
+            self.assertNotIn('archive', mac)
+            self.assertEqual((mac['signing'], mac['notarized']), ('self-signed', False))
             self.assertEqual(release['source_archive']['name'], next(a.name for a in assets if a.suffix=='.gz'))
             self.assertIn(release['source_archive']['name'], (p/'final/SHA256SUMS').read_text())
             self.assertNotIn('update.json', (p/'final/SHA256SUMS').read_text())
@@ -126,13 +134,21 @@ class PublicRelease(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'share'):R.assemble(p/'download',p/'bad',28,COMMIT)
 
     @patch.object(R, 'source_tree_sha256', return_value=TREE)
-    def test_tampered_package_and_unnotarized_mac_rejected(self,_hash):
+    def test_tampered_package_and_mac_package_of_another_signer_rejected(self,_hash):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp);directory,record=self.package(p/'packages','macos')
-            record['notarized']=False;(directory/'release.json').write_text(json.dumps(record))
-            with self.assertRaisesRegex(ValueError,'Accepted'):R.stage(p/'packages',p/'out','macos',28,COMMIT)
-            record['notarized']=True;(directory/'release.json').write_text(json.dumps(record));(directory/record['artifacts'][0]['name']).write_bytes(b'bad')
+            # A release under another certificate would lose every user's privacy grants.
+            for change in (dict(signing_certificate_sha1='C'*40), dict(signing='ad-hoc'), dict(notarized=True),
+                           dict(distribution='local-test')):
+                with self.subTest(change=change):
+                    (directory/'local-build.json').write_text(json.dumps({**record,**change}))
+                    with self.assertRaisesRegex(ValueError,'project certificate'):R.stage(p/'packages',p/'out','macos',28,COMMIT)
+            (directory/'local-build.json').write_text(json.dumps({**record,'source_commit':COMMIT}))
+            with self.assertRaisesRegex(ValueError,'--public-version'):R.stage(p/'packages',p/'out','macos',28,COMMIT)
+            (directory/'local-build.json').write_text(json.dumps(record));(directory/record['archive']['name']).write_bytes(b'bad')
             with self.assertRaisesRegex(ValueError,'hash'):R.stage(p/'packages',p/'out','macos',28,COMMIT)
+            (directory/'local-build.json').unlink()
+            with self.assertRaisesRegex(ValueError,'package record'):R.stage(p/'packages',p/'out','macos',28,COMMIT)
 
     @patch.object(R, 'source_tree_sha256', return_value=TREE)
     def test_reporting_must_match_build_and_each_platform(self, _hash):
@@ -258,13 +274,20 @@ class WorkflowContract(unittest.TestCase):
         self.assertIn('MELDOW_SENTRY_ORG:',workflow)
         self.assertIn('MELDOW_SENTRY_AUTH_TOKEN:',workflow)
         self.assertNotIn('OINK_REPORT_BUILD_MANIFEST',workflow)
-        self.assertNotIn('MACOS_SIGNING_IDENTITY',workflow)
-        self.assertIn('MELDOW_APPLE_TEAM_ID:',workflow)
         self.assertNotIn('SPARKLE_PUBLIC_ED_KEY',workflow)
         self.assertIn('github.event.repository.default_branch',workflow)
         self.assertIn('steps.inputs.outputs.sign_windows',workflow)
-        self.assertIn("runner.os == 'macOS' && runner.environment == 'github-hosted'", workflow)
-        self.assertIn('proto udp from any to any port 443', workflow)
+        # The Mac package is self-signed: no Apple team, Developer ID or notarization.
+        for apple in ('MELDOW_APPLE', 'MACOS_CERTIFICATE', 'MACOS_SIGNING', 'NOTARY', 'notary', 'ci-keychain', 'stapler'):
+            self.assertNotIn(apple, workflow)
+        self.assertIn('packaging/macos/local_app.py', workflow)
+        self.assertIn('--signing-certificate "$RUNNER_TEMP/release-signing.p12"', workflow)
+        self.assertIn('rm -f "$RUNNER_TEMP/release-signing.p12"', workflow)
+        # Test packages and releases share one certificate and so one set of privacy grants.
+        inhouse=(ROOT/'.github/workflows/inhouse-packages.yml').read_text()
+        for secret in ('secrets.MELDOW_INHOUSE_SIGNING_P12', 'secrets.MELDOW_INHOUSE_SIGNING_PASSWORD'):
+            self.assertIn(secret, workflow)
+            self.assertIn(secret, inhouse)
         for filename in ['ci.yml', 'release.yml']:
             self.assertIn('cargo install cargo-about --version 0.9.2 --locked --features cli',
                           (ROOT / '.github/workflows' / filename).read_text())

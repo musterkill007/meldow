@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign a published, notarized release with Sparkle; never publish a draft.
+"""Sign a published release with Sparkle; never publish a draft.
 
 Run trusted default-branch code only. The release tag is read as data, never
 checked out or executed. The private seed reaches the pinned signer via stdin.
@@ -23,13 +23,15 @@ import feed_site
 import published_release
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from provenance import source_tree_sha256
-from identity import macos_team_id
+from identity import IDENTITY
 from sparkle import prepare
 spec = importlib.util.spec_from_file_location('mac_appcast', Path(__file__).with_name('mac-appcast.py'))
 appcast = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(appcast)
 
 SECRET = 'MELDOW_SPARKLE_ED25519_PRIVATE_KEY'
+# Read from the trusted default branch, never from the release being published.
+CERTIFICATE = IDENTITY['macos']['signing_certificate_sha1']
 
 
 def command(argv, **kwargs):
@@ -67,13 +69,11 @@ def validate_release(record, annotations, tag, commit, tree):
                  0 < record['build'] < 2**31, 'release_provenance')
     mac = record['platforms']['macos']
     feed.require(all(mac.get(k) == record[k] for k in ('product', 'version', 'build', 'built_commit', 'source_tree_sha256')) and
-                 mac.get('source_commit') is None and mac['notarized'] is True and
-                 not mac.get('mac_update_test_feed') and mac['team_id'] == macos_team_id() and
-                 all(mac['notarization'][k]['status'] == 'Accepted' and mac['notarization'][k]['stapled'] is True
-                     for k in ('app', 'dmg')) and
-                 mac['launch_smoke']['status'] == 'passed' and mac['launch_smoke']['signed'] is True and
-                 mac['launch_smoke']['seconds'] == 10 and mac['sparkle']['public_key_configured'] is True,
-                 'notarized_signed_package_required')
+                 mac.get('source_commit') is None and not mac.get('mac_update_test_feed') and
+                 mac.get('distribution') == 'public' and mac.get('signing') == 'self-signed' and
+                 mac.get('signing_certificate_sha1') == CERTIFICATE and mac.get('notarized') is False and
+                 mac.get('update_policy') == 'sparkle' and mac['sparkle']['public_key_configured'] is True,
+                 'project_signed_package_required')
     published_release.validate_annotations(annotations)
     archives = [a for a in mac['artifacts'] if a['name'].endswith('.zip')]
     feed.require(len(archives) == 1, 'sparkle_archive_required')
@@ -149,8 +149,8 @@ def candidate(state, output, cache, tag):
         feed.require(len(raw) == asset['size'] and feed.digest(raw) == asset['sha256'], 'archive_digest')
         archive.write_bytes(raw)
         del raw
-        # These exact stapled bytes came from the gated package run. Recheck
-        # their native signature/ticket before granting a new update signature.
+        # These exact bytes came from the gated package run. Recheck their
+        # code signature before granting a new update signature.
         staging = directory / 'staging.noindex'
         command(['ditto', '-x', '-k', archive, staging])
         app = staging / 'Meldow.app'
@@ -165,12 +165,12 @@ def candidate(state, output, cache, tag):
                      info['SUPublicEDKey'] == config['mac']['public_key'], 'archive_bundle_identity')
         verify_update_transport(info, mac_feed_url(config))
         verify_imports([app], '14.2')
-        verify_published_app(app, macos_team_id())
+        verify_published_app(app, info['CFBundleIdentifier'], CERTIFICATE)
         signer = prepare(cache) / 'bin/sign_update'
         signature = sign(signer, archive, config['mac']['public_key'])
         metadata = dict(architecture='arm64', build=record['build'], version=record['version'],
                         url=base + asset['name'], length=asset['size'], sha256=asset['sha256'],
-                        developer_id_verified=True, notarized=True, qualified_build=record['build'])
+                        signing_certificate_sha1=CERTIFICATE, qualified_build=record['build'])
         # Stable updates are eligible for beta subscribers too. Keep a newer
         # beta feed byte-for-byte if a stable promotion is older/equal; never
         # strand a persisted beta preference on a missing/obsolete feed.

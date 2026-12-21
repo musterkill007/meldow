@@ -21,7 +21,8 @@
     "app_group_suffix": "app.meldow.workspace.files",
     "app_group_key": "MeldowAppGroup",
     "file_provider_domain": "meldow-workspace-files",
-    "team_id": ""
+    "team_id": "",
+    "signing_certificate_sha1": "4B84D379930E99610B829751D946FC3F483709F2"
   },
   "windows": {
     "install_directory": "Meldow Workspace",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage verified installers, Sparkle, corresponding source and public metadata."""
+"""Stage the verified Mac ZIP and Windows MSI, their source and the public record."""
 import argparse
 import json
 import os
@@ -11,6 +11,8 @@ from identity import IDENTITY
 from provenance import ROOT, digest, source_tree_sha256
 import source_archive
 from update.feed import workflow_repository
+
+SUFFIX = {'macos': '.zip', 'windows': '.msi'}
 
 
 def reporting_configured(environment):
@@ -64,7 +66,10 @@ def inputs(build, environment):
         raise ValueError('reserve a monotonically increasing build in 28..2147483647')
     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', IDENTITY['version']):
         raise ValueError('public release requires a stable product version')
-    require_report_notice(reporting_configured(environment))
+    if reporting_configured(environment):
+        # Both packages of a release report or neither does, and the
+        # self-signed Mac package is built without reporting.
+        raise ValueError('unset MELDOW_REPORT_DSN: the self-signed Mac package sends no reports')
     names = ['SIGNPATH_API_TOKEN', 'SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG']
     supplied = [bool(environment.get(n)) for n in names]
     if any(supplied) and not all(supplied):
@@ -73,16 +78,26 @@ def inputs(build, environment):
 
 
 def locate(packages, platform):
-    directory = 'macos-arm64' if platform == 'macos' else 'windows-x64'
-    records = list(Path(packages).glob('*/' + directory + '/release.json'))
-    if len(records) != 1:
+    """The Mac packager writes its record beside the ZIP, the MSI packager below the source tree hash."""
+    records = ([Path(packages) / 'local-build.json'] if platform == 'macos'
+               else list(Path(packages).glob('*/windows-x64/release.json')))
+    if len(records) != 1 or not records[0].is_file():
         raise ValueError('expected one platform package record')
     return records[0]
+
+
+def project_signed(record):
+    """macOS ties the privacy grants to this certificate, so a release under another one loses them."""
+    return (record.get('signing'), record.get('signing_certificate_sha1'), record.get('notarized')) == (
+        'self-signed', IDENTITY['macos']['signing_certificate_sha1'], False)
 
 
 def stage(packages, output, platform, build, commit):
     path = locate(packages, platform)
     record = json.loads(path.read_text())
+    if platform == 'macos':
+        # Both platforms list their files under the same name from here on.
+        record['artifacts'] = [record.pop('archive')]
     if record.get('product') != IDENTITY['name']:
         raise ValueError('different package product')
     if record.get('update_test_feed') or record.get('mac_update_test_feed'):
@@ -98,21 +113,18 @@ def stage(packages, output, platform, build, commit):
     if configured != reporting_configured(os.environ):
         raise ValueError('production reporting configuration mismatch')
     require_report_notice(configured)
-    if platform == 'macos':
-        if not record.get('notarized') or not all(record['notarization'][k].get('stapled') and record['notarization'][k]['status'] == 'Accepted' for k in ['app', 'dmg']):
-            raise ValueError('app and DMG must be Accepted and stapled')
-        if record.get('launch_smoke', {}).get('status') != 'passed' or not record['launch_smoke'].get('signed') or record['launch_smoke'].get('seconds') != 10:
-            raise ValueError('signed launch smoke required')
+    if platform == 'macos' and (record.get('distribution') != 'public' or not project_signed(record)):
+        raise ValueError('expected the public Mac package signed with the project certificate')
     output.mkdir(parents=True, exist_ok=False)
     for artifact in record['artifacts']:
         source = path.parent / artifact['name']
         if source.is_symlink() or Path(artifact['name']).name != artifact['name'] or digest(source) != artifact['sha256'] or source.stat().st_size != artifact['size']:
             raise ValueError('package artifact hash/size mismatch')
-        if source.suffix in ('.dmg', '.msi', '.zip'):
+        if source.suffix == SUFFIX[platform]:
             shutil.copy2(source, output / source.name)
-    record['artifacts'] = [a for a in record['artifacts'] if Path(a['name']).suffix in ('.dmg', '.msi', '.zip')]
-    if sorted(Path(a['name']).suffix for a in record['artifacts']) != (['.dmg', '.zip'] if platform == 'macos' else ['.msi']):
-        raise ValueError('expected Mac DMG + Sparkle ZIP, or Windows MSI')
+    record['artifacts'] = [a for a in record['artifacts'] if Path(a['name']).suffix == SUFFIX[platform]]
+    if len(record['artifacts']) != 1:
+        raise ValueError('expected one Mac ZIP or one Windows MSI')
     record.update(built_commit=commit, reporting=proof)
     (output / f'release-{platform}.json').write_text(json.dumps(record, indent=2) + '\n')
 
@@ -122,7 +134,7 @@ def assemble(downloads, output, build, commit):
     artifacts = []
     sources = []
     tree = source_tree_sha256()
-    for platform, suffix in [('macos', '.dmg'), ('windows', '.msi')]:
+    for platform, suffix in SUFFIX.items():
         paths = list(downloads.rglob(f'release-{platform}.json'))
         if len(paths) != 1:
             raise ValueError('both successful platform records required')
@@ -131,14 +143,13 @@ def assemble(downloads, output, build, commit):
             raise ValueError('different package product')
         if (record['version'], record['build'], record['built_commit'], record['source_tree_sha256']) != (IDENTITY['version'], build, commit, tree):
             raise ValueError('platform packages do not share the built source/version/build')
-        if platform == 'macos' and not record.get('notarized'):
-            raise ValueError('Mac notarization missing')
+        if platform == 'macos' and not project_signed(record):
+            raise ValueError('Mac package is not signed with the project certificate')
         configured = verify_reporting(record['reporting'], record)
         if records and configured != records['macos']['reporting']['configured']:
             raise ValueError('platform reporting configuration mismatch')
-        expected = ['.dmg', '.zip'] if platform == 'macos' else [suffix]
-        if sorted(Path(a['name']).suffix for a in record['artifacts']) != expected:
-            raise ValueError('Mac DMG + ZIP and Windows MSI required')
+        if [Path(a['name']).suffix for a in record['artifacts']] != [suffix]:
+            raise ValueError('Mac ZIP and Windows MSI required')
         for a in record['artifacts']:
             source = path.parent / a['name']
             if source.is_symlink() or Path(a['name']).name != a['name'] or digest(source) != a['sha256'] or source.stat().st_size != a['size']:
@@ -173,10 +184,10 @@ def release_files(directory, commit):
         raise ValueError('release source differs from built commit')
     platform_assets = []
     reporting = set()
-    for platform, suffixes in [('macos', ['.dmg', '.zip']), ('windows', ['.msi'])]:
+    for platform, suffix in SUFFIX.items():
         package = record['platforms'][platform]
         if (any(package[k] != record[k] for k in ('product', 'version', 'build', 'built_commit', 'source_tree_sha256'))
-                or sorted(Path(item['name']).suffix for item in package['artifacts']) != suffixes):
+                or [Path(item['name']).suffix for item in package['artifacts']] != [suffix]):
             raise ValueError('inconsistent release platform')
         platform_assets.extend(package['artifacts'])
         reporting.add(verify_reporting(package['reporting'], package))
