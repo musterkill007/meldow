@@ -83,11 +83,6 @@
     <filter id="small" x="-25%" y="-25%" width="160%" height="180%">
       <feDropShadow dx="0" dy="2" stdDeviation="1.6" flood-color="#080f27" flood-opacity=".28"/>
     </filter>
-    <g id="finder">
-      <rect width="24" height="24" rx="5" fill="#2484ee"/>
-      <path d="M14 0H19Q24 0 24 5V19Q24 24 19 24H12Q10.8 19 12 14H8.7Q10 6 14 0" fill="#9bdfff"/>
-      <path d="M6.3 6v3m11-3v3M4.6 15.7q7 6 14.8 0" class="line" stroke="#122944" stroke-width="1.7"/>
-    </g>
     <g id="birds" class="line" stroke="#532e3f" stroke-width="1.9">
       <path d="M0 0q4 0 6 3 1-4 6-5m6-6q3 0 4 2 1-3 5-3"/>
     </g>
@@ -146,15 +141,16 @@
       <path d="M296 15q5-4 10 0m-8 2q3-2.5 6 0m-3 2h.3" stroke="#512431" class="line" stroke-width="1.5"/>
       <g transform="translate(105 171) scale(1.15)">
         <rect width="130" height="26" rx="8" fill="#fff" fill-opacity=".45" stroke="#fff" stroke-opacity=".52"/>
-        <use xlink:href="#finder" transform="translate(5 4) scale(.75)"/>
-        <circle cx="35" cy="13" r="9" fill="#fff"/><circle cx="35" cy="13" r="7.6" fill="#28b6ff"/>
-        <path d="M39 8l-3 6-5 4 3-6Z" fill="#ec4055"/>
-        <rect x="47" y="4" width="18" height="18" rx="4" fill="#5cd867"/>
-        <path d="M51 18l1-2a5.5 4.8 0 1 1 2 1Z" fill="white"/>
-        <rect x="68" y="4" width="18" height="18" rx="4" fill="#ffd64a"/>
-        <path d="M68 10h18v8q0 4-4 4H72q-4 0-4-4Z" fill="#fff"/>
+        <rect x="5" y="4" width="18" height="18" rx="4" fill="#2484ee"/>
+        <circle cx="14" cy="13" r="4.4" fill="#fff"/>
+        <rect x="26" y="4" width="18" height="18" rx="4" fill="#28b6ff"/>
+        <path d="M35 8.4l5 8.6H30Z" fill="#fff"/>
+        <rect x="47" y="4" width="18" height="18" rx="4" fill="#4fc95c"/>
+        <rect x="51.6" y="8.6" width="8.8" height="8.8" rx="2" fill="#fff"/>
+        <rect x="68" y="4" width="18" height="18" rx="4" fill="#f6b93b"/>
+        <path d="M77 7.6l5.4 5.4-5.4 5.4-5.4-5.4Z" fill="#fff"/>
         <rect x="89" y="4" width="18" height="18" rx="4" fill="#ef3e60"/>
-        <path d="M100 16V9l-5 1v7" class="line" stroke="#fff" stroke-width="1.6"/>
+        <circle cx="98" cy="13" r="4" fill="none" stroke="#fff" stroke-width="2.2"/>
         <path d="M112 6h13l-2 14h-9Z" fill="#eee"/>
       </g>
     </g>
@@ -181,8 +177,8 @@
         <path d="M33 10l4 4" stroke="#223259" stroke-width="2" stroke-linecap="round"/>
         <path d="M46 1h7l2 2h7v11H46Z" fill="#ec9615"/>
         <rect x="46" y="5" width="16" height="9" rx="1.5" fill="#ffca40"/>
-        <circle cx="78" cy="7" r="8" fill="#1689eb"/>
-        <path d="M70 7a8 8 0 1 1 15 4q-3-11-15-4" fill="#25cdb4"/>
+        <rect x="70" y="-1" width="16" height="16" rx="4" fill="#22b8a4"/>
+        <circle cx="78" cy="7" r="3.6" fill="#fff"/>
         <rect x="94" width="14" height="14" rx="2.5" fill="#1776d9"/>
         <path d="M94 2l7 6 7-6" class="line" stroke="#fff" stroke-width="1.5"/>
       </g>
