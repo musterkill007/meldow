@@ -14,7 +14,13 @@
 
 Arrange displays on one canvas, drag files between computers and listen to several devices through one pair of headphones.
 
-**0.4.0 is an independent development build.** Testing on physical Mac and Windows devices is still in progress. Use matching builds on all participating computers. Target systems are Apple silicon Macs running macOS 14.2 or later and x64 PCs running Windows 10 22H2 (build 19045) or later, including Windows 11.
+## Install
+
+Download the latest version from the [releases page](https://github.com/musterkill007/meldow/releases/latest). Meldow runs on Apple silicon Macs with macOS 14.2 or later and on x64 PCs with Windows 10 22H2 (build 19045) or later, including Windows 11. Install the same version on every computer of a group.
+
+- **Mac.** Download the file whose name ends in `macos-arm64.zip`, unzip it and drag `Meldow.app` into the Applications folder in Finder. Meldow is signed with the project's own certificate and Apple has not notarized it, so macOS refuses the first start. Open the app once and close the message. Then open System Settings, go to Privacy & Security and choose **Open Anyway** in the Security section.
+- **Windows.** Download the file whose name ends in `windows-x64.msi` and open it. The installer carries no publisher signature. In the SmartScreen window, choose **More info** and then **Run anyway**.
+- **Updates.** Meldow checks GitHub for new versions and tells you when one is available. It downloads and installs an update only when you choose to.
 
 ## Set up a workspace
 
@@ -22,6 +28,8 @@ Arrange displays on one canvas, drag files between computers and listen to sever
 2. **Choose what to share.** Choose which devices share their keyboard, mouse and clipboard. On macOS, review each permission prompt for this build, including Accessibility, Input Monitoring and screen recording as needed. See the [privacy notice](PRIVACY.md).
 3. **Arrange displays.** Drag displays to match your desk. Check the edge guides, then move the pointer across a shared edge to switch computers. Changes are saved to the active layout. Create separate layouts for different desks. If the emergency shortcut is enabled, hold Esc for five seconds to pause sharing across the group.
 4. **Move content and audio.** Copy or drag text, images and files into supported apps. Choose a group audio output and send audio from several devices to it. Select the audio quality and configure microphone sharing separately.
+
+Do not run a second tool that syncs the clipboard between the same computers, such as the cross-device copy and paste of an input method. The two hand every copy back and forth, and a paste can then give an older picture or file.
 
 ## Extend a Mac desktop to Windows
 
@@ -33,15 +41,6 @@ Drag one or more Mac windows onto the new virtual display. Meldow captures only 
 - **Follow window** uses the viewer’s physical pixel dimensions. **Fixed 1080p** keeps the resolution steady. In full screen, move to the bottom edge for the toolbar.
 - The encoder scales the picture proportionally to fit a 3840 × 2160 pixel budget, with a 4096-pixel limit per side. Its target rate follows the monitor and resolution, up to 240 fps. Actual performance depends on the hardware and network.
 - Each device can participate in one extended display session at a time. Closing an individual Mac window leaves the session active. Choose **Stop extended display** to end it. Remaining windows may move back to the main display in different positions.
-
-## Switch builds or roll back
-
-This build uses its own identity (`app.meldow.workspace`) and data directory. Pair again on first use.
-
-1. Before installing, back up the previous installer and a copy of the app in a separate location. Keep its pairing data intact.
-2. If asked to replace an existing `Meldow.app` or another installation with the same name, cancel. Use a separate test location or a test computer.
-3. Before switching, quit the previous app and verify that its backup is stored separately. Run only one build at a time.
-4. To roll back, stop the extended display, quit this build on every device and reopen the previous build with its original data.
 
 ## Build from source
 
