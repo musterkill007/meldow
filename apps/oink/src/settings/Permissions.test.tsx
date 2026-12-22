@@ -72,7 +72,7 @@ it.each(['en','ja','ko','zh-Hans'])('shows default-off foreground capture only o
   expect(sectionsFor('mac').flatMap(section=>section.items).some(item=>item.id==='takeForegroundOnLeave')).toBe(false);
 });
 const prefs = { prefs: DEFAULT_PREFS, set() {}, canEdit: () => true } as unknown as PrefsApi;
-const initial: Record<PermissionId, PermState> = { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'unknown', audio: 'not_determined' };
+const initial: Record<PermissionId, PermState> = { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'unknown', audio: 'not_determined', screen: 'not_granted' };
 function view(perms = initial, query = '', onGrant = vi.fn(), onOpenPermissionSettings?: (id: PermissionId) => void, platform: Platform = 'mac', settings = prefs) {
   return <OinkProvider defaultMotion="reduced"><SettingsPage open platform={platform} api={settings} capsIme={false} query={query} jump={null} onActive={() => {}} version="test" upgrade={{available:false,next:''}} perms={perms} onGrant={onGrant} onOpenPermissionSettings={onOpenPermissionSettings} onLog={() => {}} onAbout={() => {}} onBlocklist={() => {}}/></OinkProvider>;
 }
@@ -301,7 +301,7 @@ describe('applicable independent permission rows', () => {
     setLanguage(language);
     const { container } = render(view({ ...initial, network: 'not_determined', files: 'not_granted' }));
     const rows = container.querySelectorAll('[data-item^="perm-"]');
-    expect(rows.length).toBe(5);
+    expect(rows.length).toBe(6);
     for (const row of rows) {
       expect(row.classList.contains('permission-row')).toBe(true);
       const button = row.querySelector('button');
@@ -473,4 +473,19 @@ it('lists a digit shortcut for self alongside recall, and refreshes live device 
   expect(container.querySelector('[data-item="sc-move:self"]')?.textContent).toContain('Move pointer to Renamed computer');
   cards.mockRestore();
   agent.adopt('input',null);
+});
+it('lists Screen Recording for the extended display and says what is left after the request', async () => {
+  setLanguage('en');
+  const onGrant = vi.fn();
+  const row = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-item="perm-screen"]');
+  const { container } = render(view(initial, '', onGrant, vi.fn()));
+  expect(row(container)!.querySelector('.ok-row__label')?.textContent).toBe('Screen Recording');
+  expect(row(container)!.querySelector('.ok-row__desc')?.textContent).toBe('Extend this Mac’s desktop to a Windows PC');
+  fireEvent.click(within(row(container)!).getByRole('button', { name: 'Grant permission' }));
+  await waitFor(() => expect(onGrant).toHaveBeenCalledExactlyOnceWith('screen'));
+  await waitFor(() => expect(row(container)!.querySelector('.ok-row__desc')?.textContent)
+    .toBe('Allow Meldow to record the screen in System Settings, then reopen Meldow when macOS asks.'));
+  // The permission section, and this row with it, belongs to the Mac.
+  cleanup();
+  expect(row(render(view(initial, '', onGrant, vi.fn(), 'win')).container)).toBeNull();
 });

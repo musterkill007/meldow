@@ -618,11 +618,11 @@ export function App() {
         else if (id === 'audio')
             await api.requestPermission('audio_capture');
         else
-            await api.requestPermission(id === 'input' ? 'input_monitoring' : id === 'network' ? 'local_network' : id);
+            await api.requestPermission(id === 'input' ? 'input_monitoring' : id === 'network' ? 'local_network' : id === 'screen' ? 'screen_recording' : id);
     };
     const openPermissionSettings = async (id: PermissionId) => {
         if (id === 'files') await enableFileProvider();
-        else await api.openPermissionSettings(id === 'input' ? 'input_monitoring' : id === 'network' ? 'local_network' : id === 'audio' ? 'audio_capture' : 'accessibility');
+        else await api.openPermissionSettings(id === 'input' ? 'input_monitoring' : id === 'network' ? 'local_network' : id === 'audio' ? 'audio_capture' : id === 'screen' ? 'screen_recording' : 'accessibility');
     };
     const accessibilityGrant = useGrant(grant, openPermissionSettings);
     // A screen is hidden by its own bit or by its device's screen sharing being off.
@@ -695,9 +695,9 @@ export function App() {
     };
     useEffect(()=>{if(selected&&!visible.some(s=>s.id===selected)){setSelected(null);setSelection([]);}},[visible,selected]);
     const permissions: Record<PermissionId, PermState> = {
-        accessibility: 'unknown', input: 'unknown', network: 'unknown', files: 'unknown', audio: 'unknown',
+        accessibility: 'unknown', input: 'unknown', network: 'unknown', files: 'unknown', audio: 'unknown', screen: 'unknown',
     };
-    for (const [id, kind] of [['accessibility','accessibility'],['input','input_monitoring'],['network','local_network']] as const) {
+    for (const [id, kind] of [['accessibility','accessibility'],['input','input_monitoring'],['network','local_network'],['screen','screen_recording']] as const) {
         const permission = state.permissions.find(p => p.kind === kind)?.state;
         permissions[id] = permission === 'Granted' ? 'granted' : permission === 'NotApplicable' ? 'not_required' : permission === 'NotGranted' ? 'not_granted' : permission === 'NotDetermined' ? 'not_determined' : permission === 'Denied' ? 'denied' : 'unknown';
     }

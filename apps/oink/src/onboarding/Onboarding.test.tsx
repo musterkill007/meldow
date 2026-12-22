@@ -23,12 +23,12 @@ beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
 beforeEach(() => { setLanguage('en'); vi.restoreAllMocks(); vi.mocked(pairingApi.onboardingConnect).mockResolvedValue(null); });
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 function fixture(extras: Partial<OnboardingProps> = {}) {
   const actions = { accept: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined), dismiss: vi.fn(), exited: vi.fn(), connect: vi.fn(), refresh: vi.fn(), setInput: vi.fn(), submit: vi.fn(), search: vi.fn(), pairFound: vi.fn() };
   const props: OnboardingProps = {
     platform: 'win', pairing: { requests: [], nearby: [], dialog: { open: false, mode: 'manual', session: null, key: 0 }, actions, defaultPort: 47570 } as unknown as Pairing,
-    perms: { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'denied', audio: 'not_determined' },
+    perms: { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'denied', audio: 'not_determined', screen: 'not_required' },
     onGrant: vi.fn(), onOpenSettings: vi.fn(), container: null, onSkip: vi.fn(), onFinish: vi.fn(), leaving: false, connected: false, version: '0.1.0-beta.1',
     preferences: { launchStatus: {state:'disabled',problem:null,configured:false}, confirmLaunchAtLogin: vi.fn().mockResolvedValue(undefined), ready: true,
       report: {configured:true, delivery_disabled:false, consent:{choice:'unasked', policy_version:3, generation:0}},
@@ -205,7 +205,7 @@ it.each(['en', 'zh-Hans'] as const)('granting audio permission does not turn on 
 });
 
 it('confirms login when grants are ready and skips Connect when already connected', async () => {
-  const { props, view } = fixture({ platform: 'mac', connected: true, perms: { accessibility: 'granted', input: 'granted', network: 'not_required', files: 'unsupported', audio: 'granted' } });
+  const { props, view } = fixture({ platform: 'mac', connected: true, perms: { accessibility: 'granted', input: 'granted', network: 'not_required', files: 'unsupported', audio: 'granted', screen: 'granted' } });
   render(view()); await next(); await screen.findByText('Help us improve Meldow'); await next();
   expect(props.preferences.confirmLaunchAtLogin).toHaveBeenCalledWith(true);
   await waitFor(() => expect(props.onFinish).toHaveBeenCalledTimes(1));
@@ -283,4 +283,34 @@ it.each(['input', 'wrong', 'verifying', 'failed'] as const)('replaces only a ter
   } else expect(actions.accept).not.toHaveBeenCalled();
   unmount();
   await waitFor(() => expect(pairingApi.onboardingConnect).toHaveBeenLastCalledWith(false));
+});
+
+it('opens on the permission page again when Meldow was closed there, as macOS does for a new grant', async () => {
+  const first = fixture({ platform: 'mac' });
+  const { unmount } = render(first.view());
+  expect(screen.getByText('Welcome to Meldow', { selector: 'h1' })).toBeTruthy();
+  await next();
+  await screen.findByText('Grant the required permissions');
+  // "Quit & Reopen" ends the process. Nothing on the page gets to clean up.
+  const left = { ...localStorage };
+  unmount();
+  for (const [key, value] of Object.entries(left)) localStorage.setItem(key, value);
+  render(fixture({ platform: 'mac' }).view());
+  expect(screen.getByText('Grant the required permissions')).toBeTruthy();
+  expect(screen.queryByText('Welcome to Meldow', { selector: 'h1' })).toBeNull();
+});
+
+it('starts at the first page after the permission page was left in the usual way', async () => {
+  const { view } = fixture({ platform: 'mac' });
+  const { unmount } = render(view());
+  await next();
+  await screen.findByText('Grant the required permissions');
+  unmount();
+  render(fixture({ platform: 'mac' }).view());
+  expect(screen.getByText('Welcome to Meldow', { selector: 'h1' })).toBeTruthy();
+  // Windows has no permission page to return to.
+  cleanup();
+  localStorage.setItem('meldow:onboarding-permissions', '1');
+  render(fixture({ platform: 'win' }).view());
+  expect(screen.getByText('Welcome to Meldow', { selector: 'h1' })).toBeTruthy();
 });

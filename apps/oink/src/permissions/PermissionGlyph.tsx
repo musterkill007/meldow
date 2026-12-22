@@ -8,6 +8,7 @@ const paths: Record<PermissionId | 'microphone', string> = {
   files: 'M2 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 8.5h16',
   microphone: 'M7 5a3 3 0 0 1 6 0v4a3 3 0 0 1-6 0ZM4 9a6 6 0 0 0 12 0M10 15v2.5M7 17.5h6',
   audio: 'M3 8v4M6.5 5v10M10 2v16M13.5 6v8M17 8v4',
+  screen: 'M3 4h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM7 17h6M10 14v3',
 };
 
 export function PermissionGlyph({ id }: { id: keyof typeof paths }) {

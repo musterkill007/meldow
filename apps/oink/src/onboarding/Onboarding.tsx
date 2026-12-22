@@ -24,6 +24,14 @@ export type OnboardingStep = 'welcome' | 'perms' | 'telemetry' | 'connect';
 
 const EXIT_MS = 170;
 
+// macOS applies some grants only to a Meldow started after them, and offers to
+// quit and reopen it. A Meldow that was closed on the permission page opens there.
+const RESUME_KEY = 'meldow:onboarding-permissions';
+function firstStep(platform: Platform): OnboardingStep {
+  try { return platform === 'mac' && localStorage.getItem(RESUME_KEY) ? 'perms' : 'welcome'; }
+  catch { return 'welcome'; }
+}
+
 export interface OnboardingProps {
   platform: Platform;
   pairing: Pairing;
@@ -49,7 +57,13 @@ export interface OnboardingProps {
 export function Onboarding({ platform, pairing, perms, onGrant, onOpenSettings, container, onSkip, leaving, preferences, version, connected, onFinish }: OnboardingProps) {
   useLanguage();
   const { boot } = useAgent();
-  const [step, setStep] = useState<OnboardingStep>('welcome');
+  const [step, setStep] = useState<OnboardingStep>(() => firstStep(platform));
+  useEffect(() => {
+    if (step !== 'perms') return;
+    // Without storage a restart begins at the first page.
+    try { localStorage.setItem(RESUME_KEY, '1'); } catch { /* as above */ }
+    return () => { try { localStorage.removeItem(RESUME_KEY); } catch { /* as above */ } };
+  }, [step]);
   const [exiting, setExiting] = useState(false);
   const [connectReady, setConnectReady] = useState(false);
   useEffect(() => {

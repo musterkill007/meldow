@@ -132,3 +132,29 @@ it('keeps the detected screen count and offers a read-only settings path when Ac
     expect(backend.harness.of(method)).toHaveLength(0);
   }
 });
+
+it('offers Screen Recording in Settings from the reported state and sends its own request and pane', async () => {
+  const own = cards();
+  own.cards = own.cards.filter(c => c.isSelf);
+  const layout = structuredClone(threeComputers);
+  layout.geometry.screens = layout.geometry.screens.filter(s => s.key.device === C);
+  backend.harness!.stop();
+  backend.harness = profileHarness({ layout });
+  agent.adopt('layout', layout);
+  agent.adopt('cards', own);
+  backend.permissions=[{kind:'accessibility',state:'Denied',required:true},{kind:'screen_recording',state:'NotGranted',required:false}];
+  agent.adopt('permissions', backend.permissions);
+  const {container} = render(<App/>);
+  await backend.harness.settle();
+  fireEvent.click(screen.getByRole('button', {name:'Review permissions'}));
+  const button = () => container.querySelector<HTMLElement>('[data-item="perm-screen"] button')!;
+  expect(button().textContent).toBe('Grant permission');
+  await act(async()=>{fireEvent.click(button());});
+  expect(backend.harness.of('request_permission').map(r=>r.params)).toEqual([{kind:'screen_recording'}]);
+  await act(async()=>{fireEvent.click(button());});
+  expect(backend.harness.of('open_permission_settings').map(r=>r.params)).toEqual([{kind:'screen_recording'}]);
+  await act(async()=>{agent.adopt('permissions',[{kind:'accessibility',state:'Denied',required:true},{kind:'screen_recording',state:'Granted',required:false}]);});
+  expect(container.querySelector('[data-item="perm-screen"]')!.textContent).toContain('Granted');
+  expect(container.querySelector('[data-item="perm-screen"] button')).toBeNull();
+});
+

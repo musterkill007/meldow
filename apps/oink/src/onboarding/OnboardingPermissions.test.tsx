@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OinkProvider } from 'oink-ui';
 import { setLanguage } from '../i18n';
 import { agent } from '../api/store';
@@ -20,7 +20,7 @@ beforeAll(() => {
 beforeEach(() => { setLanguage('en'); vi.clearAllMocks(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 const disabled: LaunchAtLoginStatus = { state: 'disabled', problem: null, configured: false };
-const missing = { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'unsupported', audio: 'not_required' } as const;
+const missing = { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'unsupported', audio: 'not_required', screen: 'not_required' } as const;
 const granted = { ...missing, accessibility: 'granted', input: 'granted' } as const;
 function fixture(status: LaunchAtLoginStatus|null = disabled) {
   const preferences = { launchStatus: status, confirmLaunchAtLogin: vi.fn().mockResolvedValue(undefined) } as unknown as PrefsApi;
@@ -193,4 +193,25 @@ it('reads the actual state if the initial status has not arrived', async () => {
   await skip();
   await waitFor(() => expect(save).toHaveBeenCalledWith(true));
   read.mockRestore();
+});
+
+it('offers Screen Recording for the extended display, waits for it and says what is left after the request', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { view, props } = fixture(); props.perms = { ...granted, screen: 'not_granted' };
+  const { rerender } = render(view());
+  const row = () => [...document.querySelectorAll<HTMLElement>('.ob-perms__card > .permission-row')]
+    .find(candidate => candidate.querySelector('.ok-row__label')?.textContent === 'Screen Recording')!;
+  expect(row().querySelector('.ok-row__desc')?.textContent).toBe('Extend this Mac’s desktop to a Windows PC');
+  // Every listed grant counts: the page does not move on while this one is open.
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(props.onDone).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy();
+  fireEvent.click(within(row()).getByRole('button', { name: 'Grant permission' }));
+  await waitFor(() => expect(props.onGrant).toHaveBeenCalledExactlyOnceWith('screen'));
+  // macOS applies the grant only to a Meldow started after it.
+  await waitFor(() => expect(row().querySelector('.ok-row__desc')?.textContent)
+    .toBe('Allow Meldow to record the screen in System Settings, then reopen Meldow when macOS asks.'));
+  props.perms = { ...granted, screen: 'granted' }; rerender(view());
+  expect(row().querySelector('.ok-row__desc')?.textContent).toBe('Extend this Mac’s desktop to a Windows PC');
+  expect(screen.getByText('All permissions granted')).toBeTruthy();
 });

@@ -8,7 +8,7 @@ import type { LaunchAtLoginStatus } from '../api/types';
 import { tr } from '../i18n';
 import type { MessageKey } from '../i18n';
 import { PermissionRow } from '../permissions/PermissionRow';
-import { PermissionControl } from '../permissions/PermissionControl';
+import { PermissionControl, awaitsReopen } from '../permissions/PermissionControl';
 import type { PermissionId, PrefsApi } from '../settings/prefs';
 import type { PermState } from '../settings/SettingsPage';
 import { launchUnavailableReason } from '../settings/launchAtLogin';
@@ -18,6 +18,7 @@ const PERMS: Array<{ id: PermissionId; label: MessageKey; desc: MessageKey }> = 
   { id: 'accessibility', label: '辅助功能', desc: '允许组内设备用键鼠操作本机' },
   { id: 'input', label: '输入监控', desc: '用本机键鼠控制组内其他设备' },
   { id: 'network', label: '本地网络', desc: '用于发现和连接局域网设备' },
+  { id: 'screen', label: '屏幕录制', desc: '将这台 Mac 的桌面扩展到 Windows 电脑' },
   { id: 'files', label: '文件提供服务', desc: '接收从组内设备粘贴或拖入的文件' },
   { id: 'audio', label: '系统音频录制', desc: '将这台 Mac 的系统声音转发到音频出口' },
 ];
@@ -94,7 +95,8 @@ export function OnboardingPermissions({ preferences, perms, onGrant, onOpenSetti
             </PermissionRow>
             {/* A row is left out when this Mac or this build gives it nothing to act on. */}
             {PERMS.filter(p => perms[p.id] !== 'not_required' && perms[p.id] !== 'unsupported').map(p => (
-              <PermissionRow key={p.id} className="ob-perms__row" label={tr(p.label)} description={p.id === 'input' && perms.accessibility === 'granted' && perms.input === 'granted' ? tr('辅助功能已包含输入监控，无需重复授权') : tr(p.desc)}>
+              <PermissionRow key={p.id} className="ob-perms__row" label={tr(p.label)} description={p.id === 'input' && perms.accessibility === 'granted' && perms.input === 'granted' ? tr('辅助功能已包含输入监控，无需重复授权')
+                : awaitsReopen(p.id, perms[p.id], grant) ? tr('在系统设置中允许 Meldow 录制屏幕，然后按系统提示重新打开 Meldow。') : tr(p.desc)}>
                 <PermissionControl id={p.id} state={perms[p.id]} grant={grant}/>
               </PermissionRow>
             ))}

@@ -17,7 +17,7 @@ import { KeyMapControl } from './KeyMap';
 import { AudioQualityChart } from './AudioQualityChart';
 import { ChartSpanToggle, LatencyChart, spanDescription, useChartSpan } from './LatencyChart';
 import { PermissionRow } from '../permissions/PermissionRow';
-import { PermissionControl } from '../permissions/PermissionControl';
+import { PermissionControl, awaitsReopen } from '../permissions/PermissionControl';
 import { PermissionGlyph } from '../permissions/PermissionGlyph';
 import { launchUnavailableReason } from './launchAtLogin';
 import { useGrant } from './useGrant';
@@ -454,7 +454,8 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
         }
         if (item.id.startsWith('perm-')) {
             const id = item.id.slice(5) as PermissionId;
-            return { desc: id === 'network' ? tr('系统设置 › 隐私与安全性 › 本地网络') : id === 'input' && perms.accessibility === 'granted' && perms.input === 'granted' ? tr('辅助功能已包含输入监控，无需重复授权') : undefined,
+            return { desc: id === 'network' ? tr('系统设置 › 隐私与安全性 › 本地网络') : id === 'input' && perms.accessibility === 'granted' && perms.input === 'granted' ? tr('辅助功能已包含输入监控，无需重复授权')
+                    : awaitsReopen(id, perms[id], grant) ? tr('在系统设置中允许 Meldow 录制屏幕，然后按系统提示重新打开 Meldow。') : undefined,
                 node: <PermissionControl id={id} state={perms[id]} grant={grant}/> };
         }
         return { node: null };
