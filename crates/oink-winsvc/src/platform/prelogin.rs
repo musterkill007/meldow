@@ -380,7 +380,7 @@ impl Store for Protected {
     }
 }
 
-fn sid_string(sid: &[u8]) -> io::Result<String> {
+pub(super) fn sid_string(sid: &[u8]) -> io::Result<String> {
     let mut raw = ptr::null_mut();
     // SAFETY: SID from a validated token; the LocalAlloc string is freed after copying.
     unsafe {

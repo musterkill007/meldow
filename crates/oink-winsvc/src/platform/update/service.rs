@@ -7,7 +7,6 @@ use oink_update::{
     trust::Roots,
 };
 use std::{
-    io::Read,
     sync::{Arc, Mutex, atomic::Ordering},
     time::{Duration, Instant},
 };
@@ -573,55 +572,32 @@ impl Drop for Endpoint {
         let _ = self.join();
     }
 }
-/// GET with no redirects for the manifest; a package may follow HTTPS redirects
-/// to its CDN. `progress` receives (received, expected) as bytes arrive.
+/// GET of the manifest or a package, through the proxy of the logged-in user
+/// when one is set. `progress` receives (received, expected) as bytes arrive.
 pub(super) fn http(
     url: &str,
     length: u64,
     package: bool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<Vec<u8>, Error> {
-    let policy = if package {
-        reqwest::redirect::Policy::custom(|attempt| {
-            if feed::validate_redirect(attempt.url().as_str(), attempt.previous().len()).is_ok() {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        })
-    } else {
-        reqwest::redirect::Policy::none()
-    };
-    // The client timeout bounds connecting and each read, not the whole body,
-    // so a slow but live download is never cut off.
-    let client = reqwest::blocking::Client::builder()
-        .https_only(!cfg!(feature = "test-feed"))
-        .redirect(policy)
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(60))
-        .user_agent("Meldow-updater/1")
-        .build()
-        .map_err(|_| Error::Network)?;
-    let response = client.get(url).send().map_err(|_| Error::Network)?;
-    if response.status() != reqwest::StatusCode::OK || response.content_length().is_some_and(|n| n > length) {
-        return Err(Error::Network);
-    }
-    let expected = response.content_length().unwrap_or(length);
-    let mut body = response.take(length + 1);
-    let mut bytes = Vec::with_capacity(expected.min(length) as usize);
-    let mut chunk = vec![0; 256 * 1024];
-    loop {
-        let read = body.read(&mut chunk).map_err(|_| Error::Network)?;
-        if read == 0 {
-            break;
+    let proxy = proxy::of_logged_in_user();
+    // Whether a proxy was set and whether it carried the transfer tells a
+    // failed update apart from a proxy that was never used. No address is logged.
+    match oink_update::fetch::get(url, length, package, proxy.as_ref(), progress) {
+        Ok(transfer) => {
+            tracing::info!(
+                package,
+                proxy_set = proxy.is_some(),
+                proxied = transfer.proxied,
+                "update transfer complete"
+            );
+            Ok(transfer.bytes)
         }
-        bytes.extend_from_slice(&chunk[..read]);
-        if bytes.len() as u64 > length {
-            return Err(Error::Limit);
+        Err(error) => {
+            tracing::warn!(package, proxy_set = proxy.is_some(), %error, "update transfer failed");
+            Err(error)
         }
-        progress(bytes.len() as u64, expected);
     }
-    Ok(bytes)
 }
 /// The share of a package of `length` bytes that has arrived, for the status.
 fn percent(received: u64, length: u64) -> u8 {

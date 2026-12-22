@@ -3,6 +3,7 @@
 //! require Apple authentication or independently verified Windows elevation.
 pub mod barrier;
 pub mod feed;
+pub mod fetch;
 pub mod ipc;
 pub mod local;
 pub mod package;

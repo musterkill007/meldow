@@ -350,6 +350,16 @@ without the signing key. Optional Authenticode pins still add their own check.
 The Mac controller likewise delegates enclosure downloads to Sparkle without a
 package-host allowlist. Its signed feed/archive checks remain authoritative.
 
+The Windows service runs as LocalSystem, whose own Internet settings are empty.
+It sends the manifest and package requests through the HTTP proxy that a
+logged-in user has turned on in the Windows Internet settings, and directly when
+no proxy is set or the proxy does not carry the request. The service reads the
+setting from that user's registry hive; no address arrives through IPC. A proxy
+carries HTTPS only, so it has the standing of a package host: it can deny
+service and cannot substitute accepted bytes. Automatic configuration scripts,
+SOCKS entries and proxies that ask for a password are not read. Sparkle uses the
+macOS system proxy settings by itself.
+
 Windows treats administrators and SYSTEM as trusted. Ordinary users cannot write
 the maintenance directory or its records. Package verification occurs once after
 download, and MSI/cabinet inspection once before staging the protected plan. The
