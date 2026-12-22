@@ -152,8 +152,13 @@ static char updateReadinessContext;
 - (void)showUpdateReleaseNotesFailedToDownloadWithError:(NSError *)error {[self event:8 progress:1];}
 - (void)showUpdateNotFoundWithError:(NSError *)error acknowledgement:(void (^)(void))acknowledgement {
     _checkPending=NO;
-    NSNumber *reason=error.userInfo[SPUNoUpdateFoundReasonKey];
-    [self event:reason.integerValue==SPUNoUpdateFoundReasonOnLatestVersion?0:8 progress:4]; acknowledgement();
+    // A build newer than the feed has nothing to install either. That is the
+    // state of a copy installed from the release page before the feed names
+    // the release, and of a test build. The remaining reasons say that this
+    // system cannot run the offered version.
+    NSInteger reason=[error.userInfo[SPUNoUpdateFoundReasonKey] integerValue];
+    BOOL current=reason==SPUNoUpdateFoundReasonOnLatestVersion||reason==SPUNoUpdateFoundReasonOnNewerThanLatestVersion;
+    [self event:current?0:8 progress:4]; acknowledgement();
 }
 - (void)showUpdaterError:(NSError *)error acknowledgement:(void (^)(void))acknowledgement {
     _checkPending=NO;

@@ -83,6 +83,21 @@ int main(void) {
         [owner showUpdaterError:[NSError errorWithDomain:SUSparkleErrorDomain code:SUDownloadError userInfo:nil] acknowledgement:^{}];
         assert(failureCategory==2);
 
+        // A check that finds nothing is a failure only when this system cannot
+        // run the offered version. A build newer than the feed is up to date.
+        failureCategory=0;
+        for (NSNumber *reason in @[@(SPUNoUpdateFoundReasonOnLatestVersion),@(SPUNoUpdateFoundReasonOnNewerThanLatestVersion)]) {
+            NSError *nothing=[NSError errorWithDomain:SUSparkleErrorDomain code:SUNoUpdateError userInfo:@{SPUNoUpdateFoundReasonKey:reason}];
+            [owner showUpdateNotFoundWithError:nothing acknowledgement:^{}];
+            assert(failureCategory==0);
+        }
+        for (NSNumber *reason in @[@(SPUNoUpdateFoundReasonSystemIsTooOld),@(SPUNoUpdateFoundReasonSystemIsTooNew),@(SPUNoUpdateFoundReasonUnknown)]) {
+            failureCategory=0;
+            NSError *nothing=[NSError errorWithDomain:SUSparkleErrorDomain code:SUNoUpdateError userInfo:@{SPUNoUpdateFoundReasonKey:reason}];
+            [owner showUpdateNotFoundWithError:nothing acknowledgement:^{}];
+            assert(failureCategory==4);
+        }
+
         // Public legacy initializer is sufficient for an isolated parsed-item
         // fixture; no updater or application state resolver starts here.
         NSDictionary *notes=@{@"zh-Hans":@"修复问题。",@"en":@"Fix a problem.",@"fr":@"Essai",@"de":@"Probe",@"es-MX":@"Prueba"};
