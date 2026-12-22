@@ -789,7 +789,7 @@ bool oink_vdisplay_is_dedicated(uint32_t displayID) {
 // A cursor snapshot never includes a position on another display, including
 // during a reconfiguration while the source still holds its previous bounds.
 // -1 means unreadable, 0 means hidden, and 1 means the position was written.
-int oink_video_cursor_position(uint32_t display, OinkVideoGeometry geometry, bool ownsHide, double *x, double *y) {
+int oink_video_cursor_position(uint32_t display, OinkVideoGeometry geometry, double *x, double *y) {
     CGRect bounds = CGDisplayBounds(display);
     CGRect expected = CGRectMake(geometry.x, geometry.y, geometry.width_points, geometry.height_points);
     if (!CGDisplayIsActive(display) || CGDisplayIsInMirrorSet(display) || !CGRectEqualToRect(bounds, expected)) return 0;
@@ -801,9 +801,9 @@ int oink_video_cursor_position(uint32_t display, OinkVideoGeometry geometry, boo
     if (!CGRectContainsPoint(bounds, point)) return 0;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    // A KVM handoff hides the Mac hardware cursor globally. Keep its
-    // independent copy visible inside the verified display in that case.
-    if (!ownsHide && !CGCursorIsVisible()) return 0;
+    // An application hid the cursor. The caller does not ask at all while a
+    // KVM handoff keeps the Mac cursor hidden.
+    if (!CGCursorIsVisible()) return 0;
 #pragma clang diagnostic pop
     *x = point.x;
     *y = point.y;

@@ -1885,12 +1885,27 @@ impl Driver {
                         let _ = self.main.send(MainCommand::Media { event, work });
                     }
                 }
-                Output::Inject(event) => self.inject.push_reported_in_epoch(
-                    self.input_safety,
-                    InjectItem::Inject { event, from },
-                    self.input_time,
-                    self.input_report.take(),
-                ),
+                Output::Inject(event) => {
+                    // Another computer's mouse moves this pointer now, as real
+                    // local motion does. The viewer's own pointer stopped leading.
+                    if from.is_some()
+                        && matches!(
+                            event,
+                            InjectEvent::MoveTo { .. }
+                                | InjectEvent::MoveToWithDelta { .. }
+                                | InjectEvent::MoveRelative { .. }
+                        )
+                        && self.shared.viewer_pointer.load(Ordering::Relaxed)
+                    {
+                        self.shared.viewer_pointer.store(false, Ordering::Release);
+                    }
+                    self.inject.push_reported_in_epoch(
+                        self.input_safety,
+                        InjectItem::Inject { event, from },
+                        self.input_time,
+                        self.input_report.take(),
+                    )
+                }
                 Output::ConstrainCursor(bounds) => self
                     .inject
                     .push_in_epoch(self.input_safety, InjectItem::ConstrainCursor(bounds)),
@@ -2523,7 +2538,9 @@ impl CaptureLoop for Driver {
         }
         let disposition = self.adapter.router_mut().on_local_event(event, now);
         // A release/blur leaves the Mac cursor parked at its last injected
-        // position. Only real local motion transfers ownership back to macOS.
+        // position. Only real motion transfers ownership back to macOS: this
+        // one from local hardware, and the one from another computer's mouse
+        // where its motion is injected.
         if event.physical
             && disposition == Disposition::Pass
             && matches!(event.event, oink_foundation::input::InputEvent::PointerDelta {dx,dy} if dx != 0. || dy != 0.)

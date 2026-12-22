@@ -182,13 +182,7 @@ mod platform {
         fn oink_video_set_bitrate_percent(handle: *mut c_void, percent: u32, rejected: extern "C" fn(u32, i32))
         -> bool;
         fn oink_video_set_embedded_cursor(handle: *mut c_void, embedded: bool, error: *mut *mut c_char) -> bool;
-        fn oink_video_cursor_position(
-            display: u32,
-            geometry: NativeGeometry,
-            owns_hide: bool,
-            x: *mut f64,
-            y: *mut f64,
-        ) -> i32;
+        fn oink_video_cursor_position(display: u32, geometry: NativeGeometry, x: *mut f64, y: *mut f64) -> i32;
         fn oink_video_cursor_available() -> bool;
         fn oink_video_cursor_bitmap(
             scale: f64,
@@ -355,7 +349,6 @@ mod platform {
     /// dimension, hot spot or pixel changes.
     pub(crate) struct CursorSampler {
         display: u32,
-        owns_cursor_hide: fn() -> bool,
         ready: bool,
         scratch: Box<[u8; CURSOR_BYTES]>,
         shape: Option<Arc<CursorBitmap>>,
@@ -364,10 +357,9 @@ mod platform {
     }
 
     impl CursorSampler {
-        pub(crate) fn new(display: u32, owns_cursor_hide: fn() -> bool) -> Self {
+        pub(crate) fn new(display: u32) -> Self {
             Self {
                 display,
-                owns_cursor_hide,
                 ready: false,
                 scratch: Box::new([0; CURSOR_BYTES]),
                 shape: None,
@@ -419,15 +411,7 @@ mod platform {
             let (mut x, mut y) = (0.0, 0.0);
             // SAFETY: The position query only reads a display ID and geometry;
             // both out-pointers point to writable f64 values.
-            match unsafe {
-                oink_video_cursor_position(
-                    self.display,
-                    native_geometry(geometry),
-                    (self.owns_cursor_hide)(),
-                    &mut x,
-                    &mut y,
-                )
-            } {
+            match unsafe { oink_video_cursor_position(self.display, native_geometry(geometry), &mut x, &mut y) } {
                 0 => Some(None),
                 1 => Some(normalized_cursor(geometry.rect, x, y)),
                 _ => None,

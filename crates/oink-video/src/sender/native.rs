@@ -211,8 +211,9 @@ impl Sender {
         let bind = crate::route::media_bind_address(peer_address).context("cannot select a route for window video")?;
         tracing::info!(%peer_address, requested_bind = %bind, "window video route selected");
         let (cursor_geometry, cursor_rect) = watch::channel(geometry);
-        let mut sampler = capture::CursorSampler::new(display, owns_cursor_hide);
+        let mut sampler = capture::CursorSampler::new(display);
         let cursor = CursorSource {
+            owns_cursor_hide,
             viewer_pointer,
             rect: cursor_rect,
             sample: Some(Box::new(move |geometry| sampler.sample(geometry))),
@@ -579,6 +580,7 @@ impl Sender {
             on_geometry,
             on_error,
             Some(CursorSource {
+                owns_cursor_hide: || false,
                 viewer_pointer: Arc::default(),
                 rect,
                 sample: Some(Box::new(sample)),
@@ -794,6 +796,10 @@ impl Interceptor for WireObserver {
 type SampleCursor = Box<dyn FnMut(WindowGeometry) -> Option<CursorSample> + Send>;
 
 struct CursorSource {
+    /// Whether a KVM handoff keeps this Mac's cursor hidden. The pointer is on
+    /// another computer then, and the Mac cursor rests where it was left.
+    owns_cursor_hide: fn() -> bool,
+    /// Set while the viewer's own pointer leads the motion on this display.
     viewer_pointer: Arc<AtomicBool>,
     rect: watch::Receiver<WindowGeometry>,
     sample: Option<SampleCursor>,
@@ -802,8 +808,16 @@ struct CursorSource {
 }
 
 impl CursorSource {
+    /// Whether this Mac's cursor is kept out of the viewer. The viewer shows it
+    /// only while something on the Mac side moves it. The viewer's computer
+    /// draws its own pointer, and a cursor that a handoff left behind would be
+    /// a second, stale one.
+    fn withheld(&self) -> bool {
+        self.viewer_pointer.load(Ordering::Acquire) || (self.owns_cursor_hide)()
+    }
+
     async fn sample(&mut self, geometry: WindowGeometry) -> Option<CursorSample> {
-        if self.viewer_pointer.load(Ordering::Acquire) {
+        if self.withheld() {
             return Some(CursorSample::Hidden);
         }
         let mut sampler = self.sample.take()?;
@@ -815,7 +829,7 @@ impl CursorSource {
         .ok()?;
         self.sample = Some(sampler);
         // Ownership may have changed while AppKit was loading a bitmap.
-        if self.viewer_pointer.load(Ordering::Acquire) {
+        if self.withheld() {
             Some(CursorSample::Hidden)
         } else {
             sample
@@ -2110,9 +2124,8 @@ mod tests {
         assert_eq!(budget.observe(base, VideoCounters { overflows: 3, ..base }), None);
     }
 
-    #[tokio::test]
-    async fn viewer_pointer_suppresses_echo_until_the_mac_moves_again() {
-        let geometry = WindowGeometry {
+    fn cursor_geometry() -> WindowGeometry {
+        WindowGeometry {
             revision: 1,
             rtp_timestamp: Some(90),
             rect: WindowRect {
@@ -2123,28 +2136,71 @@ mod tests {
             },
             width: 2560,
             height: 1440,
+        }
+    }
+
+    fn visible_cursor() -> CursorSample {
+        CursorSample::Visible {
+            x: 10,
+            y: 10,
+            bitmap: Arc::new(CursorBitmap {
+                width: 1,
+                height: 1,
+                hot_x: 0,
+                hot_y: 0,
+                bgra: Arc::from([0, 0, 0, 255]),
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cursor_hidden_by_a_handoff_is_not_shown_to_the_viewer() {
+        // The pointer is on another computer and the Mac cursor rests, hidden,
+        // inside the extended display.
+        static HANDED_OFF: AtomicBool = AtomicBool::new(true);
+        let geometry = cursor_geometry();
+        let (_, rect) = watch::channel(geometry);
+        let mut source = CursorSource {
+            owns_cursor_hide: || HANDED_OFF.load(Ordering::Acquire),
+            rect,
+            viewer_pointer: Arc::default(),
+            sample: Some(Box::new(|_| {
+                assert!(
+                    !HANDED_OFF.load(Ordering::Acquire),
+                    "a resting cursor should not be sampled"
+                );
+                Some(visible_cursor())
+            })),
+            #[cfg(feature = "test-support")]
+            fixture: true,
         };
+        assert_eq!(source.sample(geometry).await, Some(CursorSample::Hidden));
+        // The pointer came back to this Mac.
+        HANDED_OFF.store(false, Ordering::Release);
+        assert_eq!(source.sample(geometry).await, Some(visible_cursor()));
+        // A handoff that begins while the bitmap loads still wins.
+        source.sample = Some(Box::new(|_| {
+            HANDED_OFF.store(true, Ordering::Release);
+            Some(visible_cursor())
+        }));
+        assert_eq!(source.sample(geometry).await, Some(CursorSample::Hidden));
+    }
+
+    #[tokio::test]
+    async fn viewer_pointer_suppresses_echo_until_the_mac_moves_again() {
+        let geometry = cursor_geometry();
         let (_, rect) = watch::channel(geometry);
         let owner = Arc::new(AtomicBool::new(true));
         let sampler_owner = Arc::clone(&owner);
         let mut source = CursorSource {
+            owns_cursor_hide: || false,
             rect,
             viewer_pointer: Arc::clone(&owner),
             sample: Some(Box::new(move |_| {
                 if sampler_owner.swap(false, Ordering::AcqRel) {
                     panic!("an echoed cursor should not be sampled");
                 }
-                Some(CursorSample::Visible {
-                    x: 10,
-                    y: 10,
-                    bitmap: Arc::new(CursorBitmap {
-                        width: 1,
-                        height: 1,
-                        hot_x: 0,
-                        hot_y: 0,
-                        bgra: Arc::from([0, 0, 0, 255]),
-                    }),
-                })
+                Some(visible_cursor())
             })),
             #[cfg(feature = "test-support")]
             fixture: true,
