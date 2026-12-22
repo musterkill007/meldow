@@ -5,9 +5,11 @@ Meldow puts the displays of several computers on one canvas, to be used with one
 ## Changes since 0.4.1
 
 - Meldow has a new icon, in the app, the menu bar and tray, and the installer.
+- The open main window no longer keeps repainting while nothing on it changes, which lowers its processor use.
 - Windows: an update download now shows how far it is, as a percentage.
 - Windows: update downloads now go through the proxy set in Windows settings.
 - When an update download fails, Meldow now says so and offers to retry or to open the release page.
+- Mac: a check for updates no longer reports a failure when the installed version is newer than the published one.
 - The interface now comes in English and Simplified Chinese. Japanese and Korean have been removed.
 
 Meldow 0.4.0 and 0.4.1 offer this version as an update. Install the same version on every computer of a group.
