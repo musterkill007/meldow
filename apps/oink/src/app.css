@@ -2,6 +2,13 @@
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--ok-bg); color: var(--ok-text); font-family: var(--ok-font); }
 
+/* A button that can show a loading state keeps its loading mark in the page at
+   opacity 0, and oink-ui animates that mark without end. The settings page
+   holds several such buttons and stays in the page once it was opened. WebKit
+   then lays out and paints the window on every frame for a mark nobody can
+   see. The mark animates only while its button is loading. */
+.ok-btn:not([data-state="loading"]) .ok-btn__status :is(.ok-tail, .ok-tail *) { animation: none; }
+
 .page {
   box-sizing: border-box;
   display: grid;
