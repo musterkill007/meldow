@@ -48,6 +48,16 @@ it.each(['zh-Hans', 'en', 'ja', 'ko'])('keeps all applicable categories and thei
   }
 });
 
+it('lists the file service permission only in a build that ships it', () => {
+  const listed = (state: 'unsupported' | 'error' | null) => settingsIndex('mac', '', {
+    ...agent.get(), fileProvider: state && { state, needed: false, opening: false, detail: null },
+  }, true).entries.flatMap(section => section.groups.flatMap(group => group.items.map(item => item.id))).includes('perm-files');
+  expect(listed('unsupported')).toBe(false);
+  // A provider that failed is still this build's to repair, and so is one not reported yet.
+  expect(listed('error')).toBe(true);
+  expect(listed(null)).toBe(true);
+});
+
 it('offers to hide the sponsor button only in a build that shows one', async () => {
   setLanguage('en');
   const listed = (sponsor: boolean) => settingsIndex('mac', '', agent.get(), true, { sponsor }).entries

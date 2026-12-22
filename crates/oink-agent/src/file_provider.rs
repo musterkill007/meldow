@@ -81,6 +81,10 @@ pub(crate) struct State {
 impl State {
     pub(crate) fn new(_data_dir: &Path) -> Self {
         let mut state = Self::fresh();
+        if startup::absent() {
+            state.status = FileProviderStatus::default();
+            return state;
+        }
         state.startup_error = startup::failure();
         if state.startup_error.is_some() {
             state.observe(Phase::Error, None, false);
@@ -109,7 +113,8 @@ impl State {
 
     /// Only a toast/Settings action requests Finder. Duplicate requests coalesce.
     pub(crate) fn request_open(&mut self) {
-        if self.startup_error.is_some() {
+        // A package without the provider has no worker to take the request.
+        if self.startup_error.is_some() || self.status.state == Phase::Unsupported {
             return;
         }
         if self.status.state != Phase::Available && !self.status.opening {
@@ -266,6 +271,13 @@ pub(crate) fn spawn(node: &Node) -> tokio::task::JoinHandle<()> {
     let mut config = node.link_config().expect("config assembled").subscribe();
     let placeholders = PlaceholderSchedule(oink_clipboard::file_provider::configure_placeholder_pool);
     tokio::spawn(async move {
+        if startup::absent() {
+            // Nothing to observe: the status stays unsupported for this process.
+            if let Some(inner) = weak.upgrade() {
+                report(&Node { inner });
+            }
+            return;
+        }
         if let Some(inner) = weak.upgrade() {
             let config = lock(&inner.config);
             placeholders.observe(config.settings.file_provider_placeholder_pool, false, Phase::Checking);
@@ -393,6 +405,17 @@ mod tests {
         state.observe(phase, detail, false);
         assert_eq!(state.snapshot().reason, Some(Reason::RegistrationFailed));
         assert_eq!(state.snapshot().detail.as_deref(), Some(cause));
+    }
+
+    #[test]
+    fn a_package_without_the_provider_reports_no_fault_and_opens_nothing() {
+        let mut state = State::fresh();
+        state.status = FileProviderStatus::default();
+        assert_eq!(state.snapshot().state, Phase::Unsupported);
+        assert_eq!(state.snapshot().reason, None);
+        state.request_open();
+        assert!(!state.snapshot().opening);
+        assert!(!state.take_open(true));
     }
 
     #[test]

@@ -343,7 +343,8 @@ export function settingsIndex(
     platform: Platform, query: string, state: AgentState,
     networkApplicable = state.permissions?.some(p => p.kind === 'local_network' && p.state !== 'NotApplicable'),
     /** A row is left out while this build gives it nothing to act on: no sponsor
-     * button to hide, no report to send and no consent to withdraw. */
+     * button to hide, no report to send and no consent to withdraw. The file
+     * service row goes the same way in a package that ships without it. */
     offers: { sponsor?: boolean; reports?: boolean } = {},
 ) {
     const sponsor = offers.sponsor ?? false;
@@ -357,7 +358,8 @@ export function settingsIndex(
         ...s, items: s.items.filter(item => (item.id !== 'perm-network' || networkApplicable)
             && (item.id !== 'syncSystemArrangement' || arrangement?.availability !== 'unsupported')
             && (item.id !== 'hideSponsor' || sponsor)
-            && (item.id !== 'crashReports' || reports)),
+            && (item.id !== 'crashReports' || reports)
+            && (item.id !== 'perm-files' || state.fileProvider?.state !== 'unsupported')),
     }));
     const found = matchSections(platform, query, sections);
     const entries = sections.map(section => {

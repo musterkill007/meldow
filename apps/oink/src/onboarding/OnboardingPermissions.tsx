@@ -91,7 +91,8 @@ export function OnboardingPermissions({ preferences, perms, onGrant, onOpenSetti
             <PermissionRow className="ob-perms__row" label={tr('开机自动启动')} description={tr('开机后静默启动 Meldow')}>
               <Switch aria-label={tr('开机自动启动')} checked={launch ?? false} disabled={launch === null || saving || preferences.launchStatus?.state === 'unavailable'} onChange={value => { touched.current = true; setLaunch(value); }} />
             </PermissionRow>
-            {PERMS.filter(p => perms[p.id] !== 'not_required').map(p => (
+            {/* A row is left out when this Mac or this build gives it nothing to act on. */}
+            {PERMS.filter(p => perms[p.id] !== 'not_required' && perms[p.id] !== 'unsupported').map(p => (
               <PermissionRow key={p.id} className="ob-perms__row" label={tr(p.label)} description={p.id === 'input' && perms.accessibility === 'granted' && perms.input === 'granted' ? tr('辅助功能已包含输入监控，无需重复授权') : tr(p.desc)}>
                 <PermissionControl id={p.id} state={perms[p.id]} grant={grant}/>
               </PermissionRow>

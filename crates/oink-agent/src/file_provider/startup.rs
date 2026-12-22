@@ -141,6 +141,18 @@ pub(super) fn failure() -> Option<String> {
     FAILURE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+static ABSENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether this package was made without the File Provider. Nothing failed
+/// then and no later launch brings it, so no fault is shown for it.
+pub(super) fn absent() -> bool {
+    ABSENT.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// The self-signed package ships without the File Provider and its manager.
+fn package_has_provider(manager: &Path) -> bool {
+    !matches!(manager.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+}
+
 #[cfg(target_os = "macos")]
 fn set_failure(failure: Option<String>) {
     let mut previous = FAILURE.lock().unwrap_or_else(|e| e.into_inner());
@@ -222,6 +234,14 @@ pub(crate) fn prepare(data: &Path) -> anyhow::Result<Option<Worker>> {
         set_failure(Some(
             "File Provider requires the installed Meldow app and its default data directory.".into(),
         ));
+        oink_clipboard::file_provider::block_after_startup_failure();
+        return Ok(None);
+    }
+    // Remote files reach such a package as plain files. The gate closes as it
+    // does after a failed launch, and the status says unsupported, not error.
+    if !package_has_provider(&executable.with_file_name(oink_clipboard::file_provider::MANAGER_NAME)) {
+        ABSENT.store(true, std::sync::atomic::Ordering::Release);
+        tracing::info!("this package has no File Provider; remote files arrive as plain files");
         oink_clipboard::file_provider::block_after_startup_failure();
         return Ok(None);
     }
@@ -525,6 +545,19 @@ fn register_provider_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_without_the_manager_has_no_provider() {
+        let package = tempfile::tempdir().unwrap();
+        let manager = package.path().join("meldow-file-provider");
+        assert!(!package_has_provider(&manager));
+        // A manager that is there and cannot run is a fault of a package that has the provider.
+        std::os::unix::fs::symlink(package.path().join("missing"), &manager).unwrap();
+        assert!(package_has_provider(&manager));
+        std::fs::remove_file(&manager).unwrap();
+        std::fs::write(&manager, b"").unwrap();
+        assert!(package_has_provider(&manager));
+    }
 
     #[test]
     fn only_the_installed_backend_and_default_store_may_manage_domains() {

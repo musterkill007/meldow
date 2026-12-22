@@ -50,7 +50,7 @@ it('puts the macOS switch first in the shared permission list and applies only o
   expect(toggle.checked).toBe(true);
   expect(document.querySelectorAll('.ob-perms__card')).toHaveLength(1);
   const rows = document.querySelectorAll('.ob-perms__card > .permission-row');
-  expect([...rows].map(row => row.querySelector('.ok-row__label')?.textContent)).toEqual(['Launch at login', 'Accessibility', 'Input Monitoring', 'File Provider']);
+  expect([...rows].map(row => row.querySelector('.ok-row__label')?.textContent)).toEqual(['Launch at login', 'Accessibility', 'Input Monitoring']);
   expect(rows[0].contains(toggle)).toBe(true);
   expect(rows[0].querySelector('.ok-row__desc')?.textContent).toBe('Starts Meldow in the background at startup');
   fireEvent.click(toggle);
@@ -62,6 +62,16 @@ it('puts the macOS switch first in the shared permission list and applies only o
   await skip();
   await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(false));
   expect(props.onDone).toHaveBeenCalledTimes(1);
+});
+
+it('lists the file service only in a build that ships it', () => {
+  const labels = () => [...document.querySelectorAll('.ob-perms__card .ok-row__label')].map(label => label.textContent);
+  const { view, props } = fixture(); const { rerender } = render(view());
+  // The self-signed package has no File Provider, and reopening Meldow brings none.
+  expect(labels()).not.toContain('File Provider');
+  props.perms = { ...missing, files: 'denied' }; rerender(view());
+  expect(labels()).toContain('File Provider');
+  expect(screen.getByRole('button', { name: 'Enable' })).toBeTruthy();
 });
 
 it('confirms an untouched macOS default when leaving', async () => {
