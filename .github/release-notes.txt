@@ -5,6 +5,7 @@ Meldow puts the displays of several computers on one canvas, to be used with one
 ## Changes since 0.4.0
 
 - Extended display: the Windows viewer now shows the pointer while another computer's mouse drags a Mac window onto the extended display.
+- The permission page of the first-run setup and Settings › Permissions now list Screen Recording, so the extended display can be allowed during setup.
 - The Launch at login switch now says why it cannot be set, for example when Meldow has to be moved to the Applications folder first.
 - The permission list no longer shows a file service row that could not be turned on.
 
@@ -21,7 +22,7 @@ Known problem: a second tool that syncs the clipboard between the same computers
    xattr -dr com.apple.quarantine /Applications/Meldow.app
    ```
 
-3. Turn on Meldow in Privacy & Security under Accessibility. The extended display also needs Screen Recording. Sending this Mac's sound to another computer needs System Audio Recording, which Meldow asks for in its settings under Permissions.
+3. Meldow asks for its permissions on first start: Accessibility, Screen Recording for the extended display, and System Audio Recording for sending this Mac's sound to another computer. A permission that was skipped can be granted later in Meldow's settings under Permissions.
 
 ## Windows (x64)
 
