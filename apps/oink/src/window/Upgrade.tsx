@@ -60,6 +60,9 @@ const dialogTitle=(candidate:UpdateStatus['candidate']|undefined)=>candidate?tr(
 // Verification (Sparkle extraction) reports its own progress from zero; the
 // download is complete by then, so the bar stays full until Ready.
 const shownProgress=(phase:UpdatePhase|undefined,progress:number|null|undefined)=>phase==='verifying'?100:Math.max(0,Math.min(100,Math.round(progress??0)));
+/** The status line of a running download. It carries the percentage once the
+ *  backend has reported one, so the dialog says how far the download is. */
+const downloadText=(progress:number|null|undefined)=>progress==null?updatePhaseText('downloading'):`${updatePhaseText('downloading')} ${shownProgress('downloading',progress)}%`;
 
 /** Title-bar indicator: an Update pill, or the download progress, which reopens the dialog. */
 export function UpgradeButton() {
@@ -126,7 +129,7 @@ export function UpgradeDialog({container}:{container:HTMLElement|null}) {
     {action}
   </>}>
     {/* Idle has no status line: it neither means an update is ready nor that a check ran. */}
-    {failed?<p role="status">{updatePhaseText('failed')}</p>:manual?<p>{tr('将本机适用的 Meldow 安装包拖入主窗口，核对版本后再安装。')}</p>:!update?<p role="status">{tr('正在读取…')}</p>:update.phase!=='idle'&&update.phase!=='ready'&&<p role="status">{updatePhaseText(update.phase)}</p>}
+    {failed?<p role="status">{updatePhaseText('failed')}</p>:manual?<p>{tr('将本机适用的 Meldow 安装包拖入主窗口，核对版本后再安装。')}</p>:!update?<p role="status">{tr('正在读取…')}</p>:update.phase!=='idle'&&update.phase!=='ready'&&<p role="status">{update.phase==='downloading'?downloadText(update.progress):updatePhaseText(update.phase)}</p>}
     {!!update?.blockers.length&&<ul>{update.blockers.map(b=><li key={b}>{blockerText(b)}</li>)}</ul>}
     {(failed||update?.error&&update.error!=='not_configured')&&<p role="alert">{reason&&!localErrors[reason as UpdateError]?problemText(reason):tr(localErrors[(reason??update?.error) as UpdateError]||'更新未完成，请重试或拖入本地安装包。')}</p>}
     {update?.candidate?.notes&&<ul className="upgrade-notes">{releaseNotesForLanguage(update.candidate.notes,language).split('\n').filter(line=>line.trim()).map((line,i)=><li key={i}>{line}</li>)}</ul>}

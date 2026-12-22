@@ -573,7 +573,14 @@ impl Drop for Endpoint {
         let _ = self.join();
     }
 }
-pub(super) fn http(url: &str, length: u64, package: bool) -> Result<Vec<u8>, Error> {
+/// GET with no redirects for the manifest; a package may follow HTTPS redirects
+/// to its CDN. `progress` receives (received, expected) as bytes arrive.
+pub(super) fn http(
+    url: &str,
+    length: u64,
+    package: bool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Vec<u8>, Error> {
     let policy = if package {
         reqwest::redirect::Policy::custom(|attempt| {
             if feed::validate_redirect(attempt.url().as_str(), attempt.previous().len()).is_ok() {
@@ -585,6 +592,8 @@ pub(super) fn http(url: &str, length: u64, package: bool) -> Result<Vec<u8>, Err
     } else {
         reqwest::redirect::Policy::none()
     };
+    // The client timeout bounds connecting and each read, not the whole body,
+    // so a slow but live download is never cut off.
     let client = reqwest::blocking::Client::builder()
         .https_only(!cfg!(feature = "test-feed"))
         .redirect(policy)
@@ -597,15 +606,28 @@ pub(super) fn http(url: &str, length: u64, package: bool) -> Result<Vec<u8>, Err
     if response.status() != reqwest::StatusCode::OK || response.content_length().is_some_and(|n| n > length) {
         return Err(Error::Network);
     }
-    let mut bytes = Vec::new();
-    response
-        .take(length + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Error::Network)?;
-    if bytes.len() as u64 > length {
-        return Err(Error::Limit);
+    let expected = response.content_length().unwrap_or(length);
+    let mut body = response.take(length + 1);
+    let mut bytes = Vec::with_capacity(expected.min(length) as usize);
+    let mut chunk = vec![0; 256 * 1024];
+    loop {
+        let read = body.read(&mut chunk).map_err(|_| Error::Network)?;
+        if read == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..read]);
+        if bytes.len() as u64 > length {
+            return Err(Error::Limit);
+        }
+        progress(bytes.len() as u64, expected);
     }
     Ok(bytes)
+}
+/// The share of a package of `length` bytes that has arrived, for the status.
+fn percent(received: u64, length: u64) -> u8 {
+    (u128::from(received.min(length)) * 100)
+        .checked_div(u128::from(length))
+        .unwrap_or(0) as u8
 }
 struct Selected {
     manifest: Option<VerifiedManifest>,
@@ -620,7 +642,7 @@ fn check_feed(state: &Arc<Mutex<State>>, roots: &Roots) -> Result<Option<Selecte
         state.last_check = Some(Instant::now());
         (state.policy.clone(), state.status.current_build, state.revision)
     };
-    let envelope = http(&feed::manifest_url()?, feed::MAX_FEED as u64, false)?;
+    let envelope = http(&feed::manifest_url()?, feed::MAX_FEED as u64, false, &mut |_, _| {})?;
     let seen = policy.watermarks.get("stable").cloned().unwrap_or_default();
     let manifest = feed::verify_manifest(&envelope, &roots.feed(), &seen, now())?;
     let os_build = worker::windows_build()?;
@@ -685,7 +707,17 @@ fn download(selected: &mut Selected, roots: &Roots, state: &Arc<Mutex<State>>) -
         manifest.ensure_fresh(now())?;
     }
     let package = &selected.release.package;
-    let bytes = http(&package.url, package.length, true)?;
+    let mut shown = None;
+    let bytes = http(&package.url, package.length, true, &mut |received, _| {
+        let percent = percent(received, package.length);
+        if shown != Some(percent) {
+            shown = Some(percent);
+            let mut state = state.lock().unwrap();
+            if state.status.phase == Phase::Downloading {
+                state.status.progress = Some(percent);
+            }
+        }
+    })?;
     feed::verify_package(&bytes, package, &roots.feed())?;
     let directory = protected::maintenance().map_err(|_| Error::Storage)?.join("downloads");
     protected::directory(&directory).map_err(|_| Error::Storage)?;
@@ -693,6 +725,7 @@ fn download(selected: &mut Selected, roots: &Roots, state: &Arc<Mutex<State>>) -
     {
         let mut current = state.lock().unwrap();
         current.status.phase = Phase::Verifying;
+        current.status.progress = None;
         current.verification_started = Some(Instant::now());
     }
     let installed = state.lock().unwrap().status.current_build;
@@ -859,12 +892,21 @@ fn engine(state: Arc<Mutex<State>>, wake: Arc<super::super::wake::Event>) {
                             // collection before touching a new artifact, without
                             // holding State or delaying UI/status requests.
                             let _ = finish_housekeeping(&mut housekeeping);
-                            state.lock().unwrap().status.phase = Phase::Downloading;
+                            {
+                                // A new attempt replaces the previous failure;
+                                // otherwise Ready would still carry its error.
+                                let mut state = state.lock().unwrap();
+                                state.status.phase = Phase::Downloading;
+                                state.status.error = None;
+                                state.status.progress = Some(0);
+                            }
                             download(candidate, roots.as_ref().map_err(|e| *e)?, &state)?;
                             let current = state.lock().unwrap();
                             verification_current(&current, revision)?;
                         }
-                        state.lock().unwrap().status.phase = Phase::Ready;
+                        let mut state = state.lock().unwrap();
+                        state.status.phase = Phase::Ready;
+                        state.status.progress = None;
                     }
                     Command::Install { expected_build } => {
                         let candidate = selected.as_ref().ok_or(Error::Policy)?;
@@ -880,6 +922,7 @@ fn engine(state: Arc<Mutex<State>>, wake: Arc<super::super::wake::Event>) {
                         state.status.phase = Phase::Idle;
                         state.status.candidate = None;
                         state.status.error = None;
+                        state.status.progress = None;
                         state.status.blockers.clear();
                     }
                     _ => {}
@@ -892,6 +935,7 @@ fn engine(state: Arc<Mutex<State>>, wake: Arc<super::super::wake::Event>) {
             if command_revision.is_none_or(|revision| state.revision == revision) {
                 state.status.error = Some(error);
                 state.status.phase = Phase::Failed;
+                state.status.progress = None;
             }
         }
         if housekeeping.as_ref().is_some_and(|task| task.thread.is_finished()) {
@@ -1100,6 +1144,18 @@ mod tests {
         assert_eq!(state.status.error, Some(Error::VerificationTimeout));
         assert!(state.queued.is_none());
         assert_eq!(verification_current(&state, revision), Err(Error::VerificationTimeout));
+    }
+    #[test]
+    fn the_shown_share_of_a_download_stays_within_its_bounds() {
+        assert_eq!(percent(0, 34_694_743), 0);
+        assert_eq!(percent(17_347_371, 34_694_743), 49);
+        assert_eq!(percent(34_694_742, 34_694_743), 99);
+        assert_eq!(percent(34_694_743, 34_694_743), 100);
+        // More than announced never shows above the whole.
+        assert_eq!(percent(u64::MAX, 34_694_743), 100);
+        assert_eq!(percent(u64::MAX, u64::MAX), 100);
+        // A package without a length is refused before any byte is counted.
+        assert_eq!(percent(1, 0), 0);
     }
     #[test]
     fn cancellation_invalidates_a_prepared_local_package() {
@@ -1335,6 +1391,7 @@ fn loopback_check_verifies_the_signed_map_and_selects_ui_language() {
         .unwrap();
         stream.write_all(body).unwrap();
     });
+    let mut reported = Vec::new();
     let bytes = http(
         &format!(
             "http://{address}/windows/v1/{}/stable/manifest.json",
@@ -1342,9 +1399,19 @@ fn loopback_check_verifies_the_signed_map_and_selects_ui_language() {
         ),
         feed::MAX_FEED as u64,
         false,
+        &mut |received, expected| reported.push((received, expected)),
     )
     .unwrap();
     server.join().unwrap();
+    // Every report names the announced length, and the last one the whole body.
+    let whole = body.len() as u64;
+    assert!(
+        reported
+            .iter()
+            .all(|&(received, expected)| received <= whole && expected == whole)
+    );
+    assert!(reported.is_sorted());
+    assert_eq!(reported.last(), Some(&(whole, whole)));
     let key = base64::Engine::decode(
         &base64::engine::general_purpose::STANDARD,
         "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",

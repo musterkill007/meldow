@@ -285,7 +285,7 @@ pub(super) fn prepare_package(
     }
     let previous_msi = previous_directory.join("package.msi");
     if !local && !previous_msi.exists() && !previous.package.url.is_empty() {
-        let bytes = service::http(&previous.package.url, previous.package.length, true)?;
+        let bytes = service::http(&previous.package.url, previous.package.length, true, &mut |_, _| {})?;
         feed::verify_package(&bytes, &previous.package, &roots.feed()?)?;
         protected::write(&previous_msi, &bytes)?;
         protected::write(&previous_directory.join("release.json"), &json(&previous)?)?;

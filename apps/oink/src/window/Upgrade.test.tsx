@@ -103,7 +103,7 @@ describe('phase content and button labels',()=>{
     // Idle says nothing: it does not mean an update is ready, nor that a check ran.
     ['idle','',['Close'],{candidate:null,progress:null,checked_at:1_800_000_000}],
     ['available','Update available',['Cancel','Download update'],{progress:null}],
-    ['downloading','Downloading',['Hide','Cancel download'],{progress:42}],
+    ['downloading','Downloading 42%',['Hide','Cancel download'],{progress:42}],
     ['verifying','Verifying',['Hide','Cancel download'],{progress:100}],
     ['ready','',['Cancel','Restart to update']],
     ['quiescing','Preparing update',['Close']],
@@ -184,6 +184,17 @@ describe('progress',()=>{
       expect(label(titleBar())).toBe('Verifying');
       expect(fill(titleBar())).toBe('100%');
       expect(titleBar().getAttribute('aria-label')).toBe('Verifying');
+    }
+  });
+  it('the dialog says how far the download is, and gives no number before the backend reports one',()=>{
+    mock.status={...base,phase:'downloading',progress:null};
+    const view=mainWindow();act(()=>openUpdateDialog());
+    const status=()=>within(dialog()!).getByRole('status').textContent;
+    expect(status()).toBe('Downloading');
+    for(const [progress,text] of [[0,'Downloading 0%'],[42.4,'Downloading 42%'],[100,'Downloading 100%']] as const){
+      mock.status={...base,phase:'downloading',progress};
+      view.rerender(<OinkProvider defaultMotion="reduced"><div className="win"><UpgradeButton/><UpgradeDialog container={null}/></div></OinkProvider>);
+      expect(status()).toBe(text);
     }
   });
   it('the Cancel download button background follows the download and stays full while verifying',()=>{
