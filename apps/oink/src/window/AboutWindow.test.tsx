@@ -36,7 +36,11 @@ describe('About native content', () => {
     expect(screen.getByText(/Oink © 2026 Hachiwii/)).toBeTruthy();
     expect(screen.getByText(/Meldow © 2026 musterkill007/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'musterkill007/meldow' })).toBeTruthy();
-    expect(screen.getByText(/modification of Oink|基于 Oink/)).toBeTruthy();
+    // The legal notice names the original and marks Meldow as changed. The
+    // sentence above it describes Meldow and leaves the original's name out.
+    expect(screen.getByText('Modified from Oink © 2026 Hachiwii · 4101114')).toBeTruthy();
+    expect(screen.getAllByText(/Oink/)).toHaveLength(1);
+    expect(screen.getByText(/One keyboard and mouse across Mac and Windows|共用一套键盘和鼠标/)).toBeTruthy();
     expect(screen.getByText(/0\.1\.0-beta\.0123abcd \(17\)/)).toBeTruthy();
   });
   it.each(['mac', 'win'] as const)('fills the %s native frame without a rounded content clip', platform => {
