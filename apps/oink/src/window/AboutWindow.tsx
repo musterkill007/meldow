@@ -6,15 +6,6 @@ import type { Platform, StageSize } from './DesktopWindow';
 import { shell } from '../api/client';
 import { inTauri } from '../api/transport';
 import { tr, useLanguage, type Language } from '../i18n';
-// Says what Meldow does. Where it came from is a legal notice and stands in
-// the line below the copyright, which the license terms require to stay.
-const summary = {
-  'zh-Hans': 'Mac 和 Windows 共用一套键盘和鼠标，Windows 电脑还能当 Mac 的扩展屏。',
-  en: 'One keyboard and mouse across Mac and Windows, and a Windows PC as a second display for your Mac.',
-  ja: '1 組のキーボードとマウスを Mac と Windows で共有。Windows PC は Mac の拡張ディスプレイにもなります。',
-  ko: '키보드와 마우스 한 세트를 Mac과 Windows에서 함께 쓰고, Windows PC를 Mac의 확장 디스플레이로 쓸 수 있습니다.',
-} satisfies Record<Language, string>;
-
 const sourceFiles = {
   'zh-Hans': ['Meldow 源码与声明', '请在本版本安装包旁获取同一构建的 Meldow 源码包、依赖锁文件和构建脚本。'],
   en: ['Meldow source and notices', 'The source archive for this build, dependency lockfiles and build scripts accompany the Meldow installer.'],
@@ -147,7 +138,6 @@ export function AboutWindow({ platform, open, front, version, build, stage, onFr
     </div>
     {page === 'main' ? <div className="about__main ok-scroll">
       <AppIcon platform={platform} size={58}/><Wordmark className="about__word" /><p className="about__ver">{build==null?tr('版本 {0}', version):tr('版本 {0} ({1})', version, build)}</p>
-      <p className="about__origin">{summary[language]}</p>
       <p className="about__copy">Meldow © 2026 musterkill007</p>
       <p className="about__copy">Modified from Oink © 2026 Hachiwii · 4101114</p>
       <Button className="about__repo" variant="ghost" size="sm" onClick={() => { void shell.openUrl(REPO); }} leading={<svg className="about__gh" viewBox="0 0 16 16" aria-hidden><path d={GITHUB}/></svg>}>musterkill007/meldow</Button>

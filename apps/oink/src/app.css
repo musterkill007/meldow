@@ -566,7 +566,6 @@ body { margin: 0; background: var(--ok-bg); color: var(--ok-text); font-family: 
   animation: nav-in var(--ok-spring-soft-dur) var(--ok-spring-soft) backwards; --from: -16px;
 }
 .about__main > * { flex-shrink: 0; }
-.about__origin { margin: 12px 0 3px; text-align: center; font: 450 12.5px/1.5 var(--ok-font); color: var(--ok-text-2); }
 .about__main .app-icon { filter: drop-shadow(0 6px 14px rgb(20 22 30 / .18)); }
 .about__word { display: block; height: 26px; width: auto; margin-top: 10px; color: var(--ok-text); }
 .about__ver { margin: 10px 0 0; font: 500 12.5px/1 var(--ok-font-mono); color: var(--ok-text-2); }
@@ -574,6 +573,7 @@ body { margin: 0; background: var(--ok-bg); color: var(--ok-text); font-family: 
 .about__gh { width: 16px; height: 16px; fill: currentColor; }
 .about__oss { margin-top: 2px; color: var(--ok-text-2); }
 .about__copy { margin: 4px 0 0; font: 450 11.5px/1 var(--ok-font); color: var(--ok-text-3); }
+.about__ver + .about__copy { margin-top: 12px; }
 
 .about__licenses {
   position: relative; z-index: 1; flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 4px 16px 16px;
