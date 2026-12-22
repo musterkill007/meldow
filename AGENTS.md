@@ -64,6 +64,7 @@ The workflow `In-house test packages` (`.github/workflows/inhouse-packages.yml`)
 - The Mac package is signed with the project's self-signed certificate. The repository secret `MELDOW_INHOUSE_SIGNING_P12` holds the Base64 text of the certificate file and `MELDOW_INHOUSE_SIGNING_PASSWORD` its password.
 - `.github/inhouse-release-notes.txt` holds the install instructions that follow the generated file list in the release notes.
 - `Release packages` (`release.yml`) builds a public release as the draft `v<version>`: the Mac package under the same certificate, labelled with the plain version, and the MSI. It needs no Apple Developer ID. It stays off until the repository variables `MELDOW_RELEASE_ENABLED` and `MELDOW_RELEASE_REPOSITORY` are set. `packaging/update-trust.json` names the repository and the address of the update feeds, and every installed copy keeps that address. `build-support/update/README.md` describes the release and the update feeds.
+- `.github/release-notes.txt` is the text of the release page. Write it in English only. `.github/update-notes.json` holds the notes Meldow shows in its update prompt, in every language of the interface.
 
 ### Mac package built locally
 
