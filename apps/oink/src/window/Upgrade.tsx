@@ -4,7 +4,7 @@ import type { DialogProps } from 'oink-ui';
 import { usePackageDrag, usePackageDropReceiver } from './PackageDrop';
 import { ProgressFill } from './ProgressFill';
 export { localPackagePath } from './PackageDrop';
-import { api } from '../api/client';
+import { api, shell } from '../api/client';
 import { ApiFailure } from '../api/transport';
 import { problemText } from '../i18n';
 import { agent, useAgent } from '../api/store';
@@ -94,6 +94,11 @@ const localErrors:Partial<Record<UpdateError,MessageKey>>={
   not_writable:'无法在无本机授权的情况下替换此位置的 Meldow。',elevation:'管理员授权已取消或失败，Meldow 仍在运行。',
 };
 
+// A download that fails inside Meldow can still succeed in a browser, which
+// uses the person's own network settings. The release page has the packages.
+const RELEASES='https://github.com/musterkill007/meldow/releases/latest';
+const openReleases=()=>{void shell.openUrl(RELEASES).catch(()=>agent.fail('unavailable'));};
+
 /** The update flow as a modal inside the main window. */
 export function UpgradeDialog({container}:{container:HTMLElement|null}) {
   const {update,boot}=useAgent();const language=useLanguage();const open=useDialogOpen();const {pending,send:command,failed:rejected,reason}=useUpdateCommand();
@@ -108,30 +113,46 @@ export function UpgradeDialog({container}:{container:HTMLElement|null}) {
   const localPackage=localFile||update?.candidate?.local_package===true;
   const failed=rejected||restoredFailure&&(!update||update.phase==='idle'||update.phase==='ready');
   const send=(value:UpdateCommand)=>{setRestoredFailure(false);return command(value);};
+  // The feed could not be read or the package not downloaded. Neither backend
+  // can download again from here: Sparkle has ended its session, and the
+  // Windows service may hold a manifest that is no longer fresh. So a retry
+  // checks again, and downloads once that check offers the update the person
+  // had already chosen. Without a known update it only checks.
+  const networkFailure=!failed&&!localPackage&&update?.phase==='failed'&&update.error==='network';
+  const [retry,setRetry]=useState<'no'|'asked'|'checking'>('no');
+  useEffect(()=>{
+    if(retry==='no')return;
+    if(update?.phase==='available'){setRetry('no');void send({type:'download'});}
+    else if(update?.phase==='checking')setRetry('checking');
+    else if(retry==='checking'||update?.phase!=='failed')setRetry('no');
+  },[retry,update?.phase]);
   const discardLocal=()=>{
     if(localPackage&&(update?.phase==='ready'||update?.phase==='failed')) {setLocalFile(false);void send({type:'cancel'});}
   };
-  const dismissDialog=()=>{discardLocal();setRestoredFailure(false);closeUpdateDialog();};
-  const changeOpen=(value:boolean)=>{if(!value){discardLocal();setRestoredFailure(false);}setDialogOpen(value);};
+  const dismissDialog=()=>{discardLocal();setRestoredFailure(false);setRetry('no');closeUpdateDialog();};
+  const changeOpen=(value:boolean)=>{if(!value){discardLocal();setRestoredFailure(false);setRetry('no');}setDialogOpen(value);};
   useEffect(()=>{if(boot?.open_update_failure){setRestoredFailure(true);openUpdateDialog();}},[boot?.open_update_failure]);
   const manual=update?.phase==='disabled';
   const progress=inProgress(update?.phase)&&!failed;
   const ready=update?.phase==='ready';
-  const action=failed||manual?null:update?.phase==='available'?<Button variant="accent" loading={pending} onClick={()=>{void send({type:'download'});}}>{tr('下载更新')}</Button>
+  const action=failed||manual?null:networkFailure?<Button variant="accent" loading={pending||retry!=='no'} onClick={()=>{setRetry(update?.candidate?'asked':'no');void send({type:'check'});}}>{tr('重试')}</Button>
+    :update?.phase==='available'?<Button variant="accent" loading={pending} onClick={()=>{void send({type:'download'});}}>{tr('下载更新')}</Button>
     :ready&&update.candidate?<Button variant="accent" loading={pending} onClick={()=>{void send({type:'install',expected_build:update.candidate!.build});}}>{tr('重启升级')}</Button>
     :progress&&!localPackage?<Button loading={pending} onClick={()=>{void send({type:'cancel'});}}><ProgressFill value={shownProgress(update?.phase,update?.progress)}>{tr('取消下载')}</ProgressFill></Button>:null;
   // Closing a local confirmation discards its private staged copy. A running
   // feed download continues in the background (the title-bar indicator reopens the dialog), so it reads
   // Hide next to Cancel download; without an action there is nothing to cancel.
-  const dismiss=progress?tr('隐藏'):action?tr('取消'):tr('关闭');
+  // A failure is closed, not cancelled: its only action tries again.
+  const dismiss=progress?tr('隐藏'):action&&!networkFailure?tr('取消'):tr('关闭');
   return <Dialog {...({contained:true} as Partial<DialogProps>)} open={open&&!dragging} onOpenChange={changeOpen} container={container} size={400} title={dialogTitle(update?.candidate)} actions={<>
+    {networkFailure&&<Button variant="ghost" leading={<Icon name="external"/>} onClick={openReleases}>{tr('发布页')}</Button>}
     <Button onClick={dismissDialog}>{dismiss}</Button>
     {action}
   </>}>
     {/* Idle has no status line: it neither means an update is ready nor that a check ran. */}
     {failed?<p role="status">{updatePhaseText('failed')}</p>:manual?<p>{tr('将本机适用的 Meldow 安装包拖入主窗口，核对版本后再安装。')}</p>:!update?<p role="status">{tr('正在读取…')}</p>:update.phase!=='idle'&&update.phase!=='ready'&&<p role="status">{update.phase==='downloading'?downloadText(update.progress):updatePhaseText(update.phase)}</p>}
     {!!update?.blockers.length&&<ul>{update.blockers.map(b=><li key={b}>{blockerText(b)}</li>)}</ul>}
-    {(failed||update?.error&&update.error!=='not_configured')&&<p role="alert">{reason&&!localErrors[reason as UpdateError]?problemText(reason):tr(localErrors[(reason??update?.error) as UpdateError]||'更新未完成，请重试或拖入本地安装包。')}</p>}
+    {(failed||update?.error&&update.error!=='not_configured')&&<p role="alert">{networkFailure?tr(update.candidate?'下载失败。请检查网络连接后重试，或前往发布页下载安装包后手动安装。':'检查更新失败。请检查网络连接后重试。'):reason&&!localErrors[reason as UpdateError]?problemText(reason):tr(localErrors[(reason??update?.error) as UpdateError]||'更新未完成，请重试或拖入本地安装包。')}</p>}
     {update?.candidate?.notes&&<ul className="upgrade-notes">{releaseNotesForLanguage(update.candidate.notes,language).split('\n').filter(line=>line.trim()).map((line,i)=><li key={i}>{line}</li>)}</ul>}
     {localPackage&&ready&&boot?.platform==='windows'&&<p>{tr('Meldow 无法验证此本地 Windows 安装包的发布者。请仅在信任此文件时继续。')}</p>}
     {ready&&<p>{tr('安装会立即中断输入、音频和文件共享，并重启 Meldow。')}</p>}

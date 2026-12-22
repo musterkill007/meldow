@@ -113,7 +113,7 @@ describe('phase content and button labels',()=>{
     ['committed','Update installed',['Close']],
     ['rolled_back','Previous version restored',['Close']],
     ['repair_required','Installation repair required',['Close']],
-    ['failed','Update failed',['Close'],{error:'network'}],
+    ['failed','Update failed',['Close'],{error:'limit'}],
   ];
   it.each(cases)('%s',(phase,text,labels,extra)=>{
     mock.status={...base,phase,...extra};
@@ -124,6 +124,70 @@ describe('phase content and button labels',()=>{
     expect(new Set(buttons()).size).toBe(labels.length);
     if(mock.status.candidate)expect(within(dialog()!).getByText('Fixes')).toBeTruthy();
     if(phase==='failed')expect(within(dialog()!).getByRole('alert').textContent).toBe('The update didn’t finish. Try again or drop a local installer into the window.');
+  });
+  describe('a failed download',()=>{
+    const failed:UpdateStatus={...base,phase:'failed',error:'network',progress:null};
+    const show=(status:UpdateStatus)=>{mock.status=status;const view=mainWindow();act(()=>openUpdateDialog());return (next:UpdateStatus)=>{mock.status=next;view.rerender(<OinkProvider defaultMotion="reduced"><div className="win"><UpgradeButton/><UpgradeDialog container={null}/></div></OinkProvider>);};};
+    const commands=()=>mock.update.mock.calls.map(([command])=>command.type);
+    const press=async(name:string)=>{await act(async()=>{fireEvent.click(within(dialog()!).getByRole('button',{name}));});};
+    beforeEach(()=>{mock.update.mockImplementation(async()=>mock.status);});
+    it('says what to do and offers the release page',async()=>{
+      show(failed);
+      expect(within(dialog()!).getByRole('alert').textContent).toBe('Download failed. Check your network connection and try again, or download the package from the releases page and install it yourself.');
+      expect(buttons()).toEqual(['Releases','Close','Retry']);
+      await press('Releases');
+      expect(mock.openUrl).toHaveBeenCalledWith('https://github.com/musterkill007/meldow/releases/latest');
+      expect(mock.update).not.toHaveBeenCalled();
+    });
+    it('a retry checks again and downloads once the update is offered',async()=>{
+      const become=show(failed);
+      await press('Retry');
+      expect(commands()).toEqual(['check']);
+      // Sparkle reports the check a moment later; the failure is still shown until then.
+      become(failed);
+      expect(commands()).toEqual(['check']);
+      become({...failed,phase:'checking',error:null});
+      expect(commands()).toEqual(['check']);
+      await act(async()=>{become({...failed,phase:'available',error:null});});
+      expect(commands()).toEqual(['check','download']);
+      // The download is asked for once, whatever is reported afterwards.
+      await act(async()=>{become({...failed,phase:'downloading',error:null,progress:0});});
+      await act(async()=>{become({...failed,phase:'available',error:null});});
+      expect(commands()).toEqual(['check','download']);
+    });
+    it('a retry that fails again downloads nothing and can be repeated',async()=>{
+      const become=show(failed);
+      await press('Retry');
+      become({...failed,phase:'checking',error:null});
+      become(failed);
+      expect(buttons()).toEqual(['Releases','Close','Retry']);
+      // A later offer, such as the daily check, does not start a download by itself.
+      await act(async()=>{become({...failed,phase:'available',error:null});});
+      expect(commands()).toEqual(['check']);
+    });
+    it('closing the dialog drops the retry',async()=>{
+      const become=show(failed);
+      await press('Retry');
+      await press('Close');
+      await act(async()=>{become({...failed,phase:'available',error:null});});
+      expect(commands()).toEqual(['check']);
+    });
+    it('a failed check without a known update only checks again',async()=>{
+      const become=show({...failed,candidate:null});
+      expect(within(dialog()!).getByRole('alert').textContent).toBe('Couldn’t check for updates. Check your network connection and try again.');
+      expect(buttons()).toEqual(['Releases','Close','Retry']);
+      await press('Retry');
+      become({...failed,candidate:null,phase:'checking',error:null});
+      await act(async()=>{become({...failed,phase:'available',error:null});});
+      // The update is shown first: nobody has chosen to download it yet.
+      expect(commands()).toEqual(['check']);
+      expect(buttons()).toEqual(['Cancel','Download update']);
+    });
+    it('a failure of a dropped package keeps its own text and offers no retry',()=>{
+      show({...failed,candidate:{...candidate,local_package:true}});
+      expect(within(dialog()!).getByRole('alert').textContent).toBe('The update didn’t finish. Try again or drop a local installer into the window.');
+      expect(buttons()).toEqual(['Close']);
+    });
   });
   it('manual builds accept local installers without sending people to the upstream release channel',()=>{
     mock.status={...base,phase:'disabled',candidate:null,progress:null};

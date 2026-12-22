@@ -804,6 +804,10 @@ export const en = {
   "隐藏": "Hide",
   "校验中": "Verifying",
   "更新未完成，请重试或拖入本地安装包。": "The update didn’t finish. Try again or drop a local installer into the window.",
+  "下载失败。请检查网络连接后重试，或前往发布页下载安装包后手动安装。": "Download failed. Check your network connection and try again, or download the package from the releases page and install it yourself.",
+  "检查更新失败。请检查网络连接后重试。": "Couldn’t check for updates. Check your network connection and try again.",
+  "重试": "Retry",
+  "发布页": "Releases",
   // onboarding/Onboarding.tsx (permissions)
   // i18n/problems.ts
   "连不上 Meldow 后台": "Cannot reach the Meldow backend",
