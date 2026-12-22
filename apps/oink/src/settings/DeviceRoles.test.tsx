@@ -25,8 +25,6 @@ const cards = () => ({
 it.each([
   ['zh-Hans', '设备组音频出口', '共享麦克风来源', '本机播放设备', '本机麦克风输入'],
   ['en', 'Group audio output', 'Shared microphone source', 'Playback on this device', 'Microphone on this device'],
-  ['ja', 'グループの音声出力先', '共有マイクの提供元', 'このデバイスの再生先', 'このデバイスのマイク入力'],
-  ['ko', '그룹 오디오 출력 기기', '공유 마이크 제공 기기', '이 기기의 재생 장치', '이 기기의 마이크 입력'],
 ] as const)('distinguishes audio owners from local hardware in %s', (language, output, microphone, hardware, input) => {
   setLanguage(language);
   render(<DeviceRoles section="audio" view={cards()}/>);

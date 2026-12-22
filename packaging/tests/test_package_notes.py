@@ -46,7 +46,7 @@ class PackageNotesTests(unittest.TestCase):
     def test_public_uses_all_committed_approved_languages(self):
         self.commit('feat: initial')
         p=self.root/'.github/update-notes.json';p.parent.mkdir()
-        approved={'channel':'stable','severity':'normal','notes':{'en':'Approved','zh-Hans':'已批准','ja':'承認済み','ko':'승인됨'}}
+        approved={'channel':'stable','severity':'normal','notes':{'en':'Approved','zh-Hans':'已批准'}}
         p.write_text(json.dumps(approved));self.commit('docs: approve notes')
         result=notes.generate(self.root,40,None,self.root/'packages')
         self.assertEqual(result['notes'],approved['notes'])
@@ -63,7 +63,7 @@ class PackageNotesTests(unittest.TestCase):
         self.assertEqual(json.loads((resource/'meldow-update-notes.json').read_text()),result)
     def test_platform_public_sidecar_must_match_committed_approved_notes(self):
         p=self.root/'.github/update-notes.json';p.parent.mkdir()
-        p.write_text(json.dumps({'notes':{'en':'Approved','zh-Hans':'已批准','ja':'承認済み','ko':'승인됨'}}))
+        p.write_text(json.dumps({'notes':{'en':'Approved','zh-Hans':'已批准'}}))
         self.commit('docs: approve notes')
         approved=notes.generate(self.root,40,None,self.root/'packages')
         target=self.root/'embedded.json';notes.write(target,approved)

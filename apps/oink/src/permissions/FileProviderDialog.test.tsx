@@ -117,8 +117,6 @@ describe('file publication requires an explicit enable action', () => {
   it.each([
     ['zh-Hans', '需要启用文件提供服务', '启用'],
     ['en', 'Enable File Provider to receive files', 'Enable'],
-    ['ja', 'ファイルを受信するにはファイルプロバイダを有効にしてください', '有効にする'],
-    ['ko', '파일을 받으려면 파일 제공자를 활성화하세요', '활성화'],
   ] as const)('shows an actionable toast in %s without opening Finder', async (language, title, label) => {
     setLanguage(language);
     const notice = vi.spyOn(toast, 'warning').mockImplementation(() => undefined as never);

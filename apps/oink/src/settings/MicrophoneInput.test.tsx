@@ -33,7 +33,7 @@ it('lists hardware and follow-default, saves through existing input option, and 
  fireEvent.click(await screen.findByRole('option',{name:'跟随系统默认'}));
  await waitFor(()=>expect(write).toHaveBeenCalledWith(null));
 });
-it.each([['zh-Hans','跟随系统默认','麦克风'],['en','Follow system default','microphone'],['ja','システムのデフォルトに従う','マイク'],['ko','시스템 기본값 따르기','마이크']] as const)('places the selector last and makes it searchable in %s',(lang,label,keyword)=>{
+it.each([['zh-Hans','跟随系统默认','麦克风'],['en','Follow system default','microphone']] as const)('places the selector last and makes it searchable in %s',(lang,label,keyword)=>{
  setLanguage(lang);adopt(null);
  render(<OinkProvider><MicrophoneInput/></OinkProvider>);
  expect(screen.getByRole('combobox').textContent).toContain(label);

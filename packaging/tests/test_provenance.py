@@ -46,7 +46,7 @@ class Provenance(unittest.TestCase):
             self.assertFalse(P.product_source(path), path)
 
     def test_localized_readmes_link_to_exported_privacy_and_license_files(self):
-        for suffix in ('', '.zh-CN', '.ja', '.ko'):
+        for suffix in ('', '.zh-CN'):
             readme = f'README{suffix}.md'
             self.assertTrue(P.product_source(readme), readme)
             text = (ROOT / readme).read_text(encoding='utf-8')

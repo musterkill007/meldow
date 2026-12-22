@@ -56,8 +56,6 @@ describe('custom None and Fn choices', () => {
   it.each([
     ['zh-Hans', '允许为短按和长按 Caps Lock 映射不同功能'],
     ['en', 'Map different functions to short and long Caps Lock presses'],
-    ['ja', 'Caps Lock の短押しと長押しに異なる機能を割り当てられます'],
-    ['ko', 'Caps Lock을 짧게 누를 때와 길게 누를 때 서로 다른 기능을 매핑할 수 있습니다'],
   ] as const)('presents the Caps description in a standard settings row in %s', (language, description) => {
     setLanguage(language);
     const { container } = render(<Mapping observed={false} initial={{...DEFAULT_PREFS,keyPreset:'custom'}} />);

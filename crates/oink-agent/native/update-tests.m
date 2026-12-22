@@ -85,7 +85,7 @@ int main(void) {
 
         // Public legacy initializer is sufficient for an isolated parsed-item
         // fixture; no updater or application state resolver starts here.
-        NSDictionary *notes=@{@"zh-Hans":@"修复问题。",@"en":@"Fix a problem.",@"ja":@"テスト",@"ko":@"테스트",@"es-MX":@"Prueba"};
+        NSDictionary *notes=@{@"zh-Hans":@"修复问题。",@"en":@"Fix a problem.",@"fr":@"Essai",@"de":@"Probe",@"es-MX":@"Prueba"};
         NSString *json=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:notes options:0 error:NULL] encoding:NSUTF8StringEncoding];
         NSMutableDictionary *properties=[@{@"sparkle:version":@"2",@"sparkle:shortVersionString":@"1.0.1",
             @"enclosure":@{@"url":@"https://example.test/update.dmg",@"length":@"2"},

@@ -194,7 +194,7 @@ describe('extended display entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop extended display' }));
     expect(onStop).toHaveBeenCalledExactlyOnceWith('remote');
   });
-  it.each(['en','zh-Hans','ja','ko'])('names the viewing device and current Mac requirement in %s', language => {
+  it.each(['en','zh-Hans'])('names the viewing device and current Mac requirement in %s', language => {
     setLanguage(language);
     list({ ...online, name: 'Studio {1}' }, 'supported');
     const description = document.querySelector('.dev__extend')?.getAttribute('aria-description');
@@ -220,10 +220,8 @@ describe('Accessibility permission indicator',()=>{
   const tips = {
     en:['Accessibility permission missing, grant access','Accessibility permission missing'],
     'zh-Hans':['缺少辅助功能权限，前往授权','缺少辅助功能权限'],
-    ja:['アクセシビリティの権限がありません。アクセスを許可してください','アクセシビリティ権限がありません'],
-    ko:['손쉬운 사용 권한이 없습니다. 접근을 허용하세요','손쉬운 사용 권한 없음'],
   };
-  it.each(['en','zh-Hans','ja','ko'] as const)('replaces hidden screens immediately after the name and offers only the local grant in %s',language=>{
+  it.each(['en','zh-Hans'] as const)('replaces hidden screens immediately after the name and offers only the local grant in %s',language=>{
     setLanguage(language);
     const grant=vi.fn(), select=vi.fn();
     const row=(local:boolean,missing=true)=><OinkProvider><DeviceItem d={{...device,os:'mac',group:local?'self':'online',accessibilityMissing:missing}}
@@ -351,11 +349,11 @@ describe('immediate audio status actions', () => {
       expect(action.mock.calls.at(-1)).toEqual([second]);
     } finally { vi.useRealTimers(); }
   });
-  it.each(['en','zh-Hans','ja','ko'] as const)('tooltips describe both actions in %s',async language=>{
+  it.each(['en','zh-Hans'] as const)('tooltips describe both actions in %s',async language=>{
     setLanguage(language);
     const {container}=render(<OinkProvider><DeviceItem d={{...device,speaker:{mode:'exit',volume:50,muted:false}}} now={0} selected collapsed={false} onSelect={()=>{}} onToggle={()=>{}} onSpeaker={()=>{}}/></OinkProvider>);
     const icon=container.querySelectorAll<HTMLButtonElement>('.dev-ico')[2];
-    const words={en:'Double-click', 'zh-Hans':'双击', ja:'ダブルクリック', ko:'두 번 클릭'};
+    const words={en:'Double-click', 'zh-Hans':'双击'};
     expect(icon.getAttribute('aria-label')).toContain(words[language]);
     fireEvent.pointerEnter(icon,{pointerType:'mouse'});
     await waitFor(()=>expect(screen.getByRole('tooltip').textContent).toContain(words[language]));

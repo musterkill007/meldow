@@ -13,14 +13,6 @@ const intro = {
     title: 'Mac and Windows together',
     text: 'Use one keyboard and mouse across computers, drag files between screens, and share audio. Extend your Mac desktop to a Windows display.',
   },
-  ja: {
-    title: 'Mac と Windows を連携',
-    text: '1 組のキーボードとマウスで複数のパソコンを操作し、画面間でファイルをドラッグしたり、音声を共有したりできます。Mac のデスクトップを Windows の画面に拡張することもできます。',
-  },
-  ko: {
-    title: 'Mac과 Windows 연결',
-    text: '키보드와 마우스 한 세트로 여러 컴퓨터를 제어하고 화면 간에 파일을 끌어 놓거나 오디오를 공유하세요. Mac 데스크탑을 Windows 화면으로 확장할 수도 있습니다.',
-  },
 } satisfies Record<Language, { title: string; text: string }>;
 
 const stepLabel = { welcome: '外观', perms: '权限', telemetry: '隐私', connect: '添加设备' } satisfies Record<OnboardingStep, MessageKey>;

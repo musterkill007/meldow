@@ -1,7 +1,7 @@
 """Bundle language declarations and OS-owned permission prompt resources."""
 import plistlib
 
-DECLARATIONS = {'CFBundleDevelopmentRegion': 'en', 'CFBundleLocalizations': ['en', 'zh-Hans', 'ja', 'ko']}
+DECLARATIONS = {'CFBundleDevelopmentRegion': 'en', 'CFBundleLocalizations': ['en', 'zh-Hans']}
 STRINGS = {
     'en': {
         'CFBundleName': 'Meldow',
@@ -16,20 +16,6 @@ STRINGS = {
         'NSAudioCaptureUsageDescription': 'Meldow 与你选择的设备共享系统音频。',
         'NSMicrophoneUsageDescription': '在你开启麦克风共享后，Meldow 仅在已配对设备使用时采集声音。',
         'NSLocalNetworkUsageDescription': 'Meldow 在局域网中发现并连接你的设备。',
-    },
-    'ja': {
-        'CFBundleName': 'Meldow',
-        'CFBundleDisplayName': 'Meldow',
-        'NSAudioCaptureUsageDescription': 'Meldow は、選択したデバイスとシステムオーディオを共有します。',
-        'NSMicrophoneUsageDescription': 'Meldow は、マイク共有をオンにしてペアリング済みのデバイスが使用する間だけ音声を取得します。',
-        'NSLocalNetworkUsageDescription': 'Meldow は、ローカルネットワーク上のデバイスを検出して接続します。',
-    },
-    'ko': {
-        'CFBundleName': 'Meldow',
-        'CFBundleDisplayName': 'Meldow',
-        'NSAudioCaptureUsageDescription': 'Meldow는 선택한 기기와 시스템 오디오를 공유합니다.',
-        'NSMicrophoneUsageDescription': 'Meldow는 공유를 켠 후 페어링된 기기에서 마이크를 사용하는 동안에만 소리를 캡처합니다.',
-        'NSLocalNetworkUsageDescription': 'Meldow는 로컬 네트워크에서 기기를 찾아 연결합니다.',
     },
 }
 
@@ -51,7 +37,7 @@ def write_localizations(bundle, permissions=False):
 
 def verify_localizations(bundle, info, permissions=False):
     if any(info.get(key) != value for key, value in DECLARATIONS.items()):
-        raise RuntimeError('Mac bundle must declare the en, zh-Hans, ja and ko localizations')
+        raise RuntimeError('Mac bundle must declare the en and zh-Hans localizations')
     for language in STRINGS:
         resource = bundle / 'Contents/Resources' / (language + '.lproj') / 'InfoPlist.strings'
         if not resource.is_file() or plistlib.loads(resource.read_bytes()) != localized_strings(language, permissions):

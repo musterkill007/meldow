@@ -27,8 +27,6 @@ struct MenuCatalog {
     en: MenuLabels,
     #[serde(rename = "zh-Hans")]
     zh_hans: MenuLabels,
-    ja: MenuLabels,
-    ko: MenuLabels,
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -46,8 +44,6 @@ fn labels(language: UiLanguage) -> &'static MenuLabels {
         UiLanguage::Auto => labels(crate::system_locale::auto_language()),
         UiLanguage::SimplifiedChinese => &catalog.zh_hans,
         UiLanguage::English => &catalog.en,
-        UiLanguage::Japanese => &catalog.ja,
-        UiLanguage::Korean => &catalog.ko,
     }
 }
 
@@ -122,14 +118,12 @@ mod tests {
     fn about_menu_uses_the_product_name_in_every_language() {
         assert_eq!(super::labels(UiLanguage::English).about, "About Meldow");
         assert_eq!(super::labels(UiLanguage::SimplifiedChinese).about, "关于 Meldow");
-        assert_eq!(super::labels(UiLanguage::Japanese).about, "Meldow について");
-        assert_eq!(super::labels(UiLanguage::Korean).about, "Meldow에 관하여");
     }
 
     #[test]
     fn native_menu_catalog_contains_every_complete_language() {
         let catalog = super::catalog();
-        for labels in [&catalog.en, &catalog.zh_hans, &catalog.ja, &catalog.ko] {
+        for labels in [&catalog.en, &catalog.zh_hans] {
             for label in [&labels.about, &labels.open, &labels.quit] {
                 assert!(label.contains("Meldow"), "missing product name in {label:?}");
             }

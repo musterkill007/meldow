@@ -107,12 +107,10 @@ it('keeps local pause separate from the group command and shows each receipt', a
   expect(commands.pauseAll).toHaveBeenCalledTimes(1);
   expect(onPause).toHaveBeenCalledTimes(1);
 });
-it('reports real group and visible display counts in all four locales', () => {
+it('reports real group and visible display counts in both languages', () => {
   expect(inventory('en', 1, 1)).toBe('1 device · 1 display');
   expect(inventory('en', 4, 6)).toBe('4 devices · 6 displays');
   expect(inventory('zh-Hans', 3, 4)).toBe('3 台设备 · 4 块屏幕');
-  expect(inventory('ja', 3, 4)).toContain('画面 4 台');
-  expect(inventory('ko', 3, 4)).toContain('화면 4개');
 });
 
 it('separates retained offline displays from active hardware', () => {

@@ -29,8 +29,6 @@ def reporting_configured(environment):
 REPORT_DISCLOSURES = {
     'PRIVACY.md': ('Privacy contact: ', 'Report retention: ', ' days'),
     'PRIVACY.zh-CN.md': ('隐私联系邮箱：', '报告保留期限：', ' 天'),
-    'PRIVACY.ja.md': ('個人情報の問い合わせ先：', 'レポートの保存期間：', ' 日'),
-    'PRIVACY.ko.md': ('개인정보 문의처: ', '보고서 보관 기간: ', '일'),
 }
 
 

@@ -352,12 +352,12 @@ fn health_fault_is_compiled_only_into_explicit_test_candidate() {
 #[test]
 fn notes_accept_future_languages_and_use_parent_then_english() {
     let mut p = payload();
-    p["releases"][0]["notes"] = json!({"en":"English", "zh-Hans":"中文", "ja":"日本語", "ko":"한국어", "es":"Español", "es-MX":"México", "zh":"中文基础"});
+    p["releases"][0]["notes"] = json!({"en":"English", "zh-Hans":"中文", "fr":"Français", "it":"Italiano", "es":"Español", "es-MX":"México", "zh":"中文基础"});
     let manifest = check(&p, &Watermark::default(), NOW).unwrap();
     let notes = &manifest.manifest().releases[0].notes;
     for (language, expected) in [
-        ("ja-JP", "日本語"),
-        ("KO-kr", "한국어"),
+        ("fr-FR", "Français"),
+        ("IT-ch", "Italiano"),
         ("es-MX", "México"),
         ("es-AR", "Español"),
         ("zh-Hant-TW", "中文基础"),
@@ -365,7 +365,7 @@ fn notes_accept_future_languages_and_use_parent_then_english() {
     ] {
         assert_eq!(notes.for_language(language), expected);
     }
-    for language in ["x", "en_US", "en-", "en-a", "../ja"] {
+    for language in ["x", "en_US", "en-", "en-a", "../fr"] {
         p["releases"][0]["notes"][language] = json!("invalid");
         assert!(check(&p, &Watermark::default(), NOW).is_err());
         p["releases"][0]["notes"].as_object_mut().unwrap().remove(language);
@@ -375,7 +375,7 @@ fn notes_accept_future_languages_and_use_parent_then_english() {
 #[test]
 fn client_requires_english_and_accepts_an_english_only_future_release() {
     assert!(ReleaseNotes::from_json(br#"{"en":"English only"}"#).is_ok());
-    assert!(ReleaseNotes::from_json(br#"{"ja":"missing English"}"#).is_err());
+    assert!(ReleaseNotes::from_json(br#"{"fr":"missing English"}"#).is_err());
     assert!(ReleaseNotes::from_json(br#"{"en":"English","EN":"ambiguous"}"#).is_err());
     let mut notes = json!({"en":"English"});
     for i in 0..32 {
@@ -400,7 +400,7 @@ fn release_013_notes_parse_with_the_shipped_012_strict_type() {
     assert_eq!(old.en, current.for_language("en"));
     assert_eq!(old.zh_hans, current.for_language("zh-Hans"));
     let mut later: Value = serde_json::from_slice(bytes).unwrap();
-    later["ja"] = json!("future TEST translation");
+    later["fr"] = json!("future TEST translation");
     let bytes = serde_json::to_vec(&later).unwrap();
     assert!(serde_json::from_slice::<ShippedNotes>(&bytes).is_err());
     assert!(ReleaseNotes::from_json(&bytes).is_ok());
@@ -409,7 +409,7 @@ fn release_013_notes_parse_with_the_shipped_012_strict_type() {
 #[test]
 fn notes_require_english_during_typed_deserialization_too() {
     assert!(serde_json::from_str::<ReleaseNotes>(r#"{"en":"first","en":"second"}"#).is_err());
-    assert!(serde_json::from_str::<ReleaseNotes>(r#"{"ja":"missing English"}"#).is_err());
+    assert!(serde_json::from_str::<ReleaseNotes>(r#"{"fr":"missing English"}"#).is_err());
     assert!(serde_json::from_str::<ReleaseNotes>(r#"{"en":"English","EN":"ambiguous"}"#).is_err());
 }
 

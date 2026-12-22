@@ -303,8 +303,6 @@ pub(crate) fn extended_display_title(source: &str, language: oink_agent::config:
         UiLanguage::Auto => return extended_display_title(source, crate::system_locale::auto_language()),
         UiLanguage::English => "Extended display",
         UiLanguage::SimplifiedChinese => "扩展屏",
-        UiLanguage::Japanese => "拡張ディスプレイ",
-        UiLanguage::Korean => "확장 디스플레이",
     };
     viewer_title(label, source)
 }
@@ -712,8 +710,6 @@ fn extended_display_titles_use_the_viewing_devices_language() {
     for (language, label) in [
         (UiLanguage::English, "Extended display"),
         (UiLanguage::SimplifiedChinese, "扩展屏"),
-        (UiLanguage::Japanese, "拡張ディスプレイ"),
-        (UiLanguage::Korean, "확장 디스플레이"),
     ] {
         assert_eq!(
             extended_display_title("工作室 Mac", language),

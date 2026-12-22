@@ -59,34 +59,26 @@ impl From<LogMaxMb> for u32 {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UiLanguage {
+    // Earlier versions also offered Japanese and Korean. A choice of either
+    // that is still on disk follows the system again.
     #[default]
-    #[serde(rename = "auto")]
+    #[serde(rename = "auto", alias = "ja", alias = "ko")]
     Auto,
     #[serde(rename = "zh-Hans")]
     SimplifiedChinese,
     #[serde(rename = "en")]
     English,
-    #[serde(rename = "ja")]
-    Japanese,
-    #[serde(rename = "ko")]
-    Korean,
 }
 impl UiLanguage {
     /// Map `Auto` and the system's first preferred language to a UI language:
-    /// any Japanese or Korean tag selects that language, zh/zh-Hans/zh-CN/zh-SG
-    /// select Simplified Chinese, and everything else (Traditional Chinese
-    /// included) is English. The web UI applies the same rule.
+    /// zh/zh-Hans/zh-CN/zh-SG select Simplified Chinese, and everything else
+    /// (Traditional Chinese included) is English. The web UI applies the same
+    /// rule.
     pub fn resolve(self, system_language: &str) -> Self {
         match self {
             Self::Auto => {
                 let mut parts = system_language.split(['-', '_']);
                 let base = parts.next().unwrap_or("");
-                if base.eq_ignore_ascii_case("ja") {
-                    return Self::Japanese;
-                }
-                if base.eq_ignore_ascii_case("ko") {
-                    return Self::Korean;
-                }
                 let simplified = parts.next().is_none_or(|v| {
                     ["Hans", "CN", "SG"]
                         .iter()
@@ -209,22 +201,15 @@ mod tests {
     }
 
     #[test]
-    fn automatic_language_selects_japanese_and_korean() {
-        for locale in ["ja", "ja-JP", "JA_jp", "ja-Jpan-JP"] {
-            assert_eq!(UiLanguage::Auto.resolve(locale), UiLanguage::Japanese, "{locale}");
+    fn a_saved_choice_of_a_removed_language_follows_the_system() {
+        for saved in ["\"ja\"", "\"ko\""] {
+            assert_eq!(serde_json::from_str::<UiLanguage>(saved).unwrap(), UiLanguage::Auto);
         }
-        for locale in ["ko", "ko-KR", "ko_KP", "ko-Kore-KR"] {
-            assert_eq!(UiLanguage::Auto.resolve(locale), UiLanguage::Korean, "{locale}");
-        }
-        for locale in ["jav", "kok"] {
+        assert_eq!(serde_json::to_string(&UiLanguage::Auto).unwrap(), "\"auto\"");
+        assert!(serde_json::from_str::<UiLanguage>("\"fr\"").is_err());
+        for locale in ["ja", "ja-JP", "ko", "ko-KR"] {
             assert_eq!(UiLanguage::Auto.resolve(locale), UiLanguage::English, "{locale}");
         }
-        assert_eq!(UiLanguage::Korean.resolve("ja-JP"), UiLanguage::Korean);
-        assert_eq!(serde_json::to_string(&UiLanguage::Japanese).unwrap(), "\"ja\"");
-        assert_eq!(
-            serde_json::from_str::<UiLanguage>("\"ko\"").unwrap(),
-            UiLanguage::Korean
-        );
     }
 
     #[test]

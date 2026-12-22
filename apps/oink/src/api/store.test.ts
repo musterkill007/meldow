@@ -124,7 +124,7 @@ describe('native window activation ownership', () => {
   });
 });
 
-it.each(['zh-Hans','en','ja','ko'] as const)('toasts a local no-source hotkey event in %s',language=>{
+it.each(['zh-Hans','en'] as const)('toasts a local no-source hotkey event in %s',language=>{
  setLanguage(language);
  const info=vi.spyOn(toast,'info');
  const store=createAgentStore();

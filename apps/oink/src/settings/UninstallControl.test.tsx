@@ -17,7 +17,7 @@ afterEach(cleanup);
 it('is last in General on Mac, absent on Windows and searchable in four languages', () => {
     expect(sectionsFor('mac')[0].items.at(-1)?.id).toBe('uninstall');
     expect(sectionsFor('win').flatMap(s => s.items).some(i => i.id === 'uninstall')).toBe(false);
-    for (const [lang, word] of [['zh-Hans', '卸载'], ['en', 'uninstall'], ['ja', 'アンインストール'], ['ko', '제거']]) {
+    for (const [lang, word] of [['zh-Hans', '卸载'], ['en', 'uninstall']]) {
         setLanguage(lang);
         const found = searchSections('mac', word).get('general');
         expect(found === 'all' || found?.has('uninstall')).toBe(true);
@@ -47,8 +47,6 @@ it('keeps removal failures visible, supports retry and sends translated native m
 it.each([
     ['zh-Hans', '安装位置或签名', '“应用程序”'],
     ['en', 'installation location or signature', 'Applications'],
-    ['ja', 'インストール先または署名', '「アプリケーション」'],
-    ['ko', '설치 위치 또는 서명', '응용 프로그램 폴더'],
 ])('explains location and signature verification failures in %s', async (language, reason, folder) => {
     setLanguage(language);
     uninstall.mockRejectedValueOnce('installed_app');
@@ -71,7 +69,7 @@ it('disables confirmation while native preparation is pending', async () => {
     expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-it.each(['zh-Hans', 'en', 'ja', 'ko'])('explains microphone authorization and allows retry after cancellation in %s', async lang => {
+it.each(['zh-Hans', 'en'])('explains microphone authorization and allows retry after cancellation in %s', async lang => {
     setLanguage(lang);
     uninstall.mockRejectedValueOnce({ step: 'microphone_plugin', kind: 'cancelled', detail: 'execution error (-128)' }).mockResolvedValueOnce(undefined);
     render(<OinkProvider defaultMotion="reduced"><UninstallControl/></OinkProvider>);

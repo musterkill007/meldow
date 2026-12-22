@@ -559,7 +559,7 @@ mod tests {
         let notes = root.path().join("notes.json");
         std::fs::write(
             &notes,
-            r#"{"schema":1,"notes":{"en":"Fixed file drops","ja":"ドラッグを修正"}}"#.as_bytes(),
+            r#"{"schema":1,"notes":{"en":"Fixed file drops","fr":"Glisser corrigé"}}"#.as_bytes(),
         )
         .unwrap();
         let mut database = 0;
@@ -588,8 +588,8 @@ mod tests {
         ok(unsafe { MsiDatabaseCommit(database.0) }).unwrap();
         drop(database);
         let extracted = local_metadata(&path, 123, "b".repeat(64)).unwrap().notes.unwrap();
-        assert_eq!(extracted.for_language("ja-JP"), "ドラッグを修正");
-        assert_eq!(extracted.for_language("ko"), "Fixed file drops");
+        assert_eq!(extracted.for_language("fr-FR"), "Glisser corrigé");
+        assert_eq!(extracted.for_language("de"), "Fixed file drops");
     }
     #[test]
     fn local_msi_preflight_reads_real_database_and_rejects_other_product_architecture_or_damage() {

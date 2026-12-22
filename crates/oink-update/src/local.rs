@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn embedded_notes_validate_languages_and_older_packages_have_no_list() {
         let notes = embedded_notes(br#"{"schema":1,"kind":"inhouse","previous":null,"notes":{"en":"A fix"}}"#).unwrap();
-        assert_eq!(notes.for_language("ja"), "A fix");
+        assert_eq!(notes.for_language("fr"), "A fix");
         let mut package = package();
         assert!(package.candidate().notes.is_none());
         package.notes = Some(notes);

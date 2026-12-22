@@ -49,8 +49,6 @@ it.each([
 it.each([
   ['zh-Hans','升级到 0.3.0 (45)'],
   ['en','Update to 0.3.0 (45)'],
-  ['ja','0.3.0 (45) にアップデート'],
-  ['ko','0.3.0 (45) 버전으로 업데이트'],
 ])('localizes the version/build title in %s', (language,title)=>{
   setLanguage(language);mock.status={...base,candidate:{...candidate,version:'0.3.0-inhouse.45',build:45}};
   mainWindow();act(()=>openUpdateDialog());
@@ -275,19 +273,16 @@ describe('progress',()=>{
 });
 
 it('selects exact, parent and future update-note languages with English fallback',()=>{
-  const notes={en:'English','zh-Hans':'中文',ja:'日本語',ko:'한국어',es:'Español','es-MX':'México',zh:'中文基础'};
-  for(const [language,expected] of [['ja-JP','日本語'],['KO-kr','한국어'],['es-MX','México'],['es-AR','Español'],['zh-Hant-TW','中文基础'],['de-DE','English']])
+  const notes={en:'English','zh-Hans':'中文',fr:'Français',es:'Español','es-MX':'México',zh:'中文基础'};
+  for(const [language,expected] of [['fr-FR','Français'],['FR-ca','Français'],['zh-Hans','中文'],['es-MX','México'],['es-AR','Español'],['zh-Hant-TW','中文基础'],['de-DE','English']])
     expect(releaseNotesForLanguage(notes,language)).toBe(expected);
 });
 
-for(const [language,text] of [['ja','テスト日本語'],['ko','테스트 한국어']] as const) {
-  it(`renders the checked candidate notes in ${language}`,()=>{
-    mock.status={...base,candidate:{...candidate,notes:{...candidate.notes,ja:'テスト日本語',ko:'테스트 한국어'}}};
-    setLanguage(language);mainWindow();act(()=>openUpdateDialog());
-    expect(within(screen.getByRole('dialog')).getByText(text)).toBeTruthy();
-    expect(within(screen.getByRole('dialog')).queryByText('Fixes')).toBeNull();
-  });
-}
+it('renders the checked candidate notes in the language of the interface',()=>{
+  setLanguage('zh-Hans');mainWindow();act(()=>openUpdateDialog());
+  expect(within(screen.getByRole('dialog')).getByText('修复')).toBeTruthy();
+  expect(within(screen.getByRole('dialog')).queryByText('Fixes')).toBeNull();
+});
 
 for (const phase of ['idle','ready'] as const) {
   it(`retains a relaunched failed-install dialog while service status is ${phase}`,()=>{

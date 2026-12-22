@@ -10,13 +10,13 @@ import feed
 
 class NotesMap(unittest.TestCase):
     def test_future_languages_are_data_but_ambiguous_or_invalid_tags_are_rejected(self):
-        notes={'en':'First\nSecond','zh-Hans':'第一项\n第二项','ja':'テスト','ko':'테스트','es-MX':'Prueba'}
+        notes={'en':'First\nSecond','zh-Hans':'第一项\n第二项','fr':'Essai','de':'Probe','es-MX':'Prueba'}
         self.assertEqual(feed.validate_notes(notes),notes)
-        for tag in ['x','en_US','en-a','../ja','EN']:
+        for tag in ['x','en_US','en-a','../fr','EN']:
             with self.subTest(tag=tag),self.assertRaises(ValueError): feed.validate_notes({**notes,tag:'test'})
         with self.assertRaises(ValueError): feed.validate_notes({**notes,**{f'zz-{i:02d}':'test' for i in range(33)}})
         for invalid in ['', '\r', '\u0085', 'x'*(feed.MAX_NOTES+1)]:
-            with self.assertRaises(ValueError): feed.validate_notes({**notes,'ja':invalid})
+            with self.assertRaises(ValueError): feed.validate_notes({**notes,'fr':invalid})
 
     def test_013_release_bytes_stay_bilingual_for_shipped_strict_clients(self):
         identity=json.loads((ROOT/'packaging/identity.json').read_text())

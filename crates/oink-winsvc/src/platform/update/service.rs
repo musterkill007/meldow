@@ -1415,12 +1415,7 @@ fn loopback_check_verifies_the_signed_map_and_selects_ui_language() {
         })
         .unwrap()
         .unwrap();
-    for (language, expected) in [
-        ("ja-JP", "テスト日本語"),
-        ("ko-KR", "테스트 한국어"),
-        ("es-MX", "Prueba"),
-        ("de-DE", "TEST English"),
-    ] {
+    for (language, expected) in [("es-MX", "Prueba"), ("de-DE", "TEST English")] {
         assert_eq!(release.notes.for_language(language), expected);
         eprintln!("loopback Check {language}: {expected}");
     }

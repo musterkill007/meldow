@@ -35,7 +35,7 @@ it('keeps an unmanaged Windows copy disabled and links vendor terms',async()=>{
  expect(open).toHaveBeenCalledWith('https://www.vb-cable.com');
 });
 
-it.each(['zh-Hans','en','ja','ko'] as const)('keeps vendor licensing in one secondary sentence in %s', language=>{
+it.each(['zh-Hans','en'] as const)('keeps vendor licensing in one secondary sentence in %s', language=>{
  setLanguage(language);
  render(<VirtualMicrophoneDescription windows/>);
  const link=screen.getByRole('link');
@@ -51,7 +51,7 @@ it.each(['unsupported','not_installed'] as const)('respects supported installati
  await waitFor(()=>expect(screen.getByRole('button',{name:'Install'}).hasAttribute('disabled')).toBe(state==='unsupported'));
 });
 
-it.each(['en','zh-Hans','ja','ko'] as const)('explains the unmanaged VB-CABLE installation in %s',async language=>{
+it.each(['en','zh-Hans'] as const)('explains the unmanaged VB-CABLE installation in %s',async language=>{
  setLanguage(language);
  vi.spyOn(api,'microphonePluginStatus').mockResolvedValue(status(true,false));
  render(<OinkProvider><VirtualMicrophone windows active/></OinkProvider>);
@@ -59,7 +59,7 @@ it.each(['en','zh-Hans','ja','ko'] as const)('explains the unmanaged VB-CABLE in
  await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(true));
  // The wrapper receives hover because the uninstall button is intentionally disabled.
  fireEvent.pointerEnter(button.parentElement!,{pointerType:'mouse'});
- const copy={en:'VB-CABLE is installed but is not managed by Meldow','zh-Hans':'VB-CABLE 已安装，但不由 Meldow 管理',ja:'VB-CABLE はインストールされていますが、Meldow では管理されていません',ko:'VB-CABLE이 설치되어 있지만 Meldow에서 관리하지 않습니다'};
+ const copy={en:'VB-CABLE is installed but is not managed by Meldow','zh-Hans':'VB-CABLE 已安装，但不由 Meldow 管理'};
  await waitFor(()=>expect(screen.getByRole('tooltip').textContent).toBe(copy[language]));
 });
 
@@ -178,8 +178,6 @@ it('jumps to the new node with an ease-out and never moves backwards',()=>{
 it.each([
  ['zh-Hans',['正在验证安装包','正在解压','正在安装驱动','正在卸载驱动','正在复制插件','正在移除插件','正在重启音频服务','正在完成','正在验证']],
  ['en',['Verifying package','Extracting','Installing driver','Uninstalling driver','Copying plug-in','Removing plug-in','Restarting audio service','Finishing','Verifying']],
- ['ja',['インストールパッケージを確認中','展開中','ドライバーをインストール中','ドライバーをアンインストール中','プラグインをコピー中','プラグインを削除中','オーディオサービスを再起動中','完了処理中','確認中']],
- ['ko',['설치 패키지 확인 중','압축 해제 중','드라이버 설치 중','드라이버 제거 중','플러그인 복사 중','플러그인 제거 중','오디오 서비스 다시 시작 중','마무리 중','확인 중']],
 ] as const)('names each step in %s',(language,expected)=>{
  setLanguage(language);
  const steps=['verify','extract','install_driver','uninstall_driver','copy_plugin','remove_plugin','restart_audio','finish'] as const;

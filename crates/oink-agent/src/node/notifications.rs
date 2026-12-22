@@ -794,8 +794,6 @@ fn disable_hint(language: crate::config::UiLanguage, kind: u8, mac: bool) -> Str
         .join("+");
     match language {
         SimplifiedChinese => format!("按住 {chord} 1 秒解除"),
-        Japanese => format!("{chord} を1秒間押し続けると解除"),
-        Korean => format!("{chord} 키를 1초 동안 눌러 해제"),
         _ => format!("Hold {chord} for 1 second to re-enable"),
     }
 }
@@ -814,28 +812,6 @@ fn copy(language: crate::config::UiLanguage, kind: u8) -> &'static str {
             "指针锁定已解除",
             "共享麦克风已静音",
             "共享麦克风已解除静音",
-        ][index],
-        Japanese => [
-            "元に戻す",
-            "ゲームモードが有効になりました",
-            "ゲームモードが無効になりました",
-            "ポインターをロックしました",
-            "このデバイスのキーボードを無効にしました",
-            "このデバイスのマウスを無効にしました",
-            "ポインターのロックを解除しました",
-            "共有マイクをミュートしました",
-            "共有マイクのミュートを解除しました",
-        ][index],
-        Korean => [
-            "실행 취소",
-            "게임 모드가 켜졌습니다",
-            "게임 모드가 꺼졌습니다",
-            "포인터가 잠겼습니다",
-            "이 기기의 키보드가 비활성화되었습니다",
-            "이 기기의 마우스가 비활성화되었습니다",
-            "포인터 잠금이 해제되었습니다",
-            "공유 마이크가 음소거되었습니다",
-            "공유 마이크의 음소거가 해제되었습니다",
         ][index],
         _ => [
             "Undo",
@@ -896,8 +872,6 @@ mod tests {
         for (language, expected) in [
             (SimplifiedChinese, "按住 Ctrl+Alt+Shift+U 1 秒解除"),
             (English, "Hold Ctrl+Alt+Shift+U for 1 second to re-enable"),
-            (Japanese, "Ctrl+Alt+Shift+U を1秒間押し続けると解除"),
-            (Korean, "Ctrl+Alt+Shift+U 키를 1초 동안 눌러 해제"),
         ] {
             for kind in [4, 5] {
                 assert_eq!(disable_hint(language, kind, false), expected);
@@ -1039,16 +1013,6 @@ mod tests {
         for (language, muted, unmuted) in [
             (English, "Shared microphone muted", "Shared microphone unmuted"),
             (SimplifiedChinese, "共享麦克风已静音", "共享麦克风已解除静音"),
-            (
-                Japanese,
-                "共有マイクをミュートしました",
-                "共有マイクのミュートを解除しました",
-            ),
-            (
-                Korean,
-                "공유 마이크가 음소거되었습니다",
-                "공유 마이크의 음소거가 해제되었습니다",
-            ),
         ] {
             assert_eq!(copy(language, 7), muted);
             assert_eq!(copy(language, 8), unmuted);
@@ -1455,8 +1419,6 @@ mod tests {
         for (language, expected) in [
             (SimplifiedChinese, "指针锁定已解除"),
             (English, "Pointer lock released"),
-            (Japanese, "ポインターのロックを解除しました"),
-            (Korean, "포인터 잠금이 해제되었습니다"),
         ] {
             assert_eq!(copy(language, 6), expected);
         }

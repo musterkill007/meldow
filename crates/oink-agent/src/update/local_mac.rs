@@ -601,7 +601,7 @@ mod tests {
         let path = resources.join("meldow-update-notes.json");
         fs::write(&path, br#"{"schema":1,"notes":{"en":"Fixed drag"}}"#).unwrap();
         assert_eq!(
-            read_notes(root.path()).unwrap().unwrap().for_language("ko"),
+            read_notes(root.path()).unwrap().unwrap().for_language("fr"),
             "Fixed drag"
         );
         fs::write(&path, b"damaged").unwrap();

@@ -167,7 +167,7 @@ it('draws one continuous path for every measured second and keeps real missing s
   expect(path().match(/M/g)).toHaveLength(2);
 });
 
-it.each(['en', 'zh-Hans', 'ja', 'ko'] as const)('renders P90 and no jitter column in %s', async language => {
+it.each(['en', 'zh-Hans'] as const)('renders P90 and no jitter column in %s', async language => {
   setLanguage(language);
   render(<LatencyChart span={60} active/>);
   await screen.findByRole('cell', {name:'Peer'});
@@ -245,8 +245,8 @@ it('ignores unrelated parent renders while still following locale changes', asyn
   rerender(<LatencyChart span={60} active/>);
   await act(async()=>{});
   expect(resize).not.toHaveBeenCalled();
-  act(()=>setLanguage('ja'));
-  expect(screen.getByRole('columnheader', {name:'デバイス名'})).toBeTruthy();
+  act(()=>setLanguage('zh-Hans'));
+  expect(screen.getByRole('columnheader', {name:'设备名称'})).toBeTruthy();
   mutations.disconnect();
 });
 
@@ -298,7 +298,7 @@ it('keeps independent chart choices for the session across Settings remounts', (
   act(()=>reopened.result.current[1](300));
 });
 
-it.each(['en','zh-Hans','ja','ko'] as const)('translates window controls and descriptions in %s', language => {
+it.each(['en','zh-Hans'] as const)('translates window controls and descriptions in %s', language => {
   setLanguage(language);
   const onChange=vi.fn();
   const {container}=render(<ChartSpanToggle label="Quality" value={300} onChange={onChange}/>);

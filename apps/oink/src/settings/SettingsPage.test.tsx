@@ -26,7 +26,7 @@ const perms: Record<PermissionId, PermState> = { accessibility: 'granted', input
 const view = (platform: 'mac' | 'win' = 'mac', settings = prefs) => <OinkProvider defaultMotion="reduced"><SettingsPage open platform={platform} api={settings} capsIme={false} query="" jump={null} onActive={() => {}} version="test" upgrade={{available:false,next:''}} perms={perms} onGrant={() => {}} onLog={() => {}} onAbout={() => {}} onBlocklist={() => {}}/><Toaster/></OinkProvider>;
 const usage = (total: number) => ({ categories: [], total_bytes: total, incomplete: true });
 
-it.each(['en', 'zh-Hans', 'ja', 'ko'] as const)('shows cached files without an incomplete note or an open-folder button in %s', async language => {
+it.each(['en', 'zh-Hans'] as const)('shows cached files without an incomplete note or an open-folder button in %s', async language => {
   setLanguage(language);
   agent.adopt('overview', { this_device: { id: 'self' } } as unknown as Overview);
   vi.spyOn(backend, 'cacheUsage').mockResolvedValue([{ device: 'self', usage: usage(2000) }]);
@@ -35,12 +35,12 @@ it.each(['en', 'zh-Hans', 'ja', 'ko'] as const)('shows cached files without an i
   const row = container.querySelector<HTMLElement>('[data-item="cache"]')!;
   await waitFor(() => expect(row.textContent).toContain('2.0 KB'));
   expect(within(row).getAllByRole('button')).toHaveLength(1);
-  expect(row.textContent).not.toMatch(/incomplete|统计未完成|集計|집계/);
+  expect(row.textContent).not.toMatch(/incomplete|统计未完成/);
   fireEvent.click(within(row).getByRole('button'));
   await waitFor(() => expect(clear).toHaveBeenCalledOnce());
-  const kept = { en: 'Kept 1.0 KB', 'zh-Hans': '保留 1.0 KB', ja: '1.0 KB', ko: '1.0 KB' }[language];
+  const kept = { en: 'Kept 1.0 KB', 'zh-Hans': '保留 1.0 KB' }[language];
   await waitFor(() => expect(row.querySelector('.ok-row__desc')?.textContent).toContain(kept));
-  expect(row.textContent).not.toMatch(/incomplete|统计未完成|集計|집계/);
+  expect(row.textContent).not.toMatch(/incomplete|统计未完成/);
 });
 
 it.each([
@@ -64,7 +64,7 @@ it.each([
   agent.adopt('update', null);
 });
 
-it.each([['en', 'Software updates'], ['en', 'background'], ['zh-Hans', '软件更新'], ['ja', 'ソフトウェアアップデート'], ['ko', '소프트웨어 업데이트']] as const)('finds the update row by %s keyword %s', (language, query) => {
+it.each([['en', 'Software updates'], ['en', 'background'], ['zh-Hans', '软件更新']] as const)('finds the update row by %s keyword %s', (language, query) => {
   setLanguage(language);
   const found = searchSections('mac', query).get('general');
   expect(found === 'all' || found?.has('updates')).toBe(true);
@@ -164,7 +164,7 @@ describe('Layout section', () => {
     expect((within(again).getByRole('switch') as HTMLInputElement).disabled).toBe(true);
   });
 
-  it.each([['zh-Hans', '允许修改本机系统屏幕排列'], ['en', "Allow changing this computer's display arrangement"], ['ja', 'このコンピュータのディスプレイ配置の変更を許可'], ['ko', '이 컴퓨터의 디스플레이 정렬 변경 허용']] as const)('names the arrangement permission row in %s', (language, label) => {
+  it.each([['zh-Hans', '允许修改本机系统屏幕排列'], ['en', "Allow changing this computer's display arrangement"]] as const)('names the arrangement permission row in %s', (language, label) => {
     setLanguage(language);
     arrangement('ready');
     const { container } = render(view());
@@ -172,18 +172,18 @@ describe('Layout section', () => {
   });
 
   // The setting's former name stays a search alias.
-  it.each([['zh-Hans', '同步调整系统屏幕排列'], ['en', 'Sync system display arrangement'], ['ja', 'システムのディスプレイ配置を同期'], ['ko', '시스템 디스플레이 정렬 동기화']] as const)('finds the permission row by its former %s name', (language, query) => {
+  it.each([['zh-Hans', '同步调整系统屏幕排列'], ['en', 'Sync system display arrangement']] as const)('finds the permission row by its former %s name', (language, query) => {
     setLanguage(language);
     expect(searchSections('mac', query).get('layout')).toEqual(new Set(['syncSystemArrangement']));
   });
 
-  it.each([['en', 'system display arrangement'], ['zh-Hans', '系统设置'], ['ja', 'ディスプレイ'], ['ko', '레이아웃']] as const)('finds the Layout rows by %s keyword %s', (language, query) => {
+  it.each([['en', 'system display arrangement'], ['zh-Hans', '系统设置']] as const)('finds the Layout rows by %s keyword %s', (language, query) => {
     setLanguage(language);
     expect(searchSections('mac', query).get('layout')).toBeDefined();
   });
 });
 
-it.each(['en','zh-Hans','ja','ko'] as const)('received files have one folder action with an icon and received-time policy in %s',async language=>{
+it.each(['en','zh-Hans'] as const)('received files have one folder action with an icon and received-time policy in %s',async language=>{
   setLanguage(language);
   vi.spyOn(backend,'receivedFilesUsage').mockResolvedValue({materialized_bytes:2000,incomplete:false,time_basis:'received',cleanup:'never'});
   const open=vi.spyOn(backend,'openReceivedFiles').mockResolvedValue(null);
@@ -216,7 +216,7 @@ it.each([['received','收到 7 天后'],['last_used','7 天未使用']] as const
   await waitFor(()=>expect(save).toHaveBeenCalledWith('days7'));
   await waitFor(()=>expect(select.textContent).toContain(label));
 });
-it.each([['en','received files'],['zh-Hans','收到'],['ja','受信'],['ko','받은']] as const)('received rows are searchable in %s', (language,query)=>{
+it.each([['en','received files'],['zh-Hans','收到']] as const)('received rows are searchable in %s', (language,query)=>{
  setLanguage(language);const found=searchSections('mac',query).get('clipboard');expect(found==='all'||found?.has('receivedFiles')).toBe(true);
 });
 
@@ -263,7 +263,7 @@ it('uses a standard microphone row with secondary copy and a stable anchor', asy
   await waitFor(() => expect(within(row).getByRole('button', {name:'安装'}).hasAttribute('disabled')).toBe(false));
 });
 
-it.each(['zh-Hans','en','ja','ko'] as const)('places the default-on DS_Store switch last in macOS Clipboard in %s', language => {
+it.each(['zh-Hans','en'] as const)('places the default-on DS_Store switch last in macOS Clipboard in %s', language => {
   setLanguage(language);
   const {container} = render(view());
   const section = container.querySelector('[data-section="clipboard"]')!;
@@ -282,7 +282,7 @@ it('does not render the DS_Store switch on Windows',()=>{
   expect(container.querySelector('[data-item="removeDsStore"]')).toBeNull();
 });
 
-it.each([['zh-Hans','释放磁盘空间。仍在原设备上的文件可以再次下载，其他文件会被删除'],['en','Frees disk space. Files still on the original device can be downloaded again; others are deleted'],['ja','ディスク容量を空けます。元のデバイスにあるファイルは再ダウンロードでき、それ以外は削除されます'],['ko','디스크 공간을 확보합니다. 원래 기기에 있는 파일은 다시 내려받을 수 있고, 나머지는 삭제됩니다']] as const)('describes received cleanup accurately in %s', (language,copy)=>{
+it.each([['zh-Hans','释放磁盘空间。仍在原设备上的文件可以再次下载，其他文件会被删除'],['en','Frees disk space. Files still on the original device can be downloaded again; others are deleted']] as const)('describes received cleanup accurately in %s', (language,copy)=>{
  setLanguage(language);const {container}=render(view());
  expect(container.querySelector('[data-item="receivedCleanup"]')?.textContent).toContain(copy);
 });
@@ -301,8 +301,6 @@ it.each(['mac','win'] as const)('places the enabled wheel-lines switch directly 
 
 it.each([
   ['en','Forward mouse wheel events by lines'],
-  ['ja','マウスホイールイベントを行単位で転送'],
-  ['ko','마우스 휠 이벤트를 줄 단위로 전달'],
 ] as const)('translates the wheel-lines row in %s', (language,label) => {
   setLanguage(language);
   const {container}=render(view());
@@ -347,8 +345,6 @@ it.each(['mac', 'win'] as const)('renders the window shortcut off and recovery s
 it.each([
   ['en', 'window', 'sc-openWindow'], ['en', 're-enable', 'sc-keyboardRelease'],
   ['zh-Hans', '主界面', 'sc-openWindow'], ['zh-Hans', '解除', 'sc-keyboardRelease'],
-  ['ja', 'ウィンドウ', 'sc-openWindow'], ['ja', '無効', 'sc-keyboardRelease'],
-  ['ko', '창', 'sc-openWindow'], ['ko', '비활성화', 'sc-keyboardRelease'],
 ] as const)('finds %s %s in shortcuts', (language, query, id) => {
   setLanguage(language);
   const results = searchSections('mac', query).get('shortcuts');

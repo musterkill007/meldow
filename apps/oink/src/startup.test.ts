@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks();
   document.body.innerHTML = '<div id="root"></div>';
   history.replaceState(null, '', '/?view=main');
-  get.mockReturnValue({ localPreferences: { ui_language: 'ja' } });
+  get.mockReturnValue({ localPreferences: { ui_language: 'zh-Hans' } });
 });
 it.each([false, true])('resolves initial backend state before mounting (onboarding_done=%s)', async done => {
   let resolve!: () => void;
@@ -21,8 +21,8 @@ it.each([false, true])('resolves initial backend state before mounting (onboardi
   await import('./main');
   expect(start).toHaveBeenCalledWith('main');
   expect(createRoot).not.toHaveBeenCalled();
-  get.mockReturnValue({ overview: { onboarding_done: done }, localPreferences: { ui_language: 'ja' } });
+  get.mockReturnValue({ overview: { onboarding_done: done }, localPreferences: { ui_language: 'zh-Hans' } });
   resolve(); await vi.waitFor(() => expect(render).toHaveBeenCalledOnce());
-  expect(setLanguage).toHaveBeenCalledWith('ja');
+  expect(setLanguage).toHaveBeenCalledWith('zh-Hans');
   expect(setLanguage.mock.invocationCallOrder[0]).toBeLessThan(render.mock.invocationCallOrder[0]);
 });

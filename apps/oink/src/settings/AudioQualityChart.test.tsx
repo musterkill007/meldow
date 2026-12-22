@@ -26,7 +26,7 @@ it('labels the interruptions column 中断 in Chinese',async()=>{
  await screen.findByRole('cell',{name:'Source'});
  expect(screen.getAllByRole('columnheader')[3].textContent).toBe('中断');
 });
-it.each([['en','No audio received'],['zh-Hans','尚未接收音频'],['ja','受信したオーディオはありません'],['ko','수신한 오디오가 없습니다']] as const)('renders the empty state in %s',async (language,message)=>{
+it.each([['en','No audio received'],['zh-Hans','尚未接收音频']] as const)('renders the empty state in %s',async (language,message)=>{
  setLanguage(language);mocks.query.mockResolvedValue({revision:1,sampled_at_ms:60000,output:null,sources:[]});
  const {container}=render(<AudioQualityChart span={60} active/>);
  await waitFor(()=>expect(mocks.query).toHaveBeenCalled());
@@ -157,8 +157,6 @@ it('surfaces discontinuities even when the duration threshold reports no interru
 it.each([
  ['en','Speaker','Microphone'],
  ['zh-Hans','扬声器','麦克风'],
- ['ja','スピーカー','マイク'],
- ['ko','스피커','마이크'],
 ] as const)('distinguishes speaker and microphone histories from the same device in %s',async(language,speaker,microphone)=>{
  setLanguage(language);
  const source={device:'peer',name:'Source',samples:[{at_ms:59000,buffer_ms:5},{at_ms:60000,buffer_ms:7}],buffer_avg_ms:6,bitrate_kbps:120,interruptions:1,concealed_ms:25,late_packets:5,glitches:[]};

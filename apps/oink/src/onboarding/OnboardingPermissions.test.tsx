@@ -36,8 +36,6 @@ async function skip() {
 it.each([
   ['zh-Hans', '按需为这台 Mac 授权。跳过的权限可稍后在 Meldow 设置中开启。'],
   ['en', 'Grant access for the features you use on this Mac. You can finish later in Meldow Settings.'],
-  ['ja', 'この Mac で使う機能に必要な権限を許可します。後から Meldow の設定でも許可できます。'],
-  ['ko', '이 Mac에서 사용할 기능에 필요한 권한을 허용하세요. 나중에 Meldow 설정에서도 허용할 수 있습니다.'],
 ])('keeps only the permission summary in the %s subtitle', (lang, subtitle) => {
   setLanguage(lang);
   const {view}=fixture(); render(view());

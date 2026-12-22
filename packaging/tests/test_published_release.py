@@ -142,7 +142,7 @@ class PublishedReleaseGuard(unittest.TestCase):
             request.assert_not_called()
 
     def test_trusted_notes_validate_channel_severity_and_existing_language_rules(self):
-        annotations = dict(channel='stable', severity='critical', notes={'en': 'Final', 'zh-Hans': '最终', 'ja': '最終', 'ko': '최종'})
+        annotations = dict(channel='stable', severity='critical', notes={'en': 'Final', 'zh-Hans': '最终'})
         for change in [dict(channel='beta'), dict(severity='urgent'), dict(extra=True),
                        dict(notes={'en': 'Missing Chinese'}), dict(notes={**annotations['notes'], 'EN': 'Duplicate'}),
                        dict(notes={**annotations['notes'], 'en': 'bad\x00text'})]:

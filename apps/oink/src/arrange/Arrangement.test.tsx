@@ -100,8 +100,6 @@ describe('physical and extended displays on one canvas', () => {
   it.each([
     ['zh-Hans', '扩展屏', '虚拟屏', '连接中'],
     ['en', 'Extended display', 'Virtual display', 'Connecting'],
-    ['ja', '拡張ディスプレイ', '仮想ディスプレイ', '接続中'],
-    ['ko', '확장 디스플레이', '가상 디스플레이', '연결 중'],
   ])('keeps both endpoint names and the screen role in %s at narrow sizes', (locale, label, unbound, connecting) => {
     setLanguage(locale);
     viewport = { width: 320, height: 215 };
@@ -553,7 +551,6 @@ describe('canvas key hints', () => {
 
   it.each([
     ['zh-Hans', '移动', '缩放', '微调'], ['en', 'Move', 'Resize', 'Fine'],
-    ['ja', '移動', 'サイズ変更', '微調整'], ['ko', '이동', '크기 조절', '미세 조절'],
   ])('shows localized hints only for a selected screen in %s', (language, move, resize, fine) => {
     setLanguage(language);
     const { container, rerender } = render(<Arrangement {...props} selectedId={null}/>);

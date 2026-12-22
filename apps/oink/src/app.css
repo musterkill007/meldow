@@ -2,18 +2,6 @@
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--ok-bg); color: var(--ok-text); font-family: var(--ok-font); }
 
-/* The UI kit's font stacks list Simplified Chinese faces first, which would
-   draw Japanese and Korean with Chinese glyph forms. The document language
-   selects each language's own system faces instead (Latin stays on SF / Segoe). */
-:root:lang(ja) {
-  --ok-font: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Segoe UI", "Yu Gothic UI", "Meiryo UI", system-ui, sans-serif;
-  --ok-font-display: ui-rounded, "SF Pro Rounded", "Nunito", "Inter", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
-}
-:root:lang(ko) {
-  --ok-font: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
-  --ok-font-display: ui-rounded, "SF Pro Rounded", "Nunito", "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
-}
-
 .page {
   box-sizing: border-box;
   display: grid;

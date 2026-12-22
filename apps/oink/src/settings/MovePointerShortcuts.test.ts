@@ -23,7 +23,7 @@ describe('per-device shortcut listing',()=>{
     expect(sectionsFor('mac',rows).find(s=>s.id==='shortcuts')?.items.map(i=>i.label)).toContain('Move pointer to Test computer');
     expect(searchSections('mac','Test computer',rows).get('shortcuts')).toEqual(new Set(['sc-move:self']));
   });
-  it.each([['zh-Hans','将指针移动到 Test'],['ja','ポインタを Test に移動'],['ko','Test(으)로 포인터 이동']])('localizes %s', (lang, label)=>{
+  it.each([['zh-Hans','将指针移动到 Test']])('localizes %s', (lang, label)=>{
     setLanguage(lang);
     expect(deviceShortcuts([h('self')],[{device:'self',name:'Test'}])[0].label).toBe(label);
   });

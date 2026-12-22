@@ -139,7 +139,7 @@ class FeedTests(unittest.TestCase):
         with self.assertRaises(ValueError): feed.sign(b'data', EPOCH['epoch'], base64.b64encode(bytes(32)).decode())
 
     def test_language_map_signed_and_each_translation_tamper_rejected(self):
-        notes = {'zh-Hans': '修复问题。\n安全更新 & <文字>', 'en': 'Fix a problem.\nSecurity update & <text>', 'ja':'テスト', 'ko':'테스트', 'es-MX':'Prueba'}
+        notes = {'zh-Hans': '修复问题。\n安全更新 & <文字>', 'en': 'Fix a problem.\nSecurity update & <text>', 'fr':'Essai', 'de':'Probe', 'es-MX':'Prueba'}
         obj = self.payload()
         obj['releases'] = [{'notes': notes}]
         raw = self.envelope(obj)

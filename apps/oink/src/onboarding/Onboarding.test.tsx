@@ -83,8 +83,6 @@ it.each([
 it.each([
   ['zh-Hans', '一套键鼠', 'Mac 桌面扩展到 Windows'],
   ['en', 'one keyboard and mouse', 'Mac desktop to a Windows display'],
-  ['ja', 'キーボードとマウス', 'Mac のデスクトップを Windows'],
-  ['ko', '키보드와 마우스', 'Mac 데스크탑을 Windows'],
 ] as const)('explains the direction of display extension in %s', (language, controls, extension) => {
   setLanguage(language);
   const { view } = fixture();
@@ -112,8 +110,6 @@ it('persists only explicit accent and appearance edits from the welcome page', a
 it.each([
   ['en', 'Next', 'View privacy policy', 'Privacy policy', 'Close', 'with your consent', 'Sentry’s EU data center'],
   ['zh-Hans', '下一步', '查看隐私政策', '隐私政策', '关闭', '仅在你同意后', 'Sentry 欧盟数据中心'],
-  ['ja', '次へ', 'プライバシーポリシーを見る', 'プライバシーポリシー', '閉じる', '同意した場合のみ', 'Sentry の EU データセンター'],
-  ['ko', '다음', '개인정보 처리방침 보기', '개인정보 처리방침', '닫기', '동의한 경우에만', 'Sentry EU 데이터 센터'],
 ] as const)('shows only the crash-report row and opens privacy without changing consent in %s', async (language, nextLabel, link, title, close, consent, recipient) => {
   setLanguage(language); const open = vi.spyOn(shell, 'openUrl').mockResolvedValue();
   const { props, view } = fixture(); render(view());

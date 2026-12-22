@@ -25,49 +25,32 @@ pub struct Model {
 
 fn label(language: UiLanguage, id: &str) -> &'static str {
     let text = match id {
-        "keyboard" => ["Keyboard", "键盘", "キーボード", "키보드"],
-        "mouse" => ["Mouse", "鼠标", "マウス", "마우스"],
-        "game" => ["Game mode", "游戏模式", "ゲームモード", "게임 모드"],
-        "microphone" => ["Microphone", "麦克风", "マイク", "마이크"],
-        "audio" => ["Audio", "音频", "オーディオ", "오디오"],
-        "keyboard-disabled" | "mouse-disabled" => ["Disabled", "禁用", "無効", "비활성화"],
-        "keyboard-local" | "mouse-local" | "audio-local" | "microphone-local" => ["Local", "本地", "ローカル", "로컬"],
-        "keyboard-shared" | "mouse-shared" | "microphone-shared" => ["Shared", "共享", "共有", "공유"],
-        "game-auto" => ["Automatic", "自动", "自動", "자동"],
-        "game-on" => ["On", "开启", "オン", "켜기"],
-        "game-off" => ["Off", "关闭", "オフ", "끄기"],
-        "audio-forward" => ["Forward", "转发", "転送", "전달"],
-        "audio-exit" => ["Audio exit", "出口", "音声出力先", "오디오 출력"],
-        "lock" => ["Lock pointer", "锁定指针", "ポインターをロック", "포인터 잠금"],
-        "unlock" => [
-            "Unlock pointer",
-            "解锁指针",
-            "ポインターのロックを解除",
-            "포인터 잠금 해제",
-        ],
-        "hide-screens" => [
-            "Hide all screens",
-            "隐藏全部屏幕",
-            "すべての画面を隠す",
-            "모든 화면 숨기기",
-        ],
-        "show-screens" => [
-            "Show all screens",
-            "显示全部屏幕",
-            "すべての画面を表示",
-            "모든 화면 표시",
-        ],
-        "pause" => ["Pause sharing", "暂停共享", "共有を一時停止", "공유 일시 중지"],
-        "resume" => ["Resume sharing", "恢复共享", "共有を再開", "공유 재개"],
-        "show" => ["Show main window", "显示主界面", "メインウインドウを表示", "주 창 표시"],
-        "about" => ["About Meldow", "关于 Meldow", "Meldow について", "Meldow 정보"],
-        "quit" => ["Quit Meldow", "退出 Meldow", "Meldow を終了", "Meldow 종료"],
-        _ => ["", "", "", ""],
+        "keyboard" => ["Keyboard", "键盘"],
+        "mouse" => ["Mouse", "鼠标"],
+        "game" => ["Game mode", "游戏模式"],
+        "microphone" => ["Microphone", "麦克风"],
+        "audio" => ["Audio", "音频"],
+        "keyboard-disabled" | "mouse-disabled" => ["Disabled", "禁用"],
+        "keyboard-local" | "mouse-local" | "audio-local" | "microphone-local" => ["Local", "本地"],
+        "keyboard-shared" | "mouse-shared" | "microphone-shared" => ["Shared", "共享"],
+        "game-auto" => ["Automatic", "自动"],
+        "game-on" => ["On", "开启"],
+        "game-off" => ["Off", "关闭"],
+        "audio-forward" => ["Forward", "转发"],
+        "audio-exit" => ["Audio exit", "出口"],
+        "lock" => ["Lock pointer", "锁定指针"],
+        "unlock" => ["Unlock pointer", "解锁指针"],
+        "hide-screens" => ["Hide all screens", "隐藏全部屏幕"],
+        "show-screens" => ["Show all screens", "显示全部屏幕"],
+        "pause" => ["Pause sharing", "暂停共享"],
+        "resume" => ["Resume sharing", "恢复共享"],
+        "show" => ["Show main window", "显示主界面"],
+        "about" => ["About Meldow", "关于 Meldow"],
+        "quit" => ["Quit Meldow", "退出 Meldow"],
+        _ => ["", ""],
     };
     text[match language {
         UiLanguage::SimplifiedChinese => 1,
-        UiLanguage::Japanese => 2,
-        UiLanguage::Korean => 3,
         _ => 0,
     }]
 }
@@ -721,12 +704,7 @@ mod startup_menu_tests {
     use super::*;
     #[test]
     fn backend_startup_failure_keeps_show_about_and_quit_available() {
-        for language in [
-            UiLanguage::English,
-            UiLanguage::SimplifiedChinese,
-            UiLanguage::Japanese,
-            UiLanguage::Korean,
-        ] {
+        for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
             let menu = disconnected_model(language);
             assert!(menu.groups.is_empty());
             assert_eq!(

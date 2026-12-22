@@ -17,7 +17,7 @@ beforeAll(() => {
   vi.spyOn(backend, 'cacheUsage').mockResolvedValue([]);
 });
 afterEach(cleanup);
-it.each(['en','ja','ko','zh-Hans'])('shows default-off external forwarding only on Windows and searches it in %s', language => {
+it.each(['en','zh-Hans'])('shows default-off external forwarding only on Windows and searches it in %s', language => {
   setLanguage(language);
   const set=vi.fn();
   const {container,unmount}=render(view(initial,'',vi.fn(),undefined,'win',{...prefs,set}));
@@ -43,7 +43,7 @@ it.each(['en','ja','ko','zh-Hans'])('shows default-off external forwarding only 
   expect(mac.container.querySelector('[data-item="forwardInjectedInput"]')).toBeNull();
   expect(sectionsFor('mac').flatMap(section=>section.items).some(item=>item.id==='forwardInjectedInput')).toBe(false);
 });
-it.each(['en','ja','ko','zh-Hans'])('shows default-off foreground capture only on Windows in %s', language => {
+it.each(['en','zh-Hans'])('shows default-off foreground capture only on Windows in %s', language => {
   setLanguage(language);
   const set=vi.fn();
   const {container,unmount}=render(view(initial,'',vi.fn(),undefined,'win',{...prefs,set}));
@@ -87,7 +87,7 @@ it.each([
   expect((within(row).getByRole('switch') as HTMLInputElement).disabled).toBe(true);
   expect(row.querySelector('.ok-row__desc')?.textContent).toBe(reason);
 });
-it.each(['en','ja','ko','zh-Hans'])('keeps touchpad preferences visible and disables unavailable injection in %s', language => {
+it.each(['en','zh-Hans'])('keeps touchpad preferences visible and disables unavailable injection in %s', language => {
   setLanguage(language);
   for (const available of [undefined,false,true]) {
     agent.adopt('input', {contacts_injection_available:available} as unknown as InputSettings);
@@ -131,7 +131,7 @@ it('updates disabled touchpad rows in place when injector availability changes',
   }
   agent.adopt('input',null);
 });
-it.each(['en','ja','ko','zh-Hans'])('places the default-on Mac scroll switch below contacts and disables it with its parent in %s', language => {
+it.each(['en','zh-Hans'])('places the default-on Mac scroll switch below contacts and disables it with its parent in %s', language => {
   setLanguage(language);
   agent.adopt('input', {contacts_injection_available:true} as InputSettings);
   for (const parent of [true,false]) {
@@ -149,7 +149,7 @@ it.each(['en','ja','ko','zh-Hans'])('places the default-on Mac scroll switch bel
   expect(container.querySelector('[data-item="macScrollFeel"]')).toBeNull();
   agent.adopt('input',null);
 });
-it.each(['en','ja','ko','zh-Hans'])('nests both default-on touchpad children and disables them with their parent in %s', language => {
+it.each(['en','zh-Hans'])('nests both default-on touchpad children and disables them with their parent in %s', language => {
   setLanguage(language);
   agent.adopt('input', {contacts_injection_available:true} as InputSettings);
   for (const parent of [true,false]) {
@@ -201,8 +201,6 @@ describe('applicable independent permission rows', () => {
   it.each([
     ['en', 'Privacy policy', 'Devices and sharing', 'Close'],
     ['zh-Hans', '隐私政策', '设备组与共享', '关闭'],
-    ['ja', 'プライバシーポリシー', 'デバイスグループと共有', '閉じる'],
-    ['ko', '개인정보 처리방침', '기기 그룹 및 공유', '닫기'],
   ] as const)('opens the privacy notice from the About row without changing consent in %s', async (language, name, section, close) => {
     setLanguage(language);
     const open = vi.spyOn(shell, 'openUrl').mockResolvedValue();
@@ -236,8 +234,6 @@ describe('applicable independent permission rows', () => {
   it.each([
     ['en', 'No reporting service is configured', 'Reporting is paused', 'Sentry’s EU data center', 'withdraw it', 'sponsor service', 'update service'],
     ['zh-Hans', '未配置报告接收端', '报告发送已暂停', 'Sentry 欧盟数据中心', '撤销', '赞助服务', '更新源'],
-    ['ja', '送信先が設定されていない', '送信は一時停止中', 'Sentry の EU データセンター', '同意を撤回', 'スポンサーサービス', '配信元'],
-    ['ko', '수신처가 설정되지 않아', '전송이 일시 중지', 'Sentry EU 데이터 센터', '동의를 철회', '후원 서비스', '배포 서버'],
   ] as const)('distinguishes absent, paused and active reporting in %s', async (language, missing, paused, recipient, revoke, sponsor, updates) => {
     setLanguage(language);
     const set = vi.fn();
@@ -383,8 +379,6 @@ describe('renamed setting search aliases',()=>{
   it.each([
     ['zh-Hans','本机保持屏幕点亮','保持屏幕常亮','音频录制','系统音频录制','诊断包保存位置'],
     ['en','Keep this screen awake','Keep this screen awake','Audio recording','System Audio Recording','Diagnostics folder'],
-    ['ja','このデバイスの画面をオンのままにする','画面をオンのままにする','システムオーディオ録音','システムオーディオの録音','診断パッケージの保存場所'],
-    ['ko','이 기기의 화면 켜 두기','화면 켜 두기','오디오 녹음','시스템 오디오 녹음','진단 패키지 저장 위치'],
   ])('finds both old and new names in %s',(language,oldAwake,newAwake,oldAudio,newAudio,folder)=>{
     setLanguage(language);
     for(const [id,section,queries] of [['keepAwake','general',[oldAwake,newAwake]],['perm-audio','permissions',[oldAudio,newAudio]],['bundle','diagnostics',[folder]]] as const){
@@ -396,8 +390,6 @@ describe('renamed setting search aliases',()=>{
 it.each([
   ['zh-Hans','长按 Esc 5 秒暂停全组共享','暂停全组共享','卸载 Meldow…'],
   ['en','Hold Esc for 5 seconds to pause group sharing','Pause group sharing','Uninstall Meldow…'],
-  ['ja','Esc を 5 秒間長押ししてグループ全体の共有を一時停止','グループ全体の共有を一時停止','Meldow をアンインストール…'],
-  ['ko','Esc 키를 5초간 길게 눌러 그룹 전체 공유 일시 정지','그룹 전체 공유 일시 정지','Meldow 제거…'],
 ])('retains complete former names in %s',(lang,esc,pause,uninstall)=>{
   setLanguage(lang);
   for(const [query,id,section] of [[esc,'escStop','general'],[pause,'sc-pauseAll','shortcuts'],[uninstall,'uninstall','general']] as const){
@@ -405,7 +397,7 @@ it.each([
   }
 });
 
-it.each(['en','ja','ko','zh-Hans'])('finds the localized Mac scroll setting through its keywords in %s',language=>{
+it.each(['en','zh-Hans'])('finds the localized Mac scroll setting through its keywords in %s',language=>{
   setLanguage(language);
   const item=sectionsFor('win').flatMap(section=>section.items).find(item=>item.id==='macScrollFeel')!;
   expect(typeof item.label).toBe('string');
@@ -422,7 +414,7 @@ it.each(['en','ja','ko','zh-Hans'])('finds the localized Mac scroll setting thro
   expect(found==='all'||found?.has('macScrollFeel')).toBe(true);
 });
 
-it.each(['en','ja','ko','zh-Hans'])('removes format toggles and retains other clipboard settings in %s', language => {
+it.each(['en','zh-Hans'])('removes format toggles and retains other clipboard settings in %s', language => {
   setLanguage(language);
   for (const platform of ['mac', 'win'] as const) {
     for (const clipSend of [false, true]) {
@@ -445,7 +437,7 @@ it.each(['en','ja','ko','zh-Hans'])('removes format toggles and retains other cl
   }
 });
 
-it.each(['en','ja','ko','zh-Hans'])('finds the localized native gesture child and keeps it Windows-only in %s', language=>{
+it.each(['en','zh-Hans'])('finds the localized native gesture child and keeps it Windows-only in %s', language=>{
   setLanguage(language);
   const item=sectionsFor('win').flatMap(s=>s.items).find(i=>i.id==='nativeMultifinger')!;
   expect(item.parent).toBe('touchpadInject');

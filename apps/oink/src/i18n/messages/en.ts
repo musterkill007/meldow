@@ -673,7 +673,7 @@ export const en = {
   "隐藏赞助按钮": "Hide sponsor button",
   "赞助 sponsor hide": "sponsor donate hide",
   "界面使用的语言": "Language used by the interface",
-  "language 多语言 中文 英文 english": "language 语言 言語 언어 chinese english japanese korean 中文 日本語 한국어",
+  "language 多语言 中文 英文 english": "language 语言 chinese english 中文",
   "按钮、选中状态等处的强调色": "Accent color for buttons and selected controls",
   "颜色 强调色 accent": "color colour accent highlight",
   "模式": "Appearance",

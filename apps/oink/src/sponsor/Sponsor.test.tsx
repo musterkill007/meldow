@@ -20,7 +20,7 @@ vi.mock('oink-ui', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => children,
 }));
 const remote: SponsorItem[] = [
-  { id: 'link', name: { default: 'Cloud link', locales: { zh: '云端链接', ja: 'リンク' } }, icon: 'data:image/png;base64,aWNvbg==', action: { type: 'link', url: 'https://example.org/support' } },
+  { id: 'link', name: { default: 'Cloud link', locales: { zh: '云端链接' } }, icon: 'data:image/png;base64,aWNvbg==', action: { type: 'link', url: 'https://example.org/support' } },
   { id: 'qr', name: { default: 'Cloud QR', locales: { zh: '云端扫码' } }, icon: 'data:image/png;base64,aWNvbg==', action: { type: 'qr', image: 'data:image/png;base64,cXI=', caption: { default: 'Scan to support', locales: { zh: '扫码支持' } } } },
 ];
 beforeEach(() => { vi.mocked(sponsorList).mockReset(); openUrl.mockClear(); setLanguage('en'); });
@@ -59,12 +59,13 @@ it('updates names and dialog captions immediately on locale changes and falls ba
   fireEvent.click(screen.getByRole('menuitem', { name: '云端扫码' }));
   expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('云端扫码');
   expect(screen.getByText('扫码支持')).toBeTruthy();
-  act(() => setLanguage('ja'));
-  expect(screen.getByRole('menuitem', { name: 'リンク' })).toBeTruthy();
+  act(() => setLanguage('en'));
+  expect(screen.getByRole('menuitem', { name: 'Cloud link' })).toBeTruthy();
   expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Cloud QR');
   expect(screen.getByText('Scan to support')).toBeTruthy();
-  expect(localized({ default: 'Default', locales: { en: 'English', ko: '한국어' } }, 'en')).toBe('English');
-  expect(localized({ default: 'Default', locales: { ko: '한국어' } }, 'ko')).toBe('한국어');
+  expect(localized({ default: 'Default', locales: { en: 'English', zh: '中文' } }, 'en')).toBe('English');
+  expect(localized({ default: 'Default', locales: { en: 'English', zh: '中文' } }, 'zh-Hans')).toBe('中文');
+  expect(localized({ default: 'Default', locales: { zh: '中文' } }, 'en')).toBe('Default');
 });
 
 it('shows the white QR box and hides a broken preview without another sponsor', async () => {

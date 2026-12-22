@@ -33,7 +33,7 @@ function Rail({ platform, jump }: { platform: 'win' | 'mac'; jump: (section: Sec
   </OinkProvider>;
 }
 
-it.each(['zh-Hans', 'en', 'ja', 'ko'])('keeps all applicable categories and their original controls in %s', language => {
+it.each(['zh-Hans', 'en'])('keeps all applicable categories and their original controls in %s', language => {
   setLanguage(language);
   for (const platform of ['mac', 'win'] as const) {
     const { unmount } = render(<Rail platform={platform} jump={vi.fn()}/>);

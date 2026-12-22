@@ -30,7 +30,6 @@ it('commits the first modifier immediately and ignores the next key',()=>{
 
 it.each([
   ['zh-Hans','锁定/解锁指针到当前设备'], ['en','Lock/Unlock pointer to current device'],
-  ['ja','ポインタを現在のデバイスにロック/解除'], ['ko','포인터를 현재 기기에 고정/해제'],
 ] as const)('uses toggle copy in %s', (language,label)=>{
   setLanguage(language); expect(SHORTCUTS.find(s=>s.id==='lock')?.label).toBe(label);
 });

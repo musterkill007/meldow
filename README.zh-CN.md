@@ -1,6 +1,6 @@
 # Meldow
 
-[English](README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md)
+[English](README.md) · **简体中文**
 
 <p align="center">
   <picture>

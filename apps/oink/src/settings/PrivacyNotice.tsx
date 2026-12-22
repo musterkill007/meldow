@@ -4,12 +4,10 @@ import { tr, useLanguage, type Language } from '../i18n';
 import type { ReportStatus } from './model';
 import en from '../../../../PRIVACY.md?raw';
 import zh from '../../../../PRIVACY.zh-CN.md?raw';
-import ja from '../../../../PRIVACY.ja.md?raw';
-import ko from '../../../../PRIVACY.ko.md?raw';
 import './privacy.css';
 
 // Keep the packaged notice readable offline. The document is text, never HTML.
-const notices: Record<Language, string> = { en, 'zh-Hans': zh, ja, ko };
+const notices: Record<Language, string> = { en, 'zh-Hans': zh };
 
 export function canEnableReports(report: ReportStatus | null) {
   return report?.configured === true && report.delivery_disabled === false;

@@ -53,8 +53,6 @@ describe('locale and unknown telemetry',()=>{
     setLanguage('zh-Hans');expect(sectionsFor('mac')[0].title).toBe('通用');
     setLanguage('en');expect(sectionsFor('mac')[0].title).toBe('General');
     expect(tr('与 {0} 配对', 'Device A')).toBe('Pair with Device A');
-    setLanguage('ja');expect(sectionsFor('mac')[0].title).toBe('一般');
-    setLanguage('ko');expect(sectionsFor('mac')[0].title).toBe('일반');
   });
   it('uses unrounded RTT boundaries and the canonical 60-bit fingerprint',()=>{
     expect(signalLevel(19.99)).toBe(3);expect(signalLevel(20)).toBe(2);expect(signalLevel(50)).toBe(2);expect(signalLevel(50.01)).toBe(1);

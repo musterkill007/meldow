@@ -9,8 +9,6 @@ import { tr, useLanguage, type Language } from '../i18n';
 const sourceFiles = {
   'zh-Hans': ['Meldow 源码与声明', '请在本版本安装包旁获取同一构建的 Meldow 源码包、依赖锁文件和构建脚本。'],
   en: ['Meldow source and notices', 'The source archive for this build, dependency lockfiles and build scripts accompany the Meldow installer.'],
-  ja: ['Meldow のソースと表示事項', 'このビルドのソース、依存関係のロックファイル、ビルドスクリプトは Meldow のインストーラーに付属します。'],
-  ko: ['Meldow 소스 및 고지', '이 빌드의 소스, 종속성 잠금 파일, 빌드 스크립트는 Meldow 설치 프로그램과 함께 제공됩니다.'],
 } satisfies Record<Language, [string, string]>;
 
 const REPO = 'https://github.com/musterkill007/meldow';

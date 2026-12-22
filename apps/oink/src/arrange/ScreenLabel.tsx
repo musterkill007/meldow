@@ -18,14 +18,6 @@ const copy: Record<Language, DisplayCopy> = {
     virtual: 'Virtual display', extended: 'Extended display', connecting: 'Connecting',
     route: (source, viewer) => `${source} provides the desktop. ${viewer} displays it.`,
   },
-  ja: {
-    virtual: '仮想ディスプレイ', extended: '拡張ディスプレイ', connecting: '接続中',
-    route: (source, viewer) => `「${source}」のデスクトップを「${viewer}」に表示します`,
-  },
-  ko: {
-    virtual: '가상 디스플레이', extended: '확장 디스플레이', connecting: '연결 중',
-    route: (source, viewer) => `${source} 기기의 데스크톱을 ${viewer} 기기에 표시합니다`,
-  },
 };
 
 /** The full description is available to assistive technology at every zoom. */

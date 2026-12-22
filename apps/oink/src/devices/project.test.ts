@@ -207,8 +207,6 @@ it.each(['en','zh-Hans'] as const)('shows a paired source with forwarding disabl
 it.each([
   ['en','selected output unavailable','no group output'],
   ['zh-Hans','所选音频出口不可用','未设置音频出口'],
-  ['ja','選択した出力先を利用できません','出力先なし'],
-  ['ko','선택한 출력 기기를 사용할 수 없음','출력 기기 없음'],
 ] as const)('distinguishes an unavailable selected exit from no exit in %s', (language, unavailableText, absentText) => {
   setLanguage(language);
   const source=card();

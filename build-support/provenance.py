@@ -10,8 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = {'.git', 'target', 'node_modules', 'dist', 'build', 'evidence',
             '.release-tools', '__pycache__', '.DS_Store', '.claude', 'AGENTS.md', 'CLAUDE.md'}
 EXCLUDED_ROOTS = {'docs', 'scripts', 'tools', 'work'}
-PRODUCT_DOCUMENTS = {'README.md', 'README.zh-CN.md', 'README.ja.md', 'README.ko.md',
-                     'PRIVACY.md', 'PRIVACY.zh-CN.md', 'PRIVACY.ja.md', 'PRIVACY.ko.md',
+PRODUCT_DOCUMENTS = {'README.md', 'README.zh-CN.md', 'PRIVACY.md', 'PRIVACY.zh-CN.md',
                      'LICENSE-ADDITIONAL-TERMS.md', 'THIRD_PARTY_LICENSES.md',
                      'apps/audio-plugin/README.md', 'apps/oink/src-tauri/icons/menu/README.md'}
 
