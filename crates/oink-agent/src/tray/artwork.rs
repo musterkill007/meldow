@@ -1,4 +1,4 @@
-//! Windows tray and Mac template versions of the two linked Meldow strokes.
+//! Windows tray and Mac template versions of the two Meldow panels.
 use super::{TrayLook, TrayState};
 
 #[derive(Clone, Copy, Debug)]
@@ -23,20 +23,16 @@ pub fn svg(look: TrayLook, paint: TrayPaint) -> String {
             (accent, if dark { "#F2F3F5" } else { "#23252C" }.into(), badge)
         }
     };
-    // Center on half pixels at standard DPI. The transparent center of
-    // the outline variant is visible on arbitrary menu bar backgrounds.
-    let top = "M1.6 6.4 4.8 3 8 6.4 11.2 3 14.4 6.4";
-    let bottom = "M1.6 9.6 4.8 13 8 9.6 11.2 13 14.4 9.6";
-    let outline = if look.solid {
-        String::new()
+    // Inset the outline to keep the curved gap open at 16 px. Both panels
+    // share the same silhouette, rotated about the center of the 104×88 mark.
+    let panel = "M2 24Q2 8 18 8H50C60 8 63 12 64 18C52 22 48 34 45 45C41.5 58 35 65 23 65H19Q2 65 2 48Z";
+    let hole = if look.solid {
+        ""
     } else {
-        format!(
-            r##"<defs><mask id="outline" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><path d="{top} {bottom}" stroke="#000" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/></mask></defs>"##
-        )
+        "M10.5 24Q10.5 16.5 18 16.5H49C42.5 23 39 34 36.8 42.8C34 53 30 56.5 23 56.5H19Q10.5 56.5 10.5 48Z"
     };
-    let mask = if look.solid { "" } else { r##" mask="url(#outline)""## };
     let mark = format!(
-        r#"{outline}<g fill="none" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round"{mask}><path d="{top}" stroke="{upper}"/><path d="{bottom}" stroke="{lower}"/></g>"#
+        r#"<g transform="translate(0 1.23) scale(.153846)" fill-rule="evenodd"><path d="{panel}{hole}" fill="{upper}"/><path d="{panel}{hole}" transform="rotate(180 52 44)" fill="{lower}"/></g>"#
     );
     let badge_mask = match look.state {
         TrayState::Locked => {

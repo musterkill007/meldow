@@ -254,14 +254,14 @@ export function ViewerApp() {
         onResize={publishBounds} onLoadedMetadata={publishBounds}
         onContextMenu={event => event.preventDefault()} />
       {status && <div className="window-viewer__status" role={error || session?.state === 'failed' ? 'alert' : 'status'}>
-        <svg className="window-viewer__mark" viewBox="0 0 52 44" aria-hidden><Mark/></svg>
+        <svg className="window-viewer__mark" viewBox="0 0 104 88" aria-hidden><Mark/></svg>
         <p>{status}</p>
         {session?.error && <p className="window-viewer__detail">{shareErrorText(session.error)}</p>}
       </div>}
     </div>
     <footer ref={toolbar} className="window-viewer__toolbar" hidden={fullscreen && !overlay}>
       <span className="window-viewer__source" title={display ? name : session?.source_window.title}>
-        <svg viewBox="0 0 52 44" aria-hidden><Mark/></svg>
+        <svg viewBox="0 0 104 88" aria-hidden><Mark/></svg>
         <bdi>{name}</bdi>
         {display && session && !ended && showing && shownRevision === session.geometry.revision &&
           <span className="window-viewer__size">{session.geometry.width} × {session.geometry.height}</span>}

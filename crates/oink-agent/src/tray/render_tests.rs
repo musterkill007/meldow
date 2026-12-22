@@ -112,8 +112,18 @@ fn tray_holes_and_outline_interiors_remain_transparent() {
             paint,
             160,
         );
-        assert_eq!(solid.pixel(48, 30).unwrap().alpha(), 255);
-        assert_eq!(outline.pixel(48, 30).unwrap().alpha(), 0);
+        for (x, y) in [(36, 61), (123, 98)] {
+            assert_eq!(solid.pixel(x, y).unwrap().alpha(), 255);
+            assert_eq!(outline.pixel(x, y).unwrap().alpha(), 0);
+        }
+        for mark in [solid, outline] {
+            // Both fills preserve the curved passage between the panels.
+            for (x, y) in [(89, 54), (80, 80), (70, 105)] {
+                assert_eq!(mark.pixel(x, y).unwrap().alpha(), 0);
+            }
+            assert_eq!(mark.pixel(9, 75).unwrap().alpha(), 255);
+            assert_eq!(mark.pixel(150, 84).unwrap().alpha(), 255);
+        }
         for (state, x, y) in [
             (TrayState::Locked, 126, 49),
             (TrayState::Game, 139, 29),

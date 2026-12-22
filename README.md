@@ -9,10 +9,9 @@
   </picture>
 </p>
 
-**Share one keyboard and mouse across Mac and Windows.** Move the pointer to the next screen to switch computers.<br>
-**Use your Windows PC as a second display for your Mac.** Drag a Mac window onto the PC and control it from there.
+**Control your Mac and Windows PC with one keyboard and mouse.** Move the pointer across the edge of a screen and your keyboard follows. Copy a link on your Mac and paste it in Windows, drag files between computers, or listen to both through one pair of headphones.
 
-Arrange displays on one canvas, drag files between computers and listen to several devices through one pair of headphones.
+**Use your Windows PC as a second display for your Mac.** Drag a Mac window onto the Windows screen and keep working in it with the PC’s keyboard and mouse.
 
 ## Install
 

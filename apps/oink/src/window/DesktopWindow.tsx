@@ -176,9 +176,9 @@ export const DesktopWindow = forwardRef<HTMLDivElement, DesktopWindowProps>(func
 });
 function Lockup() {
     return (
-      <svg className="win__lockup" viewBox="0 0 304 80" role="img" aria-label="Meldow">
-        <g transform="translate(5 12.5) scale(1.25)"><Mark /></g>
-        <g transform="translate(81 16.35) scale(1.1)"><Lettering /></g>
+      <svg className="win__lockup" viewBox="0 0 477 126" role="img" aria-label="Meldow">
+        <g transform="translate(0 19)"><Mark /></g>
+        <g transform="translate(125 23.6) scale(.899)"><Lettering /></g>
       </svg>
     );
 }
@@ -245,11 +245,5 @@ function WinTitlebar({ state, onMinimize, onToggleMaximize, onClose, extra, cent
     </div>);
 }
 export function AppIcon({ platform, size }: { platform: Platform; size: number }) {
-    return (
-      <svg className={`app-icon app-icon--${platform}`} viewBox="0 0 100 100" width={size} height={size} aria-hidden>
-        <rect x="0.5" y="0.5" width="99" height="99" rx={platform === 'mac' ? 23 : 19}
-          fill="var(--ok-surface)" stroke="var(--ok-line-2)" />
-        <g transform="translate(11 17) scale(1.5)"><Mark /></g>
-      </svg>
-    );
+    return <span className={`app-icon app-icon--${platform}`} style={{ width: size, height: size }} aria-hidden />;
 }

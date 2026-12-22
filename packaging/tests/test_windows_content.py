@@ -335,9 +335,9 @@ class MsiContent(unittest.TestCase):
         # Three-times vector rasterization remains sharp at 100/150/200% DPI.
         # The banner mark occupies only its rightmost reserved strip; the
         # welcome/finish controls all sit to the right of the logo gutter.
-        for name, height, start_x, end_x in [
-                ('installer-background.bmp', 312, 151, 493),
-                ('installer-banner.bmp', 58, 0, 449)]:
+        for name, height, start_x, end_x, mark_x, mark_y, scale, paper in [
+                ('installer-background.bmp', 312, 151, 493, 45.9, 104, .55, 'faf9f7'),
+                ('installer-banner.bmp', 58, 0, 449, 454, 15.8, .3, 'f0f0f0')]:
             data = (ROOT / 'packaging/windows' / name).read_bytes()
             offset = struct.unpack_from('<I', data, 10)[0]
             width, signed_height, planes, bits = struct.unpack_from('<iiHH', data, 18)
@@ -346,9 +346,16 @@ class MsiContent(unittest.TestCase):
             for y in range(height * 3):
                 row = data[offset + y * stride + start_x * 9:offset + y * stride + end_x * 9]
                 self.assertEqual(row, b'\xf0' * (end_x - start_x) * 9, (name, y))
-            # Check the graphite and coral strokes in the installer's BGR pixels.
-            self.assertIn(bytes.fromhex('2c2523'), data[offset:])
-            self.assertIn(bytes.fromhex('365df0'), data[offset:])
+            # Sample the two windows, their gap and both sets of controls in mark coordinates.
+            for x, y, rgb in [
+                    (20, 45, '15161b'), (52, 44, paper), (80, 55, '15161b'),
+                    (15, 21.8, 'ff655b'), (26, 21.8, 'ffbd39'), (37, 21.8, '38cf70'),
+                    (70.5, 37.5, paper), (78.5, 37.5, paper), (91.4, 37.5, paper)]:
+                row = int((mark_y + y * scale) * 3)
+                if signed_height > 0:
+                    row = signed_height - 1 - row
+                pixel = offset + row * stride + int((mark_x + x * scale) * 3) * 3
+                self.assertEqual(data[pixel:pixel + 3][::-1], bytes.fromhex(rgb), (name, x, y))
 
     def test_icons_and_finish_actions_cannot_escape_client_ui(self):
         with tempfile.TemporaryDirectory() as temp:

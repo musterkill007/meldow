@@ -7,13 +7,13 @@ use oink_agent::{
 };
 use tauri::{AppHandle, Manager};
 
-use crate::icon_render::{Appearance, Artwork, render};
+use crate::icon_render::Appearance;
 
 #[derive(Default)]
 pub(crate) struct AppIcon {
     settings: Mutex<Settings>,
     #[cfg(target_os = "macos")]
-    applied: Mutex<Option<Appearance>>,
+    applied_dark: Mutex<Option<bool>>,
     #[cfg(windows)]
     windows: Mutex<std::collections::HashMap<String, platform::WindowIcons>>,
     #[cfg(windows)]
@@ -123,12 +123,12 @@ pub(crate) fn dock(app: &AppHandle, force: bool) {
     let state = app.state::<AppIcon>();
     let mut settings = state.settings.lock().unwrap();
     settings.system_dark = oink_agent::appearance::system_dark(mtm);
-    let appearance = settings.appearance();
+    let dark = settings.appearance().dark;
     drop(settings);
-    let mut applied = state.applied.lock().unwrap();
-    if force || *applied != Some(appearance) {
-        match platform::apply(mtm, appearance) {
-            Ok(()) => *applied = Some(appearance),
+    let mut applied = state.applied_dark.lock().unwrap();
+    if force || *applied != Some(dark) {
+        match platform::apply(mtm, dark) {
+            Ok(()) => *applied = Some(dark),
             Err(error) => tracing::warn!(%error, "could not update Dock icon"),
         }
     }
@@ -185,7 +185,7 @@ pub(crate) fn prepare_window(app: &AppHandle, window: &tauri::WebviewWindow) {
     settings.system_dark = oink_agent::appearance::system_dark();
     let appearance = settings.appearance();
     drop(settings);
-    if let Err(error) = platform::apply(&mut state.windows.lock().unwrap(), window, appearance) {
+    if let Err(error) = platform::apply(&mut state.windows.lock().unwrap(), window, appearance.dark) {
         tracing::warn!(%error, "could not update window/taskbar icons");
     }
 }
@@ -198,15 +198,18 @@ pub(crate) fn closed(app: &AppHandle, label: &str) {
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::*;
     use objc2::{AnyThread, MainThreadMarker};
     use objc2_app_kit::{NSApplication, NSImage};
     use objc2_foundation::NSData;
 
-    pub(super) fn apply(mtm: MainThreadMarker, appearance: Appearance) -> Result<(), String> {
-        let pixels = render(Artwork::Mac, appearance, 1024)?;
-        let png = pixels.encode_png().map_err(|e| e.to_string())?;
-        let data = NSData::with_bytes(&png);
+    pub(super) fn apply(mtm: MainThreadMarker, dark: bool) -> Result<(), String> {
+        // Let AppKit pick a resolution instead of rasterizing filters on the main thread.
+        let icon: &[u8] = if dark {
+            include_bytes!("../icons/icon-dark.icns")
+        } else {
+            include_bytes!("../icons/icon.icns")
+        };
+        let data = NSData::with_bytes(icon);
         let image = NSImage::initWithData(NSImage::alloc(), &data).ok_or("could not decode application icon")?;
         // SAFETY: valid retained NSImage, set and retained by NSApplication on
         // its main thread. This changes only the running process's Dock image.
@@ -318,8 +321,8 @@ mod platform {
 
     struct Icon(usize);
     impl Icon {
-        fn new(appearance: Appearance, size: u32) -> Result<Self, String> {
-            let png = render(Artwork::Windows, appearance, size)?
+        fn new(dark: bool, size: u32) -> Result<Self, String> {
+            let png = crate::icon_render::render_windows(dark, size)?
                 .encode_png()
                 .map_err(|e| e.to_string())?;
             // SAFETY: Windows 10+ accepts PNG RT_ICON data. The API copies it;
@@ -337,7 +340,7 @@ mod platform {
     }
 
     pub(super) struct WindowIcons {
-        appearance: Appearance,
+        dark: bool,
         dpi: u32,
         _small: Icon,
         _big: Icon,
@@ -346,14 +349,14 @@ mod platform {
     pub(super) fn apply(
         icons: &mut HashMap<String, WindowIcons>,
         window: &tauri::WebviewWindow,
-        appearance: Appearance,
+        dark: bool,
     ) -> Result<(), String> {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?;
         // SAFETY: a live Tauri HWND, accessed on its owning UI thread.
         let dpi = unsafe { GetDpiForWindow(hwnd) };
         if icons
             .get(window.label())
-            .is_some_and(|old| old.appearance == appearance && old.dpi == dpi)
+            .is_some_and(|old| old.dark == dark && old.dpi == dpi)
         {
             return Ok(());
         }
@@ -362,8 +365,8 @@ mod platform {
         // without magnifying a 32px image. Tauri set_icon sets only ICON_SMALL.
         // SAFETY: pure metric lookup for the live window DPI.
         let size = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) } as u32;
-        let small = Icon::new(appearance, size)?;
-        let big = Icon::new(appearance, 256)?;
+        let small = Icon::new(dark, size)?;
+        let big = Icon::new(dark, 256)?;
         // SAFETY: synchronous messages borrow our live HICONs. Replace both
         // before dropping the previous pair; never destroy Tao's bundle icons.
         unsafe {
@@ -383,7 +386,7 @@ mod platform {
         icons.insert(
             window.label().to_owned(),
             WindowIcons {
-                appearance,
+                dark,
                 dpi,
                 _small: small,
                 _big: big,
@@ -402,14 +405,7 @@ mod platform {
         #[test]
         fn png_icons_decode_at_caption_and_shell_sizes() {
             for size in [16, 24, 32, 48, 256] {
-                let icon = Icon::new(
-                    Appearance {
-                        dark: true,
-                        accent: [18, 171, 205],
-                    },
-                    size,
-                )
-                .unwrap();
+                let icon = Icon::new(true, size).unwrap();
                 let mut info = ICONINFO::default();
                 // SAFETY: owned live HICON and correctly sized output structs.
                 // GetIconInfo returns new bitmap copies, deleted below.

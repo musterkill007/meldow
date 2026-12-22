@@ -79,11 +79,20 @@ test('Meldow assets replace upstream promotion and preserve attribution', () => 
   const source = read(mark.path);
   const glyphs = [...source.matchAll(/<path d="([^"]+)"/g)];
   assert.equal(glyphs.length, 2);
-  for (const glyph of glyphs) {
-    assert.ok(read('apps/oink/src/brand/Brand.tsx').includes(glyph[1]));
-    for (const os of ['macos', 'windows']) {
-      assert.ok(read('apps/oink/src-tauri/icons/appicon-' + os + '.svg').includes(glyph[1]));
+  const controls = [...source.matchAll(/<circle [^>]*fill="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(controls, ['#ff655b', '#ffbd39', '#38cf70']);
+  const artwork = ['apps/oink/src/brand/Brand.tsx'];
+  for (const os of ['macos', 'windows']) {
+    for (const variant of ['', '-dark']) {
+      const path = `apps/oink/src-tauri/icons/appicon-${os}${variant}.svg`;
+      assert.ok(native.assets.some(asset => asset.path === path), path);
+      artwork.push(path);
     }
+  }
+  for (const path of artwork) {
+    const svg = read(path);
+    for (const [, d] of glyphs) assert.ok(svg.includes(d), path);
+    for (const color of controls) assert.ok(svg.includes(color), path);
   }
 });
 
@@ -104,15 +113,18 @@ test('desktop icon bundles preserve the native size sets and full image payloads
     assert.equal(ico.readUInt32BE(offset + 16), size);
     assert.equal(ico.readUInt32BE(offset + 20), size);
   }
-  const icns = file('icon.icns');
-  assert.equal(icns.toString('ascii', 0, 4), 'icns');
-  assert.equal(icns.readUInt32BE(4), icns.length);
-  const elements = new Set();
-  for (let at = 8; at < icns.length;) {
-    const size = icns.readUInt32BE(at + 4);
-    assert.ok(size > 8 && at + size <= icns.length);
-    elements.add(icns.toString('ascii', at, at + 4));
-    at += size;
+  for (const name of ['icon.icns', 'icon-dark.icns']) {
+    assert.ok(native.assets.some(asset => asset.path === 'apps/oink/src-tauri/icons/' + name), name);
+    const icns = file(name);
+    assert.equal(icns.toString('ascii', 0, 4), 'icns');
+    assert.equal(icns.readUInt32BE(4), icns.length);
+    const elements = new Set();
+    for (let at = 8; at < icns.length;) {
+      const size = icns.readUInt32BE(at + 4);
+      assert.ok(size > 8 && at + size <= icns.length);
+      elements.add(icns.toString('ascii', at, at + 4));
+      at += size;
+    }
+    for (const key of ['ic07', 'ic08', 'ic09', 'ic10']) assert.ok(elements.has(key), name + ' ' + key);
   }
-  for (const key of ['ic07', 'ic08', 'ic09', 'ic10']) assert.ok(elements.has(key), key);
 });

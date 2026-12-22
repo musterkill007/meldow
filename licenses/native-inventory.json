@@ -246,17 +246,17 @@
   ],
   "assets": [
     {
-      "id": "asset:meldow-128x128.png@e4b434593aa3",
+      "id": "asset:meldow-128x128.png@f909745050ab",
       "name": "Meldow 128x128.png",
-      "version": "e4b434593aa33183f64b3eecda43025b328ab971a4a37cdfaf5d0a2ee1ccd943",
+      "version": "f909745050ab595d24a1a8070951e46761a4d0833a4e022bcbfff70f2c22a1b4",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src-tauri/icons/128x128.png",
-        "integrity": "sha256:e4b434593aa33183f64b3eecda43025b328ab971a4a37cdfaf5d0a2ee1ccd943"
+        "integrity": "sha256:f909745050ab595d24a1a8070951e46761a4d0833a4e022bcbfff70f2c22a1b4"
       },
       "path": "apps/oink/src-tauri/icons/128x128.png",
-      "sha256": "e4b434593aa33183f64b3eecda43025b328ab971a4a37cdfaf5d0a2ee1ccd943",
+      "sha256": "f909745050ab595d24a1a8070951e46761a4d0833a4e022bcbfff70f2c22a1b4",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -282,17 +282,17 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos.svg."
     },
     {
-      "id": "asset:meldow-128x128@2x.png@4bc8db88c00f",
+      "id": "asset:meldow-128x128@50e85238177f",
       "name": "Meldow 128x128@2x.png",
-      "version": "4bc8db88c00fe2bc39095fbbac7383de43f1b835ba68cc3acfdb51f61b581f3d",
+      "version": "50e85238177f16c74c34869d63bbce6579ba3e83547cb24c2cbfaa57b133a694",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src-tauri/icons/128x128@2x.png",
-        "integrity": "sha256:4bc8db88c00fe2bc39095fbbac7383de43f1b835ba68cc3acfdb51f61b581f3d"
+        "integrity": "sha256:50e85238177f16c74c34869d63bbce6579ba3e83547cb24c2cbfaa57b133a694"
       },
       "path": "apps/oink/src-tauri/icons/128x128@2x.png",
-      "sha256": "4bc8db88c00fe2bc39095fbbac7383de43f1b835ba68cc3acfdb51f61b581f3d",
+      "sha256": "50e85238177f16c74c34869d63bbce6579ba3e83547cb24c2cbfaa57b133a694",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -318,17 +318,17 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos.svg."
     },
     {
-      "id": "asset:meldow-32x32.png@4d265f1e9894",
+      "id": "asset:meldow-32x32.png@53fca1b61356",
       "name": "Meldow 32x32.png",
-      "version": "4d265f1e9894d44e3b038f2298b4bacc3555a398065d4b078e88610de4d50418",
+      "version": "53fca1b61356f6ac693f650e88efe9040bf03df4ad8673f8fbcf61fe6ea1c308",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src-tauri/icons/32x32.png",
-        "integrity": "sha256:4d265f1e9894d44e3b038f2298b4bacc3555a398065d4b078e88610de4d50418"
+        "integrity": "sha256:53fca1b61356f6ac693f650e88efe9040bf03df4ad8673f8fbcf61fe6ea1c308"
       },
       "path": "apps/oink/src-tauri/icons/32x32.png",
-      "sha256": "4d265f1e9894d44e3b038f2298b4bacc3555a398065d4b078e88610de4d50418",
+      "sha256": "53fca1b61356f6ac693f650e88efe9040bf03df4ad8673f8fbcf61fe6ea1c308",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -354,17 +354,17 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos.svg."
     },
     {
-      "id": "asset:meldow-icon.icns@654fb8ba615c",
+      "id": "asset:meldow-icon.icns@a280f9fc8841",
       "name": "Meldow icon.icns",
-      "version": "654fb8ba615cd3b37a5b8e2967a35c45721bd198ebbb47f1a6a9f3075c1ca96c",
+      "version": "a280f9fc88419495dbf279bb8dce22082d651f6e67dd9b05312e9753847419f6",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src-tauri/icons/icon.icns",
-        "integrity": "sha256:654fb8ba615cd3b37a5b8e2967a35c45721bd198ebbb47f1a6a9f3075c1ca96c"
+        "integrity": "sha256:a280f9fc88419495dbf279bb8dce22082d651f6e67dd9b05312e9753847419f6"
       },
       "path": "apps/oink/src-tauri/icons/icon.icns",
-      "sha256": "654fb8ba615cd3b37a5b8e2967a35c45721bd198ebbb47f1a6a9f3075c1ca96c",
+      "sha256": "a280f9fc88419495dbf279bb8dce22082d651f6e67dd9b05312e9753847419f6",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -389,17 +389,52 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos.svg."
     },
     {
-      "id": "asset:meldow-icon.ico@4cbced625407",
+      "id": "asset:meldow-icon-dark.icns@519f8e95c25c",
+      "name": "Meldow icon-dark.icns",
+      "version": "519f8e95c25ca17695c4130fd7775c39dadb383f4a33d64d3a8a871afd1c07c3",
+      "ecosystem": "asset",
+      "repository": null,
+      "source": {
+        "url": "apps/oink/src-tauri/icons/icon-dark.icns",
+        "integrity": "sha256:519f8e95c25ca17695c4130fd7775c39dadb383f4a33d64d3a8a871afd1c07c3"
+      },
+      "path": "apps/oink/src-tauri/icons/icon-dark.icns",
+      "sha256": "519f8e95c25ca17695c4130fd7775c39dadb383f4a33d64d3a8a871afd1c07c3",
+      "licenseExpression": "GPL-3.0-only",
+      "selectedLicense": "GPL-3.0-only",
+      "modified": false,
+      "scope": [
+        "runtime"
+      ],
+      "platforms": [
+        "macos-arm64"
+      ],
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+        },
+        {
+          "path": "LICENSE-ADDITIONAL-TERMS.md",
+          "sha256": "c69f265a607a09f13de139896a182f61fae5c650d6d45269313297c07606286e"
+        }
+      ],
+      "copyright": [],
+      "ownership": "first-party",
+      "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos-dark.svg."
+    },
+    {
+      "id": "asset:meldow-icon.ico@3db1dcbc517f",
       "name": "Meldow icon.ico",
-      "version": "4cbced625407951a5624de7d657f75995de8fd1f3b138ac08c15e9198fd563c8",
+      "version": "3db1dcbc517f153e61dbe8e94cf2073082fefed1ee724e187e642d96a1c6c3df",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src-tauri/icons/icon.ico",
-        "integrity": "sha256:4cbced625407951a5624de7d657f75995de8fd1f3b138ac08c15e9198fd563c8"
+        "integrity": "sha256:3db1dcbc517f153e61dbe8e94cf2073082fefed1ee724e187e642d96a1c6c3df"
       },
       "path": "apps/oink/src-tauri/icons/icon.ico",
-      "sha256": "4cbced625407951a5624de7d657f75995de8fd1f3b138ac08c15e9198fd563c8",
+      "sha256": "3db1dcbc517f153e61dbe8e94cf2073082fefed1ee724e187e642d96a1c6c3df",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -424,17 +459,17 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-windows.svg."
     },
     {
-      "id": "asset:meldow-icon.png@d7f945bb29ec",
+      "id": "asset:meldow-icon.png@4537873fe66b",
       "name": "Meldow icon.png",
-      "version": "d7f945bb29ec815d6be1b90944d7d4c5a665febdfb7a99ec4dcb857a2225528d",
+      "version": "4537873fe66b11c54e2060a96f7cb08bba2fb4ee7bdf3be920b039e92fa7cda3",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src-tauri/icons/icon.png",
-        "integrity": "sha256:d7f945bb29ec815d6be1b90944d7d4c5a665febdfb7a99ec4dcb857a2225528d"
+        "integrity": "sha256:4537873fe66b11c54e2060a96f7cb08bba2fb4ee7bdf3be920b039e92fa7cda3"
       },
       "path": "apps/oink/src-tauri/icons/icon.png",
-      "sha256": "d7f945bb29ec815d6be1b90944d7d4c5a665febdfb7a99ec4dcb857a2225528d",
+      "sha256": "4537873fe66b11c54e2060a96f7cb08bba2fb4ee7bdf3be920b039e92fa7cda3",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -460,17 +495,17 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos.svg."
     },
     {
-      "id": "asset:meldow-dmg-background.png@04caaf1c0ead",
+      "id": "asset:meldow-dmg-background.png@95d6b2ad3b9c",
       "name": "Meldow installer dmg-background.png",
-      "version": "04caaf1c0ead64c971a5ea481cf67f22640c75a2a1e303ffd4b1edb2df8e43ce",
+      "version": "95d6b2ad3b9c42425b18647c1e30a62623856e5bd3926272475ae87fc8437906",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "packaging/macos/dmg-background.png",
-        "integrity": "sha256:04caaf1c0ead64c971a5ea481cf67f22640c75a2a1e303ffd4b1edb2df8e43ce"
+        "integrity": "sha256:95d6b2ad3b9c42425b18647c1e30a62623856e5bd3926272475ae87fc8437906"
       },
       "path": "packaging/macos/dmg-background.png",
-      "sha256": "04caaf1c0ead64c971a5ea481cf67f22640c75a2a1e303ffd4b1edb2df8e43ce",
+      "sha256": "95d6b2ad3b9c42425b18647c1e30a62623856e5bd3926272475ae87fc8437906",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -495,17 +530,17 @@
       "provenance": "Meldow artwork. Source: packaging/macos/dmg-background.svg."
     },
     {
-      "id": "asset:meldow-dmg-background.svg@17822ddbeda4",
+      "id": "asset:meldow-dmg-background.svg@234fb100a951",
       "name": "Meldow installer dmg-background.svg",
-      "version": "17822ddbeda45fbf8ecdbc749b68d1dc970e8efa2b386199e67dd98177a53b33",
+      "version": "234fb100a95131b7ce723abf6338b335f35f47bc1e71531efbf8a539fd329739",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "packaging/macos/dmg-background.svg",
-        "integrity": "sha256:17822ddbeda45fbf8ecdbc749b68d1dc970e8efa2b386199e67dd98177a53b33"
+        "integrity": "sha256:234fb100a95131b7ce723abf6338b335f35f47bc1e71531efbf8a539fd329739"
       },
       "path": "packaging/macos/dmg-background.svg",
-      "sha256": "17822ddbeda45fbf8ecdbc749b68d1dc970e8efa2b386199e67dd98177a53b33",
+      "sha256": "234fb100a95131b7ce723abf6338b335f35f47bc1e71531efbf8a539fd329739",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -530,17 +565,17 @@
       "provenance": "Meldow artwork. Source: packaging/macos/dmg-background.svg."
     },
     {
-      "id": "asset:meldow-installer-background.bmp@ffc33b51f5c2",
+      "id": "asset:meldow-installer-background.bmp@047651842fa8",
       "name": "Meldow installer installer-background.bmp",
-      "version": "ffc33b51f5c289eaf2628a85c4cb4d24b079ff8b28bd153ea9bec91f95257acc",
+      "version": "047651842fa84838a9b3953a5889e843b022ced44f2afc3ed4155949c1a3c7f3",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "packaging/windows/installer-background.bmp",
-        "integrity": "sha256:ffc33b51f5c289eaf2628a85c4cb4d24b079ff8b28bd153ea9bec91f95257acc"
+        "integrity": "sha256:047651842fa84838a9b3953a5889e843b022ced44f2afc3ed4155949c1a3c7f3"
       },
       "path": "packaging/windows/installer-background.bmp",
-      "sha256": "ffc33b51f5c289eaf2628a85c4cb4d24b079ff8b28bd153ea9bec91f95257acc",
+      "sha256": "047651842fa84838a9b3953a5889e843b022ced44f2afc3ed4155949c1a3c7f3",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -565,17 +600,17 @@
       "provenance": "Meldow artwork. Source: packaging/windows/installer-background.svg."
     },
     {
-      "id": "asset:meldow-installer-background.svg@c54541ce7c17",
+      "id": "asset:meldow-installer-background.svg@dd28336b4c0a",
       "name": "Meldow installer installer-background.svg",
-      "version": "c54541ce7c17a32b1d3b227fac7afafd4b1108c758de411966e6da2e6952b861",
+      "version": "dd28336b4c0acb2d1b6ba88a14084338639309ca51fbdbdfdc65fab924ade195",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "packaging/windows/installer-background.svg",
-        "integrity": "sha256:c54541ce7c17a32b1d3b227fac7afafd4b1108c758de411966e6da2e6952b861"
+        "integrity": "sha256:dd28336b4c0acb2d1b6ba88a14084338639309ca51fbdbdfdc65fab924ade195"
       },
       "path": "packaging/windows/installer-background.svg",
-      "sha256": "c54541ce7c17a32b1d3b227fac7afafd4b1108c758de411966e6da2e6952b861",
+      "sha256": "dd28336b4c0acb2d1b6ba88a14084338639309ca51fbdbdfdc65fab924ade195",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -600,17 +635,17 @@
       "provenance": "Meldow artwork. Source: packaging/windows/installer-background.svg."
     },
     {
-      "id": "asset:meldow-installer-banner.bmp@7584591afbc1",
+      "id": "asset:meldow-installer-banner.bmp@d4e053b6327f",
       "name": "Meldow installer installer-banner.bmp",
-      "version": "7584591afbc19f75c141a554dd9e82228e3403d0fd500f7668a277f307eb791e",
+      "version": "d4e053b6327fb5f3ab85eae1fc1eb8e049f954e87d179622af419e4928598759",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "packaging/windows/installer-banner.bmp",
-        "integrity": "sha256:7584591afbc19f75c141a554dd9e82228e3403d0fd500f7668a277f307eb791e"
+        "integrity": "sha256:d4e053b6327fb5f3ab85eae1fc1eb8e049f954e87d179622af419e4928598759"
       },
       "path": "packaging/windows/installer-banner.bmp",
-      "sha256": "7584591afbc19f75c141a554dd9e82228e3403d0fd500f7668a277f307eb791e",
+      "sha256": "d4e053b6327fb5f3ab85eae1fc1eb8e049f954e87d179622af419e4928598759",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -635,17 +670,17 @@
       "provenance": "Meldow artwork. Source: packaging/windows/installer-banner.svg."
     },
     {
-      "id": "asset:meldow-installer-banner.svg@74f840147572",
+      "id": "asset:meldow-installer-banner.svg@a694a63f88f7",
       "name": "Meldow installer installer-banner.svg",
-      "version": "74f840147572b1d18cb2143937d1e260d9f37c16ff420eaddcd021025a409403",
+      "version": "a694a63f88f7bb9f214d48de6c1ae1ba629c24083358895ca30630a199e23b88",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "packaging/windows/installer-banner.svg",
-        "integrity": "sha256:74f840147572b1d18cb2143937d1e260d9f37c16ff420eaddcd021025a409403"
+        "integrity": "sha256:a694a63f88f7bb9f214d48de6c1ae1ba629c24083358895ca30630a199e23b88"
       },
       "path": "packaging/windows/installer-banner.svg",
-      "sha256": "74f840147572b1d18cb2143937d1e260d9f37c16ff420eaddcd021025a409403",
+      "sha256": "a694a63f88f7bb9f214d48de6c1ae1ba629c24083358895ca30630a199e23b88",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -670,17 +705,17 @@
       "provenance": "Meldow artwork. Source: packaging/windows/installer-banner.svg."
     },
     {
-      "id": "asset:meldow-appicon-macos.svg@6c2b3a73be3a",
+      "id": "asset:meldow-appicon-macos.svg@d68794cc3737",
       "name": "Meldow appicon-macos.svg",
-      "version": "6c2b3a73be3ac652081d16be6da7932b2863e593dee0aaef0f8508a137620021",
+      "version": "d68794cc3737708d94ba56aeb8232a782e50dda120455f0e8ddd51c0047c9dda",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src-tauri/icons/appicon-macos.svg",
-        "integrity": "sha256:6c2b3a73be3ac652081d16be6da7932b2863e593dee0aaef0f8508a137620021"
+        "integrity": "sha256:d68794cc3737708d94ba56aeb8232a782e50dda120455f0e8ddd51c0047c9dda"
       },
       "path": "apps/oink/src-tauri/icons/appicon-macos.svg",
-      "sha256": "6c2b3a73be3ac652081d16be6da7932b2863e593dee0aaef0f8508a137620021",
+      "sha256": "d68794cc3737708d94ba56aeb8232a782e50dda120455f0e8ddd51c0047c9dda",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -705,17 +740,52 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos.svg."
     },
     {
-      "id": "asset:meldow-appicon-windows.svg@e52b279342ad",
+      "id": "asset:meldow-appicon-macos-dark.svg@fd28074c8e0e",
+      "name": "Meldow appicon-macos-dark.svg",
+      "version": "fd28074c8e0e6e950a2c9e9465ea2d665851a2862d423044e5866e4a0f5536fa",
+      "ecosystem": "asset",
+      "repository": null,
+      "source": {
+        "url": "apps/oink/src-tauri/icons/appicon-macos-dark.svg",
+        "integrity": "sha256:fd28074c8e0e6e950a2c9e9465ea2d665851a2862d423044e5866e4a0f5536fa"
+      },
+      "path": "apps/oink/src-tauri/icons/appicon-macos-dark.svg",
+      "sha256": "fd28074c8e0e6e950a2c9e9465ea2d665851a2862d423044e5866e4a0f5536fa",
+      "licenseExpression": "GPL-3.0-only",
+      "selectedLicense": "GPL-3.0-only",
+      "modified": false,
+      "scope": [
+        "runtime"
+      ],
+      "platforms": [
+        "macos-arm64"
+      ],
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+        },
+        {
+          "path": "LICENSE-ADDITIONAL-TERMS.md",
+          "sha256": "c69f265a607a09f13de139896a182f61fae5c650d6d45269313297c07606286e"
+        }
+      ],
+      "copyright": [],
+      "ownership": "first-party",
+      "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-macos-dark.svg."
+    },
+    {
+      "id": "asset:meldow-appicon-windows.svg@5ab653cfbf21",
       "name": "Meldow appicon-windows.svg",
-      "version": "e52b279342adfb5eb3c8fade1b77a0a562c468c9c675fdfa15ffc0f3905978b7",
+      "version": "5ab653cfbf2155c2b0db3284759c2900986a6c2218180b171b72a2e413369381",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src-tauri/icons/appicon-windows.svg",
-        "integrity": "sha256:e52b279342adfb5eb3c8fade1b77a0a562c468c9c675fdfa15ffc0f3905978b7"
+        "integrity": "sha256:5ab653cfbf2155c2b0db3284759c2900986a6c2218180b171b72a2e413369381"
       },
       "path": "apps/oink/src-tauri/icons/appicon-windows.svg",
-      "sha256": "e52b279342adfb5eb3c8fade1b77a0a562c468c9c675fdfa15ffc0f3905978b7",
+      "sha256": "5ab653cfbf2155c2b0db3284759c2900986a6c2218180b171b72a2e413369381",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -740,17 +810,52 @@
       "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-windows.svg."
     },
     {
-      "id": "asset:meldow-tray-mac-cursor-outline-16.png@6ca0a0e31051",
+      "id": "asset:meldow-appicon-windows-dark.svg@461cfb2a9e6d",
+      "name": "Meldow appicon-windows-dark.svg",
+      "version": "461cfb2a9e6dbd8f2ac27814f5687c86b98463845aa82f4e3cdedca31f3ebd5a",
+      "ecosystem": "asset",
+      "repository": null,
+      "source": {
+        "url": "apps/oink/src-tauri/icons/appicon-windows-dark.svg",
+        "integrity": "sha256:461cfb2a9e6dbd8f2ac27814f5687c86b98463845aa82f4e3cdedca31f3ebd5a"
+      },
+      "path": "apps/oink/src-tauri/icons/appicon-windows-dark.svg",
+      "sha256": "461cfb2a9e6dbd8f2ac27814f5687c86b98463845aa82f4e3cdedca31f3ebd5a",
+      "licenseExpression": "GPL-3.0-only",
+      "selectedLicense": "GPL-3.0-only",
+      "modified": false,
+      "scope": [
+        "runtime"
+      ],
+      "platforms": [
+        "windows-x64"
+      ],
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+        },
+        {
+          "path": "LICENSE-ADDITIONAL-TERMS.md",
+          "sha256": "c69f265a607a09f13de139896a182f61fae5c650d6d45269313297c07606286e"
+        }
+      ],
+      "copyright": [],
+      "ownership": "first-party",
+      "provenance": "Meldow artwork. Source: apps/oink/src-tauri/icons/appicon-windows-dark.svg."
+    },
+    {
+      "id": "asset:meldow-tray-mac-cursor-outline-16.png@6e14708eaf2b",
       "name": "Meldow tray mac-cursor-outline-16.png",
-      "version": "6ca0a0e3105164bc5429e8632b5c73c3553d0a4fffcc07d3ef28fce365c7e536",
+      "version": "6e14708eaf2bcfe3a129b3b3414df743b9f9ea665776072848a7739403e866ea",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-cursor-outline-16.png",
-        "integrity": "sha256:6ca0a0e3105164bc5429e8632b5c73c3553d0a4fffcc07d3ef28fce365c7e536"
+        "integrity": "sha256:6e14708eaf2bcfe3a129b3b3414df743b9f9ea665776072848a7739403e866ea"
       },
       "path": "crates/oink-agent/src/tray/images/mac-cursor-outline-16.png",
-      "sha256": "6ca0a0e3105164bc5429e8632b5c73c3553d0a4fffcc07d3ef28fce365c7e536",
+      "sha256": "6e14708eaf2bcfe3a129b3b3414df743b9f9ea665776072848a7739403e866ea",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -778,17 +883,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-cursor-outline-32.png@44d2bbf4aadc",
+      "id": "asset:meldow-tray-mac-cursor-outline-32.png@d484784e9512",
       "name": "Meldow tray mac-cursor-outline-32.png",
-      "version": "44d2bbf4aadceef05c474e163bc8ac6abd3c5e384900a231e7a19dd137dc3725",
+      "version": "d484784e95121e1d6c73e64440bb6f6c0f5489131641c83e4fb10eff834671c3",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-cursor-outline-32.png",
-        "integrity": "sha256:44d2bbf4aadceef05c474e163bc8ac6abd3c5e384900a231e7a19dd137dc3725"
+        "integrity": "sha256:d484784e95121e1d6c73e64440bb6f6c0f5489131641c83e4fb10eff834671c3"
       },
       "path": "crates/oink-agent/src/tray/images/mac-cursor-outline-32.png",
-      "sha256": "44d2bbf4aadceef05c474e163bc8ac6abd3c5e384900a231e7a19dd137dc3725",
+      "sha256": "d484784e95121e1d6c73e64440bb6f6c0f5489131641c83e4fb10eff834671c3",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -816,17 +921,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-cursor-outline-48.png@7e738cf6c777",
+      "id": "asset:meldow-tray-mac-cursor-outline-48.png@898c90726b6e",
       "name": "Meldow tray mac-cursor-outline-48.png",
-      "version": "7e738cf6c777e9438d1b0add1ef55a077544fc29cd087a5410218d1aad4bd52c",
+      "version": "898c90726b6ee9362e415c32c579134e78138e8ab3d7fb81ede269368a3be2cf",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-cursor-outline-48.png",
-        "integrity": "sha256:7e738cf6c777e9438d1b0add1ef55a077544fc29cd087a5410218d1aad4bd52c"
+        "integrity": "sha256:898c90726b6ee9362e415c32c579134e78138e8ab3d7fb81ede269368a3be2cf"
       },
       "path": "crates/oink-agent/src/tray/images/mac-cursor-outline-48.png",
-      "sha256": "7e738cf6c777e9438d1b0add1ef55a077544fc29cd087a5410218d1aad4bd52c",
+      "sha256": "898c90726b6ee9362e415c32c579134e78138e8ab3d7fb81ede269368a3be2cf",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -854,17 +959,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-cursor-solid-16.png@b9a4afa1afbd",
+      "id": "asset:meldow-tray-mac-cursor-solid-16.png@df9df82274c7",
       "name": "Meldow tray mac-cursor-solid-16.png",
-      "version": "b9a4afa1afbdf4823b7cb153c0930f3195c0c57962a4ae87d578c0da3c2000a1",
+      "version": "df9df82274c736b08ab8a3cc957615dc56f4a22a810b71ed758c1dd4288749cb",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-cursor-solid-16.png",
-        "integrity": "sha256:b9a4afa1afbdf4823b7cb153c0930f3195c0c57962a4ae87d578c0da3c2000a1"
+        "integrity": "sha256:df9df82274c736b08ab8a3cc957615dc56f4a22a810b71ed758c1dd4288749cb"
       },
       "path": "crates/oink-agent/src/tray/images/mac-cursor-solid-16.png",
-      "sha256": "b9a4afa1afbdf4823b7cb153c0930f3195c0c57962a4ae87d578c0da3c2000a1",
+      "sha256": "df9df82274c736b08ab8a3cc957615dc56f4a22a810b71ed758c1dd4288749cb",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -892,17 +997,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-cursor-solid-32.png@e1061202ad15",
+      "id": "asset:meldow-tray-mac-cursor-solid-32.png@89362275758a",
       "name": "Meldow tray mac-cursor-solid-32.png",
-      "version": "e1061202ad151078be3034bf825fe6d78fc71145497df0454877323a7e0ccf40",
+      "version": "89362275758aeb0f82d439e496f037ec4fe57890d19cb1ebd1a1bc258f5a1330",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-cursor-solid-32.png",
-        "integrity": "sha256:e1061202ad151078be3034bf825fe6d78fc71145497df0454877323a7e0ccf40"
+        "integrity": "sha256:89362275758aeb0f82d439e496f037ec4fe57890d19cb1ebd1a1bc258f5a1330"
       },
       "path": "crates/oink-agent/src/tray/images/mac-cursor-solid-32.png",
-      "sha256": "e1061202ad151078be3034bf825fe6d78fc71145497df0454877323a7e0ccf40",
+      "sha256": "89362275758aeb0f82d439e496f037ec4fe57890d19cb1ebd1a1bc258f5a1330",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -930,17 +1035,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-cursor-solid-48.png@5fe7f5a9cf80",
+      "id": "asset:meldow-tray-mac-cursor-solid-48.png@7c7019785337",
       "name": "Meldow tray mac-cursor-solid-48.png",
-      "version": "5fe7f5a9cf80006bbf862e07d9195cc4d8cfd44494181544b618ac500b7babfd",
+      "version": "7c7019785337415db691f94be89aedcc535929404aac4fd399143483dc0cef81",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-cursor-solid-48.png",
-        "integrity": "sha256:5fe7f5a9cf80006bbf862e07d9195cc4d8cfd44494181544b618ac500b7babfd"
+        "integrity": "sha256:7c7019785337415db691f94be89aedcc535929404aac4fd399143483dc0cef81"
       },
       "path": "crates/oink-agent/src/tray/images/mac-cursor-solid-48.png",
-      "sha256": "5fe7f5a9cf80006bbf862e07d9195cc4d8cfd44494181544b618ac500b7babfd",
+      "sha256": "7c7019785337415db691f94be89aedcc535929404aac4fd399143483dc0cef81",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -968,17 +1073,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-default-outline-16.png@6ca0a0e31051",
+      "id": "asset:meldow-tray-mac-default-outline-16.png@6e14708eaf2b",
       "name": "Meldow tray mac-default-outline-16.png",
-      "version": "6ca0a0e3105164bc5429e8632b5c73c3553d0a4fffcc07d3ef28fce365c7e536",
+      "version": "6e14708eaf2bcfe3a129b3b3414df743b9f9ea665776072848a7739403e866ea",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-default-outline-16.png",
-        "integrity": "sha256:6ca0a0e3105164bc5429e8632b5c73c3553d0a4fffcc07d3ef28fce365c7e536"
+        "integrity": "sha256:6e14708eaf2bcfe3a129b3b3414df743b9f9ea665776072848a7739403e866ea"
       },
       "path": "crates/oink-agent/src/tray/images/mac-default-outline-16.png",
-      "sha256": "6ca0a0e3105164bc5429e8632b5c73c3553d0a4fffcc07d3ef28fce365c7e536",
+      "sha256": "6e14708eaf2bcfe3a129b3b3414df743b9f9ea665776072848a7739403e866ea",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1006,17 +1111,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-default-outline-32.png@44d2bbf4aadc",
+      "id": "asset:meldow-tray-mac-default-outline-32.png@d484784e9512",
       "name": "Meldow tray mac-default-outline-32.png",
-      "version": "44d2bbf4aadceef05c474e163bc8ac6abd3c5e384900a231e7a19dd137dc3725",
+      "version": "d484784e95121e1d6c73e64440bb6f6c0f5489131641c83e4fb10eff834671c3",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-default-outline-32.png",
-        "integrity": "sha256:44d2bbf4aadceef05c474e163bc8ac6abd3c5e384900a231e7a19dd137dc3725"
+        "integrity": "sha256:d484784e95121e1d6c73e64440bb6f6c0f5489131641c83e4fb10eff834671c3"
       },
       "path": "crates/oink-agent/src/tray/images/mac-default-outline-32.png",
-      "sha256": "44d2bbf4aadceef05c474e163bc8ac6abd3c5e384900a231e7a19dd137dc3725",
+      "sha256": "d484784e95121e1d6c73e64440bb6f6c0f5489131641c83e4fb10eff834671c3",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1044,17 +1149,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-default-outline-48.png@7e738cf6c777",
+      "id": "asset:meldow-tray-mac-default-outline-48.png@898c90726b6e",
       "name": "Meldow tray mac-default-outline-48.png",
-      "version": "7e738cf6c777e9438d1b0add1ef55a077544fc29cd087a5410218d1aad4bd52c",
+      "version": "898c90726b6ee9362e415c32c579134e78138e8ab3d7fb81ede269368a3be2cf",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-default-outline-48.png",
-        "integrity": "sha256:7e738cf6c777e9438d1b0add1ef55a077544fc29cd087a5410218d1aad4bd52c"
+        "integrity": "sha256:898c90726b6ee9362e415c32c579134e78138e8ab3d7fb81ede269368a3be2cf"
       },
       "path": "crates/oink-agent/src/tray/images/mac-default-outline-48.png",
-      "sha256": "7e738cf6c777e9438d1b0add1ef55a077544fc29cd087a5410218d1aad4bd52c",
+      "sha256": "898c90726b6ee9362e415c32c579134e78138e8ab3d7fb81ede269368a3be2cf",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1082,17 +1187,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-default-solid-16.png@b9a4afa1afbd",
+      "id": "asset:meldow-tray-mac-default-solid-16.png@df9df82274c7",
       "name": "Meldow tray mac-default-solid-16.png",
-      "version": "b9a4afa1afbdf4823b7cb153c0930f3195c0c57962a4ae87d578c0da3c2000a1",
+      "version": "df9df82274c736b08ab8a3cc957615dc56f4a22a810b71ed758c1dd4288749cb",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-default-solid-16.png",
-        "integrity": "sha256:b9a4afa1afbdf4823b7cb153c0930f3195c0c57962a4ae87d578c0da3c2000a1"
+        "integrity": "sha256:df9df82274c736b08ab8a3cc957615dc56f4a22a810b71ed758c1dd4288749cb"
       },
       "path": "crates/oink-agent/src/tray/images/mac-default-solid-16.png",
-      "sha256": "b9a4afa1afbdf4823b7cb153c0930f3195c0c57962a4ae87d578c0da3c2000a1",
+      "sha256": "df9df82274c736b08ab8a3cc957615dc56f4a22a810b71ed758c1dd4288749cb",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1120,17 +1225,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-default-solid-32.png@e1061202ad15",
+      "id": "asset:meldow-tray-mac-default-solid-32.png@89362275758a",
       "name": "Meldow tray mac-default-solid-32.png",
-      "version": "e1061202ad151078be3034bf825fe6d78fc71145497df0454877323a7e0ccf40",
+      "version": "89362275758aeb0f82d439e496f037ec4fe57890d19cb1ebd1a1bc258f5a1330",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-default-solid-32.png",
-        "integrity": "sha256:e1061202ad151078be3034bf825fe6d78fc71145497df0454877323a7e0ccf40"
+        "integrity": "sha256:89362275758aeb0f82d439e496f037ec4fe57890d19cb1ebd1a1bc258f5a1330"
       },
       "path": "crates/oink-agent/src/tray/images/mac-default-solid-32.png",
-      "sha256": "e1061202ad151078be3034bf825fe6d78fc71145497df0454877323a7e0ccf40",
+      "sha256": "89362275758aeb0f82d439e496f037ec4fe57890d19cb1ebd1a1bc258f5a1330",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1158,17 +1263,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-default-solid-48.png@5fe7f5a9cf80",
+      "id": "asset:meldow-tray-mac-default-solid-48.png@7c7019785337",
       "name": "Meldow tray mac-default-solid-48.png",
-      "version": "5fe7f5a9cf80006bbf862e07d9195cc4d8cfd44494181544b618ac500b7babfd",
+      "version": "7c7019785337415db691f94be89aedcc535929404aac4fd399143483dc0cef81",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-default-solid-48.png",
-        "integrity": "sha256:5fe7f5a9cf80006bbf862e07d9195cc4d8cfd44494181544b618ac500b7babfd"
+        "integrity": "sha256:7c7019785337415db691f94be89aedcc535929404aac4fd399143483dc0cef81"
       },
       "path": "crates/oink-agent/src/tray/images/mac-default-solid-48.png",
-      "sha256": "5fe7f5a9cf80006bbf862e07d9195cc4d8cfd44494181544b618ac500b7babfd",
+      "sha256": "7c7019785337415db691f94be89aedcc535929404aac4fd399143483dc0cef81",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1196,17 +1301,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-game-outline-16.png@3e64464637dd",
+      "id": "asset:meldow-tray-mac-game-outline-16.png@53f408ed5d25",
       "name": "Meldow tray mac-game-outline-16.png",
-      "version": "3e64464637dd605e80bcccd4fa0bdb0194647156aa337a9644b03c3cca0c77ea",
+      "version": "53f408ed5d2502cd3c14c5c06f1b43508f51191a5742d8ffb511cb6ae75bde29",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-game-outline-16.png",
-        "integrity": "sha256:3e64464637dd605e80bcccd4fa0bdb0194647156aa337a9644b03c3cca0c77ea"
+        "integrity": "sha256:53f408ed5d2502cd3c14c5c06f1b43508f51191a5742d8ffb511cb6ae75bde29"
       },
       "path": "crates/oink-agent/src/tray/images/mac-game-outline-16.png",
-      "sha256": "3e64464637dd605e80bcccd4fa0bdb0194647156aa337a9644b03c3cca0c77ea",
+      "sha256": "53f408ed5d2502cd3c14c5c06f1b43508f51191a5742d8ffb511cb6ae75bde29",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1234,17 +1339,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-game-outline-32.png@d75133bedf1b",
+      "id": "asset:meldow-tray-mac-game-outline-32.png@298244505ab4",
       "name": "Meldow tray mac-game-outline-32.png",
-      "version": "d75133bedf1bd4aabcdf471ba16040891613a93b74f970af2553085d6210101f",
+      "version": "298244505ab4f900ed0b8d0fd1a2f25b2791bd20e1a34faef2af30ebeeb6b145",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-game-outline-32.png",
-        "integrity": "sha256:d75133bedf1bd4aabcdf471ba16040891613a93b74f970af2553085d6210101f"
+        "integrity": "sha256:298244505ab4f900ed0b8d0fd1a2f25b2791bd20e1a34faef2af30ebeeb6b145"
       },
       "path": "crates/oink-agent/src/tray/images/mac-game-outline-32.png",
-      "sha256": "d75133bedf1bd4aabcdf471ba16040891613a93b74f970af2553085d6210101f",
+      "sha256": "298244505ab4f900ed0b8d0fd1a2f25b2791bd20e1a34faef2af30ebeeb6b145",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1272,17 +1377,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-game-outline-48.png@335cb6765754",
+      "id": "asset:meldow-tray-mac-game-outline-48.png@d0f612b397eb",
       "name": "Meldow tray mac-game-outline-48.png",
-      "version": "335cb6765754150a0f1b698347ebde7cc831a5d90a7daadb74994db2704ba791",
+      "version": "d0f612b397ebb54b26b7b4d24f74fd5ed0663a553a312c82fa71114db52d5893",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-game-outline-48.png",
-        "integrity": "sha256:335cb6765754150a0f1b698347ebde7cc831a5d90a7daadb74994db2704ba791"
+        "integrity": "sha256:d0f612b397ebb54b26b7b4d24f74fd5ed0663a553a312c82fa71114db52d5893"
       },
       "path": "crates/oink-agent/src/tray/images/mac-game-outline-48.png",
-      "sha256": "335cb6765754150a0f1b698347ebde7cc831a5d90a7daadb74994db2704ba791",
+      "sha256": "d0f612b397ebb54b26b7b4d24f74fd5ed0663a553a312c82fa71114db52d5893",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1310,17 +1415,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-game-solid-16.png@5e2dab04d20a",
+      "id": "asset:meldow-tray-mac-game-solid-16.png@f41b608352a0",
       "name": "Meldow tray mac-game-solid-16.png",
-      "version": "5e2dab04d20ac15774038d103ff2a7019e8c441431c728c0e01c60c24303eb37",
+      "version": "f41b608352a09a34f7f3fbb348e5dbaafeb52f76852f826e428a49c84b5311ca",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-game-solid-16.png",
-        "integrity": "sha256:5e2dab04d20ac15774038d103ff2a7019e8c441431c728c0e01c60c24303eb37"
+        "integrity": "sha256:f41b608352a09a34f7f3fbb348e5dbaafeb52f76852f826e428a49c84b5311ca"
       },
       "path": "crates/oink-agent/src/tray/images/mac-game-solid-16.png",
-      "sha256": "5e2dab04d20ac15774038d103ff2a7019e8c441431c728c0e01c60c24303eb37",
+      "sha256": "f41b608352a09a34f7f3fbb348e5dbaafeb52f76852f826e428a49c84b5311ca",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1348,17 +1453,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-game-solid-32.png@c539df17a548",
+      "id": "asset:meldow-tray-mac-game-solid-32.png@f927cf2b5498",
       "name": "Meldow tray mac-game-solid-32.png",
-      "version": "c539df17a5489d63ad9324472fcb4f5947a0d209dca36128f838deed738d9a0d",
+      "version": "f927cf2b54986728b7777890bb28fcae1d2e9c3973683c757cf3bc5628490dd6",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-game-solid-32.png",
-        "integrity": "sha256:c539df17a5489d63ad9324472fcb4f5947a0d209dca36128f838deed738d9a0d"
+        "integrity": "sha256:f927cf2b54986728b7777890bb28fcae1d2e9c3973683c757cf3bc5628490dd6"
       },
       "path": "crates/oink-agent/src/tray/images/mac-game-solid-32.png",
-      "sha256": "c539df17a5489d63ad9324472fcb4f5947a0d209dca36128f838deed738d9a0d",
+      "sha256": "f927cf2b54986728b7777890bb28fcae1d2e9c3973683c757cf3bc5628490dd6",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1386,17 +1491,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-game-solid-48.png@867c6de64fa3",
+      "id": "asset:meldow-tray-mac-game-solid-48.png@f448953ceb95",
       "name": "Meldow tray mac-game-solid-48.png",
-      "version": "867c6de64fa3f930fb9db3c6b05954079564c4c039c1c08099589d6498c69f7f",
+      "version": "f448953ceb954fda9b39c22f885659767d084cae61473c7076e8159dd2e13dae",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-game-solid-48.png",
-        "integrity": "sha256:867c6de64fa3f930fb9db3c6b05954079564c4c039c1c08099589d6498c69f7f"
+        "integrity": "sha256:f448953ceb954fda9b39c22f885659767d084cae61473c7076e8159dd2e13dae"
       },
       "path": "crates/oink-agent/src/tray/images/mac-game-solid-48.png",
-      "sha256": "867c6de64fa3f930fb9db3c6b05954079564c4c039c1c08099589d6498c69f7f",
+      "sha256": "f448953ceb954fda9b39c22f885659767d084cae61473c7076e8159dd2e13dae",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1424,17 +1529,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-locked-outline-16.png@c3e96249ffb4",
+      "id": "asset:meldow-tray-mac-locked-outline-16.png@19ee4902a52f",
       "name": "Meldow tray mac-locked-outline-16.png",
-      "version": "c3e96249ffb4eb79abf17365edb2ba076aeeb002056d734bf6292bd862a0f013",
+      "version": "19ee4902a52f8949382af2d904191893c907b21ab06a7acd46a2546e6a0c28aa",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-locked-outline-16.png",
-        "integrity": "sha256:c3e96249ffb4eb79abf17365edb2ba076aeeb002056d734bf6292bd862a0f013"
+        "integrity": "sha256:19ee4902a52f8949382af2d904191893c907b21ab06a7acd46a2546e6a0c28aa"
       },
       "path": "crates/oink-agent/src/tray/images/mac-locked-outline-16.png",
-      "sha256": "c3e96249ffb4eb79abf17365edb2ba076aeeb002056d734bf6292bd862a0f013",
+      "sha256": "19ee4902a52f8949382af2d904191893c907b21ab06a7acd46a2546e6a0c28aa",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1462,17 +1567,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-locked-outline-32.png@1411c0542ec9",
+      "id": "asset:meldow-tray-mac-locked-outline-32.png@d0bdc185afc4",
       "name": "Meldow tray mac-locked-outline-32.png",
-      "version": "1411c0542ec981db61041e793eb1ff6ead5fe94e1dbd37b8d06b8d35302aa52e",
+      "version": "d0bdc185afc431af3f2f1a58a4d5140ed3854b8f32e3e13f0b7e6ade93babbfe",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-locked-outline-32.png",
-        "integrity": "sha256:1411c0542ec981db61041e793eb1ff6ead5fe94e1dbd37b8d06b8d35302aa52e"
+        "integrity": "sha256:d0bdc185afc431af3f2f1a58a4d5140ed3854b8f32e3e13f0b7e6ade93babbfe"
       },
       "path": "crates/oink-agent/src/tray/images/mac-locked-outline-32.png",
-      "sha256": "1411c0542ec981db61041e793eb1ff6ead5fe94e1dbd37b8d06b8d35302aa52e",
+      "sha256": "d0bdc185afc431af3f2f1a58a4d5140ed3854b8f32e3e13f0b7e6ade93babbfe",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1500,17 +1605,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-locked-outline-48.png@4c1e40924070",
+      "id": "asset:meldow-tray-mac-locked-outline-48.png@10bd447abcae",
       "name": "Meldow tray mac-locked-outline-48.png",
-      "version": "4c1e409240709044822d4d7bfdbc9f9f24ec7e148e598d80f4ab96502a94bc85",
+      "version": "10bd447abcae9fc57c84463316e5f54cf89aa3049fdd1495cae5af980be2e65e",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-locked-outline-48.png",
-        "integrity": "sha256:4c1e409240709044822d4d7bfdbc9f9f24ec7e148e598d80f4ab96502a94bc85"
+        "integrity": "sha256:10bd447abcae9fc57c84463316e5f54cf89aa3049fdd1495cae5af980be2e65e"
       },
       "path": "crates/oink-agent/src/tray/images/mac-locked-outline-48.png",
-      "sha256": "4c1e409240709044822d4d7bfdbc9f9f24ec7e148e598d80f4ab96502a94bc85",
+      "sha256": "10bd447abcae9fc57c84463316e5f54cf89aa3049fdd1495cae5af980be2e65e",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1538,17 +1643,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-locked-solid-16.png@5f52cb86a417",
+      "id": "asset:meldow-tray-mac-locked-solid-16.png@764cd57cab38",
       "name": "Meldow tray mac-locked-solid-16.png",
-      "version": "5f52cb86a4172403134c26ec1e6267bbdb123fc3e207ce5faffa53bd7618c4cb",
+      "version": "764cd57cab381230436df6cca11e84a77a2acf6c79c7204b8ee6438040cf52b2",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-locked-solid-16.png",
-        "integrity": "sha256:5f52cb86a4172403134c26ec1e6267bbdb123fc3e207ce5faffa53bd7618c4cb"
+        "integrity": "sha256:764cd57cab381230436df6cca11e84a77a2acf6c79c7204b8ee6438040cf52b2"
       },
       "path": "crates/oink-agent/src/tray/images/mac-locked-solid-16.png",
-      "sha256": "5f52cb86a4172403134c26ec1e6267bbdb123fc3e207ce5faffa53bd7618c4cb",
+      "sha256": "764cd57cab381230436df6cca11e84a77a2acf6c79c7204b8ee6438040cf52b2",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1576,17 +1681,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-locked-solid-32.png@05e644e5b2b8",
+      "id": "asset:meldow-tray-mac-locked-solid-32.png@373e0f231916",
       "name": "Meldow tray mac-locked-solid-32.png",
-      "version": "05e644e5b2b8d21822e99ebdaff75c05bf6188cbbb6f97a1107ae8fbb2acbb4d",
+      "version": "373e0f23191649494f7638164c20bb343c920e833c49ff1ceffc93474195f10f",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-locked-solid-32.png",
-        "integrity": "sha256:05e644e5b2b8d21822e99ebdaff75c05bf6188cbbb6f97a1107ae8fbb2acbb4d"
+        "integrity": "sha256:373e0f23191649494f7638164c20bb343c920e833c49ff1ceffc93474195f10f"
       },
       "path": "crates/oink-agent/src/tray/images/mac-locked-solid-32.png",
-      "sha256": "05e644e5b2b8d21822e99ebdaff75c05bf6188cbbb6f97a1107ae8fbb2acbb4d",
+      "sha256": "373e0f23191649494f7638164c20bb343c920e833c49ff1ceffc93474195f10f",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1614,17 +1719,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-locked-solid-48.png@9b80556f1bc7",
+      "id": "asset:meldow-tray-mac-locked-solid-48.png@85374b4bf8a6",
       "name": "Meldow tray mac-locked-solid-48.png",
-      "version": "9b80556f1bc77259197e5bbfafc924711dd4e5ffc978a4efaa817d449f37aa14",
+      "version": "85374b4bf8a6b3e9dbc8defe1c4a4df007fd7c6bfbd473b4f7ae9be5acb067ee",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-locked-solid-48.png",
-        "integrity": "sha256:9b80556f1bc77259197e5bbfafc924711dd4e5ffc978a4efaa817d449f37aa14"
+        "integrity": "sha256:85374b4bf8a6b3e9dbc8defe1c4a4df007fd7c6bfbd473b4f7ae9be5acb067ee"
       },
       "path": "crates/oink-agent/src/tray/images/mac-locked-solid-48.png",
-      "sha256": "9b80556f1bc77259197e5bbfafc924711dd4e5ffc978a4efaa817d449f37aa14",
+      "sha256": "85374b4bf8a6b3e9dbc8defe1c4a4df007fd7c6bfbd473b4f7ae9be5acb067ee",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1652,17 +1757,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-paused-outline-16.png@a085b51db377",
+      "id": "asset:meldow-tray-mac-paused-outline-16.png@3e064ff30547",
       "name": "Meldow tray mac-paused-outline-16.png",
-      "version": "a085b51db37707e8ab005c36ea3f39a3bfb29a65915ca5d1ad9e9a068a0e276f",
+      "version": "3e064ff305479d90d1906da82a5c94d6c364e596e7356533c54e0035774846ac",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-paused-outline-16.png",
-        "integrity": "sha256:a085b51db37707e8ab005c36ea3f39a3bfb29a65915ca5d1ad9e9a068a0e276f"
+        "integrity": "sha256:3e064ff305479d90d1906da82a5c94d6c364e596e7356533c54e0035774846ac"
       },
       "path": "crates/oink-agent/src/tray/images/mac-paused-outline-16.png",
-      "sha256": "a085b51db37707e8ab005c36ea3f39a3bfb29a65915ca5d1ad9e9a068a0e276f",
+      "sha256": "3e064ff305479d90d1906da82a5c94d6c364e596e7356533c54e0035774846ac",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1690,17 +1795,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-paused-outline-32.png@10a42fe8f42c",
+      "id": "asset:meldow-tray-mac-paused-outline-32.png@ffe7346ce5a1",
       "name": "Meldow tray mac-paused-outline-32.png",
-      "version": "10a42fe8f42ced5c82fc5aefe464c66b312f2c08363ad7764d782009dfe33e44",
+      "version": "ffe7346ce5a1dd870ad48071f1c564a79831993d72f7a76c75b0879a42b6e374",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-paused-outline-32.png",
-        "integrity": "sha256:10a42fe8f42ced5c82fc5aefe464c66b312f2c08363ad7764d782009dfe33e44"
+        "integrity": "sha256:ffe7346ce5a1dd870ad48071f1c564a79831993d72f7a76c75b0879a42b6e374"
       },
       "path": "crates/oink-agent/src/tray/images/mac-paused-outline-32.png",
-      "sha256": "10a42fe8f42ced5c82fc5aefe464c66b312f2c08363ad7764d782009dfe33e44",
+      "sha256": "ffe7346ce5a1dd870ad48071f1c564a79831993d72f7a76c75b0879a42b6e374",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1728,17 +1833,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-paused-outline-48.png@a9e35e51f425",
+      "id": "asset:meldow-tray-mac-paused-outline-48.png@1868d9e8885d",
       "name": "Meldow tray mac-paused-outline-48.png",
-      "version": "a9e35e51f425667ab5592108f126512d091f9ecbbe83b05c5282ceff63ac899f",
+      "version": "1868d9e8885df709f1347995967fca82fcfbe312ed2bb1fae22b7f070239fdb4",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-paused-outline-48.png",
-        "integrity": "sha256:a9e35e51f425667ab5592108f126512d091f9ecbbe83b05c5282ceff63ac899f"
+        "integrity": "sha256:1868d9e8885df709f1347995967fca82fcfbe312ed2bb1fae22b7f070239fdb4"
       },
       "path": "crates/oink-agent/src/tray/images/mac-paused-outline-48.png",
-      "sha256": "a9e35e51f425667ab5592108f126512d091f9ecbbe83b05c5282ceff63ac899f",
+      "sha256": "1868d9e8885df709f1347995967fca82fcfbe312ed2bb1fae22b7f070239fdb4",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1766,17 +1871,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-paused-solid-16.png@18b32463b4e3",
+      "id": "asset:meldow-tray-mac-paused-solid-16.png@625a2d82a9da",
       "name": "Meldow tray mac-paused-solid-16.png",
-      "version": "18b32463b4e311de6cf9315c25e57e0b7dba88c6e6bb049ac631d486b1c465cf",
+      "version": "625a2d82a9da112e425e1ee9e70063fbb1317f5c8de50709dbbd9b8fd10eb0ca",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-paused-solid-16.png",
-        "integrity": "sha256:18b32463b4e311de6cf9315c25e57e0b7dba88c6e6bb049ac631d486b1c465cf"
+        "integrity": "sha256:625a2d82a9da112e425e1ee9e70063fbb1317f5c8de50709dbbd9b8fd10eb0ca"
       },
       "path": "crates/oink-agent/src/tray/images/mac-paused-solid-16.png",
-      "sha256": "18b32463b4e311de6cf9315c25e57e0b7dba88c6e6bb049ac631d486b1c465cf",
+      "sha256": "625a2d82a9da112e425e1ee9e70063fbb1317f5c8de50709dbbd9b8fd10eb0ca",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1804,17 +1909,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-paused-solid-32.png@72157f2f9ac4",
+      "id": "asset:meldow-tray-mac-paused-solid-32.png@a552c88baf72",
       "name": "Meldow tray mac-paused-solid-32.png",
-      "version": "72157f2f9ac46b2b59b567fe294eff42d4e9f87ea56d8e7cb897f6cd6ffc311f",
+      "version": "a552c88baf727786f29ce838599dc3840a007c71964ed776f34b3963ae1b944f",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-paused-solid-32.png",
-        "integrity": "sha256:72157f2f9ac46b2b59b567fe294eff42d4e9f87ea56d8e7cb897f6cd6ffc311f"
+        "integrity": "sha256:a552c88baf727786f29ce838599dc3840a007c71964ed776f34b3963ae1b944f"
       },
       "path": "crates/oink-agent/src/tray/images/mac-paused-solid-32.png",
-      "sha256": "72157f2f9ac46b2b59b567fe294eff42d4e9f87ea56d8e7cb897f6cd6ffc311f",
+      "sha256": "a552c88baf727786f29ce838599dc3840a007c71964ed776f34b3963ae1b944f",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1842,17 +1947,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-paused-solid-48.png@87701438813e",
+      "id": "asset:meldow-tray-mac-paused-solid-48.png@5a4794aa7943",
       "name": "Meldow tray mac-paused-solid-48.png",
-      "version": "87701438813e8bd7656360402c5259833dffed1bbdcff6db8514354661cd43d1",
+      "version": "5a4794aa7943e28bb82d5b80e1b1af464327fb053fcdd6487b08c29979ec2c84",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-paused-solid-48.png",
-        "integrity": "sha256:87701438813e8bd7656360402c5259833dffed1bbdcff6db8514354661cd43d1"
+        "integrity": "sha256:5a4794aa7943e28bb82d5b80e1b1af464327fb053fcdd6487b08c29979ec2c84"
       },
       "path": "crates/oink-agent/src/tray/images/mac-paused-solid-48.png",
-      "sha256": "87701438813e8bd7656360402c5259833dffed1bbdcff6db8514354661cd43d1",
+      "sha256": "5a4794aa7943e28bb82d5b80e1b1af464327fb053fcdd6487b08c29979ec2c84",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1880,17 +1985,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-screenOff-outline-16.png@5985dcd1afb8",
+      "id": "asset:meldow-tray-mac-screenOff-outline-16.png@df6f7b4d5d1e",
       "name": "Meldow tray mac-screenOff-outline-16.png",
-      "version": "5985dcd1afb8215408040dd0ef8028e4919cd26263ed69c7574ca2302f8189bc",
+      "version": "df6f7b4d5d1e121d786fd93ee5db44809f8100cf7ebcc415ade33105bd737463",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-screenOff-outline-16.png",
-        "integrity": "sha256:5985dcd1afb8215408040dd0ef8028e4919cd26263ed69c7574ca2302f8189bc"
+        "integrity": "sha256:df6f7b4d5d1e121d786fd93ee5db44809f8100cf7ebcc415ade33105bd737463"
       },
       "path": "crates/oink-agent/src/tray/images/mac-screenOff-outline-16.png",
-      "sha256": "5985dcd1afb8215408040dd0ef8028e4919cd26263ed69c7574ca2302f8189bc",
+      "sha256": "df6f7b4d5d1e121d786fd93ee5db44809f8100cf7ebcc415ade33105bd737463",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1918,17 +2023,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-screenOff-outline-32.png@c468580c66e9",
+      "id": "asset:meldow-tray-mac-screenOff-outline-32.png@d799436a3104",
       "name": "Meldow tray mac-screenOff-outline-32.png",
-      "version": "c468580c66e9003144aa5a6cf257b5bfe2690ca1bd1ef1a25127c338e04dad86",
+      "version": "d799436a310433c7f5a17b42d3e52a3eccbc961a0449e6f4e9f49f0d3723639a",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-screenOff-outline-32.png",
-        "integrity": "sha256:c468580c66e9003144aa5a6cf257b5bfe2690ca1bd1ef1a25127c338e04dad86"
+        "integrity": "sha256:d799436a310433c7f5a17b42d3e52a3eccbc961a0449e6f4e9f49f0d3723639a"
       },
       "path": "crates/oink-agent/src/tray/images/mac-screenOff-outline-32.png",
-      "sha256": "c468580c66e9003144aa5a6cf257b5bfe2690ca1bd1ef1a25127c338e04dad86",
+      "sha256": "d799436a310433c7f5a17b42d3e52a3eccbc961a0449e6f4e9f49f0d3723639a",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1956,17 +2061,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-screenOff-outline-48.png@6a699ccccdb2",
+      "id": "asset:meldow-tray-mac-screenOff-outline-48.png@9a4493d94113",
       "name": "Meldow tray mac-screenOff-outline-48.png",
-      "version": "6a699ccccdb2ba7d5ab6349f03e5bb05734f391125219e06fe8f6bc05fbeed90",
+      "version": "9a4493d94113a07982c0f06476c77bef83a7ece7eb923463fd8fce065c028fcb",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-screenOff-outline-48.png",
-        "integrity": "sha256:6a699ccccdb2ba7d5ab6349f03e5bb05734f391125219e06fe8f6bc05fbeed90"
+        "integrity": "sha256:9a4493d94113a07982c0f06476c77bef83a7ece7eb923463fd8fce065c028fcb"
       },
       "path": "crates/oink-agent/src/tray/images/mac-screenOff-outline-48.png",
-      "sha256": "6a699ccccdb2ba7d5ab6349f03e5bb05734f391125219e06fe8f6bc05fbeed90",
+      "sha256": "9a4493d94113a07982c0f06476c77bef83a7ece7eb923463fd8fce065c028fcb",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -1994,17 +2099,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-screenOff-solid-16.png@4de8a6f45968",
+      "id": "asset:meldow-tray-mac-screenOff-solid-16.png@077d7ca84202",
       "name": "Meldow tray mac-screenOff-solid-16.png",
-      "version": "4de8a6f4596879f78a3b2508aeef542df3166db36e4671ab58ed44f5f80a119d",
+      "version": "077d7ca84202d5abc1d8ddaaed38fb4633e905682c9106f599f36556b09fdd1e",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-screenOff-solid-16.png",
-        "integrity": "sha256:4de8a6f4596879f78a3b2508aeef542df3166db36e4671ab58ed44f5f80a119d"
+        "integrity": "sha256:077d7ca84202d5abc1d8ddaaed38fb4633e905682c9106f599f36556b09fdd1e"
       },
       "path": "crates/oink-agent/src/tray/images/mac-screenOff-solid-16.png",
-      "sha256": "4de8a6f4596879f78a3b2508aeef542df3166db36e4671ab58ed44f5f80a119d",
+      "sha256": "077d7ca84202d5abc1d8ddaaed38fb4633e905682c9106f599f36556b09fdd1e",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2032,17 +2137,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-screenOff-solid-32.png@be54e357fa23",
+      "id": "asset:meldow-tray-mac-screenOff-solid-32.png@6155e3a6c4c9",
       "name": "Meldow tray mac-screenOff-solid-32.png",
-      "version": "be54e357fa23b9324900a39793a55bc4522412d9b653adffece18c935de29d0d",
+      "version": "6155e3a6c4c9659cf02dbdf54387d7b20e142ff65cbe47d16d754b4c84ffdd96",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-screenOff-solid-32.png",
-        "integrity": "sha256:be54e357fa23b9324900a39793a55bc4522412d9b653adffece18c935de29d0d"
+        "integrity": "sha256:6155e3a6c4c9659cf02dbdf54387d7b20e142ff65cbe47d16d754b4c84ffdd96"
       },
       "path": "crates/oink-agent/src/tray/images/mac-screenOff-solid-32.png",
-      "sha256": "be54e357fa23b9324900a39793a55bc4522412d9b653adffece18c935de29d0d",
+      "sha256": "6155e3a6c4c9659cf02dbdf54387d7b20e142ff65cbe47d16d754b4c84ffdd96",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2070,17 +2175,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-mac-screenOff-solid-48.png@7d329c3b9917",
+      "id": "asset:meldow-tray-mac-screenOff-solid-48.png@5033b6f4e64b",
       "name": "Meldow tray mac-screenOff-solid-48.png",
-      "version": "7d329c3b991794ad923dfc303a162221335115e232fa647c41ed8d4207596252",
+      "version": "5033b6f4e64b51902db60d46116c2b0c959f306a92012c029ce7bf7dd655e130",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/mac-screenOff-solid-48.png",
-        "integrity": "sha256:7d329c3b991794ad923dfc303a162221335115e232fa647c41ed8d4207596252"
+        "integrity": "sha256:5033b6f4e64b51902db60d46116c2b0c959f306a92012c029ce7bf7dd655e130"
       },
       "path": "crates/oink-agent/src/tray/images/mac-screenOff-solid-48.png",
-      "sha256": "7d329c3b991794ad923dfc303a162221335115e232fa647c41ed8d4207596252",
+      "sha256": "5033b6f4e64b51902db60d46116c2b0c959f306a92012c029ce7bf7dd655e130",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2108,17 +2213,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-dark-16.png@c7c3887f4ac2",
+      "id": "asset:meldow-tray-windows-dark-16.png@b98248e61f2b",
       "name": "Meldow tray windows-dark-16.png",
-      "version": "c7c3887f4ac2682cf7f406d100827609a6353ad0bfa36194d7613b4902e8b595",
+      "version": "b98248e61f2bacc5084ebb6f1ca1cce873bcf39f1a771b3431e0c923a91d25a0",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-dark-16.png",
-        "integrity": "sha256:c7c3887f4ac2682cf7f406d100827609a6353ad0bfa36194d7613b4902e8b595"
+        "integrity": "sha256:b98248e61f2bacc5084ebb6f1ca1cce873bcf39f1a771b3431e0c923a91d25a0"
       },
       "path": "crates/oink-agent/src/tray/images/windows-dark-16.png",
-      "sha256": "c7c3887f4ac2682cf7f406d100827609a6353ad0bfa36194d7613b4902e8b595",
+      "sha256": "b98248e61f2bacc5084ebb6f1ca1cce873bcf39f1a771b3431e0c923a91d25a0",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2146,17 +2251,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-dark-20.png@01b7a88fc7b5",
+      "id": "asset:meldow-tray-windows-dark-20.png@ef98c3fea2cc",
       "name": "Meldow tray windows-dark-20.png",
-      "version": "01b7a88fc7b55ead5609ba6efec53f73106a492630a9550ae167190a7a72894f",
+      "version": "ef98c3fea2cc512cfb8e625e8e6f63a13a107329dd995d37f3973a4affa4424e",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-dark-20.png",
-        "integrity": "sha256:01b7a88fc7b55ead5609ba6efec53f73106a492630a9550ae167190a7a72894f"
+        "integrity": "sha256:ef98c3fea2cc512cfb8e625e8e6f63a13a107329dd995d37f3973a4affa4424e"
       },
       "path": "crates/oink-agent/src/tray/images/windows-dark-20.png",
-      "sha256": "01b7a88fc7b55ead5609ba6efec53f73106a492630a9550ae167190a7a72894f",
+      "sha256": "ef98c3fea2cc512cfb8e625e8e6f63a13a107329dd995d37f3973a4affa4424e",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2184,17 +2289,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-dark-24.png@268ac0e4a47e",
+      "id": "asset:meldow-tray-windows-dark-24.png@9956505241a4",
       "name": "Meldow tray windows-dark-24.png",
-      "version": "268ac0e4a47eda03273ecba5f3ef781973a2dfea31374506b66af0f5207a6efb",
+      "version": "9956505241a4a82de800af92288f2a5be8bbb1eea774d3f5f421cf6d2b002df1",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-dark-24.png",
-        "integrity": "sha256:268ac0e4a47eda03273ecba5f3ef781973a2dfea31374506b66af0f5207a6efb"
+        "integrity": "sha256:9956505241a4a82de800af92288f2a5be8bbb1eea774d3f5f421cf6d2b002df1"
       },
       "path": "crates/oink-agent/src/tray/images/windows-dark-24.png",
-      "sha256": "268ac0e4a47eda03273ecba5f3ef781973a2dfea31374506b66af0f5207a6efb",
+      "sha256": "9956505241a4a82de800af92288f2a5be8bbb1eea774d3f5f421cf6d2b002df1",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2222,17 +2327,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-dark-28.png@1e165b833acc",
+      "id": "asset:meldow-tray-windows-dark-28.png@4631c6841911",
       "name": "Meldow tray windows-dark-28.png",
-      "version": "1e165b833acc8d2af2a6144cd4dcc880a37ea3341c3f60a47233c0dc18cc7bab",
+      "version": "4631c68419119f821c237ef5f50f7eda7542cfc6322611947cd7cf4c18b9e125",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-dark-28.png",
-        "integrity": "sha256:1e165b833acc8d2af2a6144cd4dcc880a37ea3341c3f60a47233c0dc18cc7bab"
+        "integrity": "sha256:4631c68419119f821c237ef5f50f7eda7542cfc6322611947cd7cf4c18b9e125"
       },
       "path": "crates/oink-agent/src/tray/images/windows-dark-28.png",
-      "sha256": "1e165b833acc8d2af2a6144cd4dcc880a37ea3341c3f60a47233c0dc18cc7bab",
+      "sha256": "4631c68419119f821c237ef5f50f7eda7542cfc6322611947cd7cf4c18b9e125",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2260,17 +2365,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-dark-32.png@bd3522a76f42",
+      "id": "asset:meldow-tray-windows-dark-32.png@c358c525ae47",
       "name": "Meldow tray windows-dark-32.png",
-      "version": "bd3522a76f42d95c766238da68bdcd0c9424b62a985e920eb27d42e40c71d6b2",
+      "version": "c358c525ae4789e34d7ab4514a5e6a1c024bdd507724caf182e81792cbc2ea76",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-dark-32.png",
-        "integrity": "sha256:bd3522a76f42d95c766238da68bdcd0c9424b62a985e920eb27d42e40c71d6b2"
+        "integrity": "sha256:c358c525ae4789e34d7ab4514a5e6a1c024bdd507724caf182e81792cbc2ea76"
       },
       "path": "crates/oink-agent/src/tray/images/windows-dark-32.png",
-      "sha256": "bd3522a76f42d95c766238da68bdcd0c9424b62a985e920eb27d42e40c71d6b2",
+      "sha256": "c358c525ae4789e34d7ab4514a5e6a1c024bdd507724caf182e81792cbc2ea76",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2298,17 +2403,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-dark-40.png@27f058e61df3",
+      "id": "asset:meldow-tray-windows-dark-40.png@812405461ae9",
       "name": "Meldow tray windows-dark-40.png",
-      "version": "27f058e61df3894b52b8950c632fb5e2ee621ab1606cc9f762d24ee7bcd38979",
+      "version": "812405461ae95dd28e3ddac50303932b36f06cbd19a24a3b8c7480ec05ff06a1",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-dark-40.png",
-        "integrity": "sha256:27f058e61df3894b52b8950c632fb5e2ee621ab1606cc9f762d24ee7bcd38979"
+        "integrity": "sha256:812405461ae95dd28e3ddac50303932b36f06cbd19a24a3b8c7480ec05ff06a1"
       },
       "path": "crates/oink-agent/src/tray/images/windows-dark-40.png",
-      "sha256": "27f058e61df3894b52b8950c632fb5e2ee621ab1606cc9f762d24ee7bcd38979",
+      "sha256": "812405461ae95dd28e3ddac50303932b36f06cbd19a24a3b8c7480ec05ff06a1",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2336,17 +2441,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-dark-48.png@05a0065f1e44",
+      "id": "asset:meldow-tray-windows-dark-48.png@9bb62f567f29",
       "name": "Meldow tray windows-dark-48.png",
-      "version": "05a0065f1e44f748b0b718b932a87ce738c55cb99875e06b7c12614a803941e0",
+      "version": "9bb62f567f29030aa24d7a25cc0307738cbb2e4eaac30d1394d0571bd2f144dd",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-dark-48.png",
-        "integrity": "sha256:05a0065f1e44f748b0b718b932a87ce738c55cb99875e06b7c12614a803941e0"
+        "integrity": "sha256:9bb62f567f29030aa24d7a25cc0307738cbb2e4eaac30d1394d0571bd2f144dd"
       },
       "path": "crates/oink-agent/src/tray/images/windows-dark-48.png",
-      "sha256": "05a0065f1e44f748b0b718b932a87ce738c55cb99875e06b7c12614a803941e0",
+      "sha256": "9bb62f567f29030aa24d7a25cc0307738cbb2e4eaac30d1394d0571bd2f144dd",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2374,17 +2479,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-light-16.png@7c2ccdd54e9e",
+      "id": "asset:meldow-tray-windows-light-16.png@6481bcf65548",
       "name": "Meldow tray windows-light-16.png",
-      "version": "7c2ccdd54e9e4890d767602097e0f9300212b5f4aa08e9359f128cfcacb34744",
+      "version": "6481bcf65548034528fa3fefd572e989d675f3b9a1e23f7a8c0cca2074719bcd",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-light-16.png",
-        "integrity": "sha256:7c2ccdd54e9e4890d767602097e0f9300212b5f4aa08e9359f128cfcacb34744"
+        "integrity": "sha256:6481bcf65548034528fa3fefd572e989d675f3b9a1e23f7a8c0cca2074719bcd"
       },
       "path": "crates/oink-agent/src/tray/images/windows-light-16.png",
-      "sha256": "7c2ccdd54e9e4890d767602097e0f9300212b5f4aa08e9359f128cfcacb34744",
+      "sha256": "6481bcf65548034528fa3fefd572e989d675f3b9a1e23f7a8c0cca2074719bcd",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2412,17 +2517,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-light-20.png@3341959eefb2",
+      "id": "asset:meldow-tray-windows-light-20.png@ab11e443354d",
       "name": "Meldow tray windows-light-20.png",
-      "version": "3341959eefb2c62410035be24325b6c577bd46d11f1996409b5c7f0991fe5c6a",
+      "version": "ab11e443354da79214cdf7773fce8d6c633685ba83be5ac2aea19a1d70fdda23",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-light-20.png",
-        "integrity": "sha256:3341959eefb2c62410035be24325b6c577bd46d11f1996409b5c7f0991fe5c6a"
+        "integrity": "sha256:ab11e443354da79214cdf7773fce8d6c633685ba83be5ac2aea19a1d70fdda23"
       },
       "path": "crates/oink-agent/src/tray/images/windows-light-20.png",
-      "sha256": "3341959eefb2c62410035be24325b6c577bd46d11f1996409b5c7f0991fe5c6a",
+      "sha256": "ab11e443354da79214cdf7773fce8d6c633685ba83be5ac2aea19a1d70fdda23",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2450,17 +2555,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-light-24.png@2d50ff2d1366",
+      "id": "asset:meldow-tray-windows-light-24.png@f235b6b5b83d",
       "name": "Meldow tray windows-light-24.png",
-      "version": "2d50ff2d1366a4772e568c0fe2544f64d98237bc9e175864e72578f2ea519c66",
+      "version": "f235b6b5b83dbd01998e1c3fda604bd1b7ebdf79f7c233bffeb177e41bb7087c",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-light-24.png",
-        "integrity": "sha256:2d50ff2d1366a4772e568c0fe2544f64d98237bc9e175864e72578f2ea519c66"
+        "integrity": "sha256:f235b6b5b83dbd01998e1c3fda604bd1b7ebdf79f7c233bffeb177e41bb7087c"
       },
       "path": "crates/oink-agent/src/tray/images/windows-light-24.png",
-      "sha256": "2d50ff2d1366a4772e568c0fe2544f64d98237bc9e175864e72578f2ea519c66",
+      "sha256": "f235b6b5b83dbd01998e1c3fda604bd1b7ebdf79f7c233bffeb177e41bb7087c",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2488,17 +2593,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-light-28.png@c8f7d6892e98",
+      "id": "asset:meldow-tray-windows-light-28.png@efaa3bd0bafb",
       "name": "Meldow tray windows-light-28.png",
-      "version": "c8f7d6892e98ad1806137255ec661b8eb877d78d1178e9ea7c4ad6fc0707e151",
+      "version": "efaa3bd0bafbbeb6baa8bf7c64873483482e4be3f1bff1e5aa44f76105cb552b",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-light-28.png",
-        "integrity": "sha256:c8f7d6892e98ad1806137255ec661b8eb877d78d1178e9ea7c4ad6fc0707e151"
+        "integrity": "sha256:efaa3bd0bafbbeb6baa8bf7c64873483482e4be3f1bff1e5aa44f76105cb552b"
       },
       "path": "crates/oink-agent/src/tray/images/windows-light-28.png",
-      "sha256": "c8f7d6892e98ad1806137255ec661b8eb877d78d1178e9ea7c4ad6fc0707e151",
+      "sha256": "efaa3bd0bafbbeb6baa8bf7c64873483482e4be3f1bff1e5aa44f76105cb552b",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2526,17 +2631,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-light-32.png@abf2cab80733",
+      "id": "asset:meldow-tray-windows-light-32.png@23d8e69cb42a",
       "name": "Meldow tray windows-light-32.png",
-      "version": "abf2cab80733771a7514190aefe4bc3a795a9590f3cb1f62690a8ca9ff6f6588",
+      "version": "23d8e69cb42aafe73e275916f55c3f42f55c1cb4183d10f8ee991564ea6a18d2",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-light-32.png",
-        "integrity": "sha256:abf2cab80733771a7514190aefe4bc3a795a9590f3cb1f62690a8ca9ff6f6588"
+        "integrity": "sha256:23d8e69cb42aafe73e275916f55c3f42f55c1cb4183d10f8ee991564ea6a18d2"
       },
       "path": "crates/oink-agent/src/tray/images/windows-light-32.png",
-      "sha256": "abf2cab80733771a7514190aefe4bc3a795a9590f3cb1f62690a8ca9ff6f6588",
+      "sha256": "23d8e69cb42aafe73e275916f55c3f42f55c1cb4183d10f8ee991564ea6a18d2",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2564,17 +2669,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-light-40.png@531700e2d071",
+      "id": "asset:meldow-tray-windows-light-40.png@4960d2342783",
       "name": "Meldow tray windows-light-40.png",
-      "version": "531700e2d0715fcdec00b84ae44c65fdc68ca4734f6ad451d09bd3ab83a1467c",
+      "version": "4960d2342783e8677def857d829aec4740df1bb8e3360eca8efc2376c46c110c",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-light-40.png",
-        "integrity": "sha256:531700e2d0715fcdec00b84ae44c65fdc68ca4734f6ad451d09bd3ab83a1467c"
+        "integrity": "sha256:4960d2342783e8677def857d829aec4740df1bb8e3360eca8efc2376c46c110c"
       },
       "path": "crates/oink-agent/src/tray/images/windows-light-40.png",
-      "sha256": "531700e2d0715fcdec00b84ae44c65fdc68ca4734f6ad451d09bd3ab83a1467c",
+      "sha256": "4960d2342783e8677def857d829aec4740df1bb8e3360eca8efc2376c46c110c",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -2602,17 +2707,17 @@
       "modificationNotice": "The Meldow mark replaces the original tray silhouette. Existing Oink functional badges are retained."
     },
     {
-      "id": "asset:meldow-tray-windows-light-48.png@d36f28abf890",
+      "id": "asset:meldow-tray-windows-light-48.png@507779eaf9f5",
       "name": "Meldow tray windows-light-48.png",
-      "version": "d36f28abf89079c2e23c3c296c4841305f9165ce8f43c2f6a3b6f580f9392e19",
+      "version": "507779eaf9f59bdb9376ab9b5ac58d6267db0ce6d60d030624c3ffdad201e5b0",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "crates/oink-agent/src/tray/images/windows-light-48.png",
-        "integrity": "sha256:d36f28abf89079c2e23c3c296c4841305f9165ce8f43c2f6a3b6f580f9392e19"
+        "integrity": "sha256:507779eaf9f59bdb9376ab9b5ac58d6267db0ce6d60d030624c3ffdad201e5b0"
       },
       "path": "crates/oink-agent/src/tray/images/windows-light-48.png",
-      "sha256": "d36f28abf89079c2e23c3c296c4841305f9165ce8f43c2f6a3b6f580f9392e19",
+      "sha256": "507779eaf9f59bdb9376ab9b5ac58d6267db0ce6d60d030624c3ffdad201e5b0",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": true,
@@ -3097,17 +3202,17 @@
       "modificationNotice": "Oink DeviceMenu UnlockIcon retains the oink-ui lock body rectangle (x=4.5, y=9, width=11, height=7.5, rx=2) and replaces the shackle with the Oink open-lock path; Icon CSS presentation attributes inlined."
     },
     {
-      "id": "asset:meldow-mark.svg@b63fdf0d5428",
+      "id": "asset:meldow-mark.svg@3339ded2bcb3",
       "name": "Meldow mark.svg",
-      "version": "b63fdf0d5428c283616b3be1c73e54634958d865719d8f7fe55e4b7da9000ae6",
+      "version": "3339ded2bcb3156a86e77d0feb4cd1fdc697c61d04c3b6e8d93c6fb9584b7829",
       "ecosystem": "asset",
       "repository": null,
       "source": {
         "url": "apps/oink/src/brand/mark.svg",
-        "integrity": "sha256:b63fdf0d5428c283616b3be1c73e54634958d865719d8f7fe55e4b7da9000ae6"
+        "integrity": "sha256:3339ded2bcb3156a86e77d0feb4cd1fdc697c61d04c3b6e8d93c6fb9584b7829"
       },
       "path": "apps/oink/src/brand/mark.svg",
-      "sha256": "b63fdf0d5428c283616b3be1c73e54634958d865719d8f7fe55e4b7da9000ae6",
+      "sha256": "3339ded2bcb3156a86e77d0feb4cd1fdc697c61d04c3b6e8d93c6fb9584b7829",
       "licenseExpression": "GPL-3.0-only",
       "selectedLicense": "GPL-3.0-only",
       "modified": false,
@@ -3130,7 +3235,7 @@
       ],
       "copyright": [],
       "ownership": "first-party",
-      "provenance": "Meldow original mark, imported unchanged from assets/mark.svg of the independent Meldow desktop project."
+      "provenance": "Original Meldow artwork. Two linked windows with distinct sets of window controls."
     }
   ],
   "systemComponents": [

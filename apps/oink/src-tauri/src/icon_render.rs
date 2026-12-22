@@ -1,5 +1,6 @@
-//! Shared Meldow lockup with an adaptive tile and independently tinted strokes.
+//! Desktop icons follow light/dark mode. Tray indicators also use the accent.
 use oink_agent::config::{ThemeAccent, ThemeMode};
+#[cfg(any(windows, test))]
 use resvg::{tiny_skia, usvg};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,35 +18,14 @@ impl Appearance {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Artwork {
-    #[cfg(any(target_os = "macos", test))]
-    Mac,
-    #[cfg(any(windows, test))]
-    Windows,
-}
-
-pub(crate) fn render(artwork: Artwork, appearance: Appearance, size: u32) -> Result<tiny_skia::Pixmap, String> {
-    let source = match artwork {
-        #[cfg(any(target_os = "macos", test))]
-        Artwork::Mac => include_str!("../icons/appicon-macos.svg"),
-        #[cfg(any(windows, test))]
-        Artwork::Windows => include_str!("../icons/appicon-windows.svg"),
+#[cfg(any(windows, test))]
+pub(crate) fn render_windows(dark: bool, size: u32) -> Result<tiny_skia::Pixmap, String> {
+    let source = if dark {
+        include_str!("../icons/appicon-windows-dark.svg")
+    } else {
+        include_str!("../icons/appicon-windows.svg")
     };
-    let [r, g, b] = appearance.accent;
-    let svg = source
-        .replace("#F8F8F6", if appearance.dark { "#23252C" } else { "#F8F8F6" })
-        .replace("#DFDFDD", if appearance.dark { "#43464D" } else { "#DFDFDD" })
-        .replace(
-            "stroke=\"#23252C\"",
-            if appearance.dark {
-                "stroke=\"#FFFFFF\""
-            } else {
-                "stroke=\"#23252C\""
-            },
-        )
-        .replace("#F05D36", &format!("#{r:02X}{g:02X}{b:02X}"));
-    render_svg(&svg, size)
+    render_svg(source, size)
 }
 
 #[cfg(any(windows, test))]
@@ -64,6 +44,7 @@ pub(crate) fn render_tray(
     render_svg(&svg, size)
 }
 
+#[cfg(any(windows, test))]
 fn render_svg(svg: &str, size: u32) -> Result<tiny_skia::Pixmap, String> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).map_err(|e| e.to_string())?;
     let mut pixels = tiny_skia::Pixmap::new(size, size).ok_or("invalid icon dimensions")?;
@@ -122,76 +103,50 @@ mod tests {
     }
 
     #[test]
-    fn uses_the_tinted_upper_and_neutral_lower_strokes_on_both_platforms() {
-        for artwork in [Artwork::Mac, Artwork::Windows] {
-            for dark in [false, true] {
-                for accent in [[0xE7, 0x36, 0x81], [0x12, 0xAB, 0xCD]] {
-                    let image = render(artwork, Appearance { dark, accent }, 1024).unwrap();
-                    let (upper, lower) = match artwork {
-                        Artwork::Mac => ((512, 437), (512, 587)),
-                        Artwork::Windows => ((512, 424), (512, 600)),
-                    };
-                    let pixel = |(x, y)| {
-                        let p = image.pixel(x, y).unwrap().demultiply();
-                        [p.red(), p.green(), p.blue(), p.alpha()]
-                    };
-                    assert_eq!(pixel(upper), [accent[0], accent[1], accent[2], 255]);
-                    let bg = if dark { [35, 37, 44, 255] } else { [248, 248, 246, 255] };
-                    assert_eq!(pixel((512, 180)), bg);
-                    let fg = if dark { [255; 4] } else { [35, 37, 44, 255] };
-                    assert_eq!(pixel(lower), fg);
-                    assert_eq!(pixel((0, 0))[3], 0);
+    fn both_desktop_icons_keep_the_window_controls_and_contrasting_panels() {
+        for dark in [false, true] {
+            let mac = if dark {
+                include_str!("../icons/appicon-macos-dark.svg")
+            } else {
+                include_str!("../icons/appicon-macos.svg")
+            };
+            for (image, controls) in [
+                (render_svg(mac, 256).unwrap(), [(71, 95), (88, 95), (105, 95)]),
+                (render_windows(dark, 256).unwrap(), [(61, 90), (81, 90), (101, 90)]),
+            ] {
+                for ((x, y), rgb) in controls
+                    .into_iter()
+                    .zip([[255, 101, 91], [255, 189, 57], [56, 207, 112]])
+                {
+                    let pixel = image.pixel(x, y).unwrap().demultiply();
+                    assert_eq!([pixel.red(), pixel.green(), pixel.blue()], rgb);
                 }
+                let brightness = |x, y| {
+                    let p = image.pixel(x, y).unwrap().demultiply();
+                    assert_eq!(p.alpha(), 255);
+                    (i32::from(p.red()) + i32::from(p.green()) + i32::from(p.blue())) / 3
+                };
+                let gap = brightness(128, 128);
+                for panel in [brightness(82, 128), brightness(175, 143)] {
+                    assert!(if dark { panel - gap > 95 } else { gap - panel > 95 });
+                }
+                assert_eq!(image.pixel(0, 0).unwrap().alpha(), 0);
             }
         }
     }
 
     #[test]
-    fn renders_taskbar_sizes_and_preserves_geometry_across_accents() {
+    fn taskbar_sizes_keep_the_same_silhouette_in_both_appearances() {
         for size in [16, 24, 32, 48, 256] {
-            let a = render(
-                Artwork::Windows,
-                Appearance {
-                    dark: false,
-                    accent: [255, 0, 0],
-                },
-                size,
-            )
-            .unwrap();
-            let b = render(
-                Artwork::Windows,
-                Appearance {
-                    dark: true,
-                    accent: [0, 255, 0],
-                },
-                size,
-            )
-            .unwrap();
+            let a = render_windows(false, size).unwrap();
+            let b = render_windows(true, size).unwrap();
             assert_eq!(a.width(), size);
             assert_eq!(a.height(), size);
-            assert_eq!(
-                a.pixels().iter().map(|p| p.alpha()).collect::<Vec<_>>(),
-                b.pixels().iter().map(|p| p.alpha()).collect::<Vec<_>>()
-            );
-        }
-    }
-
-    #[test]
-    fn fresh_native_icons_follow_the_default_accent_in_both_appearances() {
-        for dark in [false, true] {
-            let appearance = Appearance::resolve(ThemeMode::System, &ThemeAccent::default(), dark);
-            let [r, g, b] = appearance.accent;
-            for artwork in [Artwork::Mac, Artwork::Windows] {
-                let image = render(artwork, appearance, 1024).unwrap();
-                let (x, y) = match artwork {
-                    Artwork::Mac => (512, 437),
-                    Artwork::Windows => (512, 424),
-                };
-                let upper = image.pixel(x, y).unwrap().demultiply();
-                assert_eq!(
-                    [upper.red(), upper.green(), upper.blue(), upper.alpha()],
-                    [r, g, b, 255]
-                );
+            assert_ne!(a.data(), b.data());
+            // Light and dark rims use different highlights on the same translucent edge.
+            for (light, dark) in a.pixels().iter().zip(b.pixels()) {
+                assert_eq!(light.alpha() == 0, dark.alpha() == 0);
+                assert_eq!(light.alpha() == 255, dark.alpha() == 255);
             }
         }
     }
