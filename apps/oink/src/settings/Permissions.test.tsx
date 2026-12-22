@@ -76,6 +76,17 @@ const initial: Record<PermissionId, PermState> = { accessibility: 'not_granted',
 function view(perms = initial, query = '', onGrant = vi.fn(), onOpenPermissionSettings?: (id: PermissionId) => void, platform: Platform = 'mac', settings = prefs) {
   return <OinkProvider defaultMotion="reduced"><SettingsPage open platform={platform} api={settings} capsIme={false} query={query} jump={null} onActive={() => {}} version="test" upgrade={{available:false,next:''}} perms={perms} onGrant={onGrant} onOpenPermissionSettings={onOpenPermissionSettings} onLog={() => {}} onAbout={() => {}} onBlocklist={() => {}}/></OinkProvider>;
 }
+it.each([
+  ['en', 'Move Meldow to the Applications folder, then reopen it'],
+  ['zh-Hans', '请先将 Meldow 移到「应用程序」文件夹，再重新打开'],
+])('says beside the launch-at-login switch why it cannot be set in %s', (language, reason) => {
+  setLanguage(language);
+  const settings = { ...prefs, launchStatus: { state: 'unavailable', problem: 'installed_app_required', configured: false } } as unknown as PrefsApi;
+  const { container } = render(view(initial, '', vi.fn(), undefined, 'mac', settings));
+  const row = container.querySelector<HTMLElement>('[data-item="launchAtLogin"]')!;
+  expect((within(row).getByRole('switch') as HTMLInputElement).disabled).toBe(true);
+  expect(row.querySelector('.ok-row__desc')?.textContent).toBe(reason);
+});
 it.each(['en','ja','ko','zh-Hans'])('keeps touchpad preferences visible and disables unavailable injection in %s', language => {
   setLanguage(language);
   for (const available of [undefined,false,true]) {

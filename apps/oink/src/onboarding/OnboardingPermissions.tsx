@@ -11,6 +11,7 @@ import { PermissionRow } from '../permissions/PermissionRow';
 import { PermissionControl } from '../permissions/PermissionControl';
 import type { PermissionId, PrefsApi } from '../settings/prefs';
 import type { PermState } from '../settings/SettingsPage';
+import { launchUnavailableReason } from '../settings/launchAtLogin';
 import { useGrant } from '../settings/useGrant';
 
 const PERMS: Array<{ id: PermissionId; label: MessageKey; desc: MessageKey }> = [
@@ -88,7 +89,7 @@ export function OnboardingPermissions({ preferences, perms, onGrant, onOpenSetti
             {tr('按需为这台 Mac 授权。跳过的权限可稍后在 Meldow 设置中开启。')}
           </p>
           <Group className="ob-perms__card ob-in" style={{ '--d': '.1s' } as CSSProperties}>
-            <PermissionRow className="ob-perms__row" label={tr('开机自动启动')} description={tr('开机后静默启动 Meldow')}>
+            <PermissionRow className="ob-perms__row" label={tr('开机自动启动')} description={launchUnavailableReason(preferences.launchStatus) ?? tr('开机后静默启动 Meldow')}>
               <Switch aria-label={tr('开机自动启动')} checked={launch ?? false} disabled={launch === null || saving || preferences.launchStatus?.state === 'unavailable'} onChange={value => { touched.current = true; setLaunch(value); }} />
             </PermissionRow>
             {/* A row is left out when this Mac or this build gives it nothing to act on. */}

@@ -133,6 +133,17 @@ it('waits for applying the value and permits retry after failure', async () => {
   expect(props.onDone).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ['installed_app_required', 'Move Meldow to the Applications folder, then reopen it'],
+  ['main_app_required', 'Test builds cannot launch at login'],
+  ['system_unavailable', 'Launch at login is unavailable right now'],
+] as const)('says beside the switch why launch at login cannot be set (%s)', (problem, reason) => {
+  const {view}=fixture({state:'unavailable',problem,configured:false}); render(view());
+  const row = document.querySelector('.ob-perms__card > .permission-row')!;
+  expect((screen.getByRole('switch') as HTMLInputElement).disabled).toBe(true);
+  expect(row.querySelector('.ok-row__desc')?.textContent).toBe(reason);
+});
+
 it('lets an unavailable development process continue without registering', async () => {
   const {view,props,save}=fixture({state:'unavailable',problem:'main_app_required',configured:false});
   render(view());
