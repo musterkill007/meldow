@@ -1,15 +1,18 @@
-# Meldow 0.4.1
+# Meldow 0.4.2
 
 Meldow puts the displays of several computers on one canvas, to be used with one keyboard and mouse. A Windows PC can also serve as an extended display of a Mac.
 
-## Changes since 0.4.0
+## Changes since 0.4.1
 
-- Extended display: the Windows viewer now shows the pointer while another computer's mouse drags a Mac window onto the extended display.
-- The permission page of the first-run setup and Settings › Permissions now list Screen Recording, so the extended display can be allowed during setup.
-- The Launch at login switch now says why it cannot be set, for example when Meldow has to be moved to the Applications folder first.
-- The permission list no longer shows a file service row that could not be turned on.
+- Meldow has a new icon, in the app, the menu bar and tray, and the installer.
+- Windows: an update download now shows how far it is, as a percentage.
+- Windows: update downloads now go through the proxy set in Windows settings.
+- When an update download fails, Meldow now says so and offers to retry or to open the release page.
+- The interface now comes in English and Simplified Chinese. Japanese and Korean have been removed.
 
-Meldow 0.4.0 offers this version as an update. Install the same version on every computer of a group.
+Meldow 0.4.0 and 0.4.1 offer this version as an update. Install the same version on every computer of a group.
+
+On Windows, 0.4.0 and 0.4.1 still download an update without the proxy and show 0% until it has arrived. When that download does not finish, install the MSI from this page over the installed version.
 
 Known problem: a second tool that syncs the clipboard between the same computers, such as the cross-device copy and paste of an input method, hands every copy back and forth with Meldow. A paste can then give an older picture or file. Turn that feature off on one of the computers.
 

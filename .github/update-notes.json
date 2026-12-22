@@ -2,9 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "扩展屏：用另一台电脑的鼠标把 Mac 窗口拖到扩展屏上时，Windows 查看器现在会显示指针。\n首次引导的权限页和「设置」›「权限」新增「屏幕录制」，可以在引导时一次完成扩展屏所需的授权。\n「开机自动启动」开关无法设置时，会在旁边说明原因，例如需要先把 Meldow 移到「应用程序」文件夹。\n权限列表不再显示无法开启的「文件服务」一行。",
-    "en": "Extended display: the Windows viewer now shows the pointer while another computer's mouse drags a Mac window onto the extended display.\nThe permission page of the first-run setup and Settings › Permissions now list Screen Recording, so the extended display can be allowed during setup.\nThe Launch at login switch now says why it cannot be set, for example when Meldow has to be moved to the Applications folder first.\nThe permission list no longer shows a file service row that could not be turned on.",
-    "ja": "拡張ディスプレイ：ほかのコンピューターのマウスで Mac のウインドウを拡張ディスプレイへドラッグするとき、Windows のビューアにポインターが表示されるようになりました。\n初回セットアップの権限ページと「設定」›「権限」に「画面収録」を追加しました。拡張ディスプレイに必要な許可をセットアップ中に済ませられます。\n「ログイン時に起動」のスイッチを設定できないとき、その理由を横に表示します。たとえば、先に Meldow を「アプリケーション」フォルダへ移動する必要がある場合です。\n権限の一覧に、オンにできない「ファイルサービス」の行を表示しなくなりました。",
-    "ko": "확장 디스플레이: 다른 컴퓨터의 마우스로 Mac 창을 확장 디스플레이로 끌어 옮길 때 Windows 뷰어에 포인터가 표시됩니다.\n처음 설정의 권한 페이지와 설정 › 권한에 \"화면 기록\"을 추가했습니다. 확장 디스플레이에 필요한 허용을 설정 중에 마칠 수 있습니다.\n\"로그인 시 실행\" 스위치를 설정할 수 없을 때 그 이유를 옆에 표시합니다. 예를 들어 Meldow를 먼저 응용 프로그램 폴더로 옮겨야 하는 경우입니다.\n권한 목록에 켤 수 없는 \"파일 서비스\" 행을 더 이상 표시하지 않습니다."
+    "zh-Hans": "Meldow 换了新图标，应用、菜单栏和托盘、安装程序都已更新。\nWindows：下载更新时现在会显示百分比进度。\nWindows：下载更新时会使用在 Windows 设置里配置的代理。\n更新下载失败时会说明情况，并提供「重试」和「发布页」两个按钮。\n界面语言现在只提供简体中文和英文，日文和韩文已移除。",
+    "en": "Meldow has a new icon, in the app, the menu bar and tray, and the installer.\nWindows: an update download now shows how far it is, as a percentage.\nWindows: update downloads now go through the proxy set in Windows settings.\nWhen an update download fails, Meldow now says so and offers to retry or to open the release page.\nThe interface now comes in English and Simplified Chinese. Japanese and Korean have been removed."
   }
 }
