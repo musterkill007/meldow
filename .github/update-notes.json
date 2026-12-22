@@ -2,9 +2,9 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "Meldow 的第一个公开版本。\n在同一张画布上排列屏幕，用一套键鼠操作多台电脑。可以切换布局、共享剪贴板、跨应用拖放文件，并将多台设备的声音转发到同一个音频出口。\n在 Mac 上为在线的 Windows 电脑开启扩展屏。Windows 查看器可跟随窗口、固定 1080p 或全屏显示。每台设备同时只能参与一个扩展屏会话。",
-    "en": "First public release of Meldow.\nArrange displays on one canvas and use one keyboard and mouse across multiple computers. Switch layouts, share the clipboard, drag files between apps and route audio from several devices to one output.\nOn a Mac, open an extended display for an online Windows PC. The Windows viewer can follow the window size, stay at 1080p or go full screen. Each device can join one display session at a time.",
-    "ja": "Meldow の最初の公開バージョンです。\n1 枚のキャンバスに画面を配置し、1 組のキーボードとマウスで複数のデバイスを操作できます。レイアウトの切り替え、クリップボードの共有、アプリ間のファイルのドラッグ＆ドロップ、複数のデバイスから 1 つの出力先への音声転送に対応します。\nMac でオンラインの Windows PC を選んで拡張ディスプレイを開始します。Windows のビューアではウインドウに合わせた表示、1080p 固定、フルスクリーンを選べます。同時に使える拡張セッションは各デバイス 1 つです。",
-    "ko": "Meldow의 첫 공개 버전입니다.\n하나의 캔버스에 화면을 배치하고 키보드와 마우스 한 세트로 여러 컴퓨터를 제어하세요. 레이아웃 전환, 클립보드 공유, 앱 간 파일 끌어다 놓기, 여러 기기의 오디오를 한 기기로 보내는 기능을 사용할 수 있습니다.\nMac에서 온라인 상태인 Windows PC를 선택해 확장 디스플레이를 시작하세요. Windows 뷰어에서 창에 맞춤, 1080p 고정, 전체 화면을 선택할 수 있습니다. 기기당 확장 디스플레이 세션은 한 번에 하나만 지원합니다."
+    "zh-Hans": "扩展屏：用另一台电脑的鼠标把 Mac 窗口拖到扩展屏上时，Windows 查看器现在会显示指针。\n「开机自动启动」开关无法设置时，会在旁边说明原因，例如需要先把 Meldow 移到「应用程序」文件夹。\n权限列表不再显示无法开启的「文件服务」一行。",
+    "en": "Extended display: the Windows viewer now shows the pointer while another computer's mouse drags a Mac window onto the extended display.\nThe Launch at login switch now says why it cannot be set, for example when Meldow has to be moved to the Applications folder first.\nThe permission list no longer shows a file service row that could not be turned on.",
+    "ja": "拡張ディスプレイ：ほかのコンピューターのマウスで Mac のウインドウを拡張ディスプレイへドラッグするとき、Windows のビューアにポインターが表示されるようになりました。\n「ログイン時に起動」のスイッチを設定できないとき、その理由を横に表示します。たとえば、先に Meldow を「アプリケーション」フォルダへ移動する必要がある場合です。\n権限の一覧に、オンにできない「ファイルサービス」の行を表示しなくなりました。",
+    "ko": "확장 디스플레이: 다른 컴퓨터의 마우스로 Mac 창을 확장 디스플레이로 끌어 옮길 때 Windows 뷰어에 포인터가 표시됩니다.\n\"로그인 시 실행\" 스위치를 설정할 수 없을 때 그 이유를 옆에 표시합니다. 예를 들어 Meldow를 먼저 응용 프로그램 폴더로 옮겨야 하는 경우입니다.\n권한 목록에 켤 수 없는 \"파일 서비스\" 행을 더 이상 표시하지 않습니다."
   }
 }

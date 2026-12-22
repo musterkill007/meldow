@@ -1,16 +1,22 @@
-# Meldow 0.4.0
+# Meldow 0.4.1
 
 ## English
 
-Meldow puts the displays of several computers on one canvas, to be used with one keyboard and mouse. This is the first public release.
+Meldow puts the displays of several computers on one canvas, to be used with one keyboard and mouse. A Windows PC can also serve as an extended display of a Mac.
 
-- Switch layouts, share the clipboard, drag files between apps and route audio from several devices to one output.
-- On a Mac, open an extended display for an online Windows PC. The Windows viewer can follow the window size, stay at 1080p or go full screen. Each device can join one display session at a time.
-- Install the same version on every computer of a group.
+### Changes since 0.4.0
+
+- Extended display: the Windows viewer now shows the pointer while another computer's mouse drags a Mac window onto the extended display.
+- The Launch at login switch now says why it cannot be set, for example when Meldow has to be moved to the Applications folder first.
+- The permission list no longer shows a file service row that could not be turned on.
+
+Meldow 0.4.0 offers this version as an update. Install the same version on every computer of a group.
+
+Known problem: a second tool that syncs the clipboard between the same computers, such as the cross-device copy and paste of an input method, hands every copy back and forth with Meldow. A paste can then give an older picture or file. Turn that feature off on one of the computers.
 
 ### Mac (Apple silicon, macOS 14.2 or later)
 
-1. Download the file whose name ends in `macos-arm64.zip`, unzip it and move `Meldow.app` to Applications.
+1. Download the file whose name ends in `macos-arm64.zip`, unzip it and drag `Meldow.app` into the Applications folder in Finder.
 2. Meldow is signed with the project's own certificate and Apple has not notarized it, so macOS blocks the first start. Open the app once, then choose Open Anyway in System Settings under Privacy & Security. Or clear the download mark in Terminal:
 
    ```sh
@@ -26,15 +32,21 @@ Meldow puts the displays of several computers on one canvas, to be used with one
 
 ## 简体中文
 
-Meldow 把多台电脑的屏幕排在同一张画布上，用一套键鼠操作。这是第一个公开版本。
+Meldow 把多台电脑的屏幕排在同一张画布上，用一套键鼠操作。Windows 电脑还能当 Mac 的扩展屏。
 
-- 切换布局、共享剪贴板、跨应用拖放文件，并将多台设备的声音转发到同一个音频出口。
-- 在 Mac 上为在线的 Windows 电脑开启扩展屏。Windows 查看器可跟随窗口、固定 1080p 或全屏显示。每台设备同时只能参与一个扩展屏会话。
-- 同一组内的每台电脑请安装同一个版本。
+### 0.4.0 之后的改动
+
+- 扩展屏：用另一台电脑的鼠标把 Mac 窗口拖到扩展屏上时，Windows 查看器现在会显示指针。
+- 「开机自动启动」开关无法设置时，会在旁边说明原因，例如需要先把 Meldow 移到「应用程序」文件夹。
+- 权限列表不再显示无法开启的「文件服务」一行。
+
+已安装的 Meldow 0.4.0 会提示更新到这个版本。同一组内的每台电脑请安装同一个版本。
+
+已知问题：如果同样的几台电脑之间还运行着另一个同步剪贴板的工具，例如输入法自带的跨设备复制粘贴，它会和 Meldow 把每次复制的内容来回传递，粘贴时可能得到之前的图片或文件。请在其中一台电脑上关闭那个功能。
 
 ### Mac（Apple 芯片，macOS 14.2 或更高版本）
 
-1. 下载文件名以 `macos-arm64.zip` 结尾的文件，解压后把 `Meldow.app` 移到「应用程序」。
+1. 下载文件名以 `macos-arm64.zip` 结尾的文件，解压后在访达中把 `Meldow.app` 拖到「应用程序」文件夹。
 2. Meldow 使用项目自己的证书签名，未经 Apple 公证，macOS 会拦截第一次启动。先打开一次应用，再到「系统设置」的「隐私与安全性」中点「仍要打开」。也可以在终端清除下载标记：
 
    ```sh
@@ -50,15 +62,21 @@ Meldow 把多台电脑的屏幕排在同一张画布上，用一套键鼠操作�
 
 ## 日本語
 
-Meldow は複数のコンピューターの画面を 1 枚のキャンバスに並べ、1 組のキーボードとマウスで操作できるようにします。今回が最初の公開バージョンです。
+Meldow は複数のコンピューターの画面を 1 枚のキャンバスに並べ、1 組のキーボードとマウスで操作できるようにします。Windows PC を Mac の拡張ディスプレイとして使うこともできます。
 
-- レイアウトの切り替え、クリップボードの共有、アプリ間のファイルのドラッグ＆ドロップ、複数のデバイスから 1 つの出力先への音声転送に対応します。
-- Mac でオンラインの Windows PC を選んで拡張ディスプレイを開始します。Windows のビューアではウインドウに合わせた表示、1080p 固定、フルスクリーンを選べます。同時に使える拡張セッションは各デバイス 1 つです。
-- 同じグループのコンピューターには同じバージョンをインストールしてください。
+### 0.4.0 からの変更点
+
+- 拡張ディスプレイ：ほかのコンピューターのマウスで Mac のウインドウを拡張ディスプレイへドラッグするとき、Windows のビューアにポインターが表示されるようになりました。
+- 「ログイン時に起動」のスイッチを設定できないとき、その理由を横に表示します。たとえば、先に Meldow を「アプリケーション」フォルダへ移動する必要がある場合です。
+- 権限の一覧に、オンにできない「ファイルサービス」の行を表示しなくなりました。
+
+インストール済みの Meldow 0.4.0 には、このバージョンへのアップデートが案内されます。同じグループのコンピューターには同じバージョンをインストールしてください。
+
+既知の問題：同じコンピューターの間でクリップボードを同期する別のツール（入力メソッドに付属するデバイス間のコピー＆ペーストなど）を同時に使うと、Meldow との間でコピーした内容が互いに送り返され、ペーストすると以前の画像やファイルが出ることがあります。どちらか 1 台でその機能をオフにしてください。
 
 ### Mac（Apple シリコン、macOS 14.2 以降）
 
-1. 名前が `macos-arm64.zip` で終わるファイルをダウンロードして展開し、`Meldow.app` を「アプリケーション」に移動します。
+1. 名前が `macos-arm64.zip` で終わるファイルをダウンロードして展開し、Finder で `Meldow.app` を「アプリケーション」フォルダにドラッグします。
 2. Meldow はプロジェクト独自の証明書で署名されており、Apple の公証を受けていないため、初回の起動は macOS にブロックされます。アプリを一度開いてから、「システム設定」の「プライバシーとセキュリティ」で「このまま開く」を選びます。ターミナルでダウンロードの印を消すこともできます。
 
    ```sh
@@ -74,15 +92,21 @@ Meldow は複数のコンピューターの画面を 1 枚のキャンバスに�
 
 ## 한국어
 
-Meldow는 여러 컴퓨터의 화면을 하나의 캔버스에 배치하고 키보드와 마우스 한 세트로 제어합니다. 첫 공개 버전입니다.
+Meldow는 여러 컴퓨터의 화면을 하나의 캔버스에 배치하고 키보드와 마우스 한 세트로 제어합니다. Windows PC를 Mac의 확장 디스플레이로 사용할 수도 있습니다.
 
-- 레이아웃 전환, 클립보드 공유, 앱 간 파일 끌어다 놓기, 여러 기기의 오디오를 한 기기로 보내는 기능을 사용할 수 있습니다.
-- Mac에서 온라인 상태인 Windows PC를 선택해 확장 디스플레이를 시작하세요. Windows 뷰어에서 창에 맞춤, 1080p 고정, 전체 화면을 선택할 수 있습니다. 기기당 확장 디스플레이 세션은 한 번에 하나만 지원합니다.
-- 같은 그룹의 모든 컴퓨터에 같은 버전을 설치하세요.
+### 0.4.0 이후 변경 사항
+
+- 확장 디스플레이: 다른 컴퓨터의 마우스로 Mac 창을 확장 디스플레이로 끌어 옮길 때 Windows 뷰어에 포인터가 표시됩니다.
+- "로그인 시 실행" 스위치를 설정할 수 없을 때 그 이유를 옆에 표시합니다. 예를 들어 Meldow를 먼저 응용 프로그램 폴더로 옮겨야 하는 경우입니다.
+- 권한 목록에 켤 수 없는 "파일 서비스" 행을 더 이상 표시하지 않습니다.
+
+설치된 Meldow 0.4.0에서 이 버전으로의 업데이트를 안내합니다. 같은 그룹의 모든 컴퓨터에 같은 버전을 설치하세요.
+
+알려진 문제: 같은 컴퓨터들 사이에서 클립보드를 동기화하는 다른 도구(입력기에 포함된 기기 간 복사 및 붙여넣기 등)를 함께 실행하면, 그 도구와 Meldow가 복사한 내용을 서로 되돌려 보내 붙여넣을 때 이전 이미지나 파일이 나올 수 있습니다. 컴퓨터 한 대에서 그 기능을 끄세요.
 
 ### Mac(Apple Silicon, macOS 14.2 이상)
 
-1. 이름이 `macos-arm64.zip`으로 끝나는 파일을 다운로드해 압축을 풀고 `Meldow.app`을 응용 프로그램 폴더로 옮기세요.
+1. 이름이 `macos-arm64.zip`으로 끝나는 파일을 다운로드해 압축을 풀고 Finder에서 `Meldow.app`을 응용 프로그램 폴더로 드래그하세요.
 2. Meldow는 프로젝트 자체 인증서로 서명되었고 Apple의 공증을 받지 않았으므로 macOS가 첫 실행을 차단합니다. 앱을 한 번 연 다음 시스템 설정의 개인정보 보호 및 보안에서 "그래도 열기"를 선택하세요. 터미널에서 다운로드 표시를 지워도 됩니다.
 
    ```sh
