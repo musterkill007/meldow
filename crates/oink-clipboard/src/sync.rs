@@ -96,10 +96,23 @@ impl Ordering {
     }
     pub fn capture(
         &mut self,
+        inventory: dto::Inventory,
+        count: u64,
+        sensitivity: Sensitivity,
+        time: u64,
+    ) -> v1::Result<Option<dto::ClipboardOffer>> {
+        self.capture_keyed(inventory, count, sensitivity, time, None)
+    }
+    /// `key` is the content key of the copy (`crate::echo`). It travels with
+    /// the offer, so that the receiver recognises this copy when another
+    /// clipboard synchronizer delivers it too.
+    pub fn capture_keyed(
+        &mut self,
         mut inventory: dto::Inventory,
         count: u64,
         sensitivity: Sensitivity,
         time: u64,
+        key: Option<crate::echo::ContentKey>,
     ) -> v1::Result<Option<dto::ClipboardOffer>> {
         if count <= self.written && count != 0 {
             return Ok(None);
@@ -122,17 +135,19 @@ impl Ordering {
         raw.insert(1, crate::wire::offer_id(id).write());
         inventory = dto::Inventory::from_raw(raw)?;
         let build = |inventory: &dto::Inventory| -> v1::Result<dto::ClipboardOffer> {
-            dto::ClipboardOffer::from_raw(
-                [
-                    (1, crate::wire::offer_id(id).write()),
-                    (2, V::Uint(count)),
-                    (3, V::Uint(clock)),
-                    (4, crate::wire::sensitivity(sensitivity).write()),
-                    (6, inventory.write()),
-                    (7, V::Uint(time)),
-                ]
-                .into(),
-            )
+            let mut raw: v1::RawMap = [
+                (1, crate::wire::offer_id(id).write()),
+                (2, V::Uint(count)),
+                (3, V::Uint(clock)),
+                (4, crate::wire::sensitivity(sensitivity).write()),
+                (6, inventory.write()),
+                (7, V::Uint(time)),
+            ]
+            .into();
+            if let Some(key) = key {
+                raw.insert(8, V::Bytes(key.0.to_vec()));
+            }
+            dto::ClipboardOffer::from_raw(raw)
         };
         let mut offer = build(&inventory)?;
         if inventory.inline_bytes()? > 0
@@ -222,6 +237,27 @@ mod tests {
             .capture(inventory(), 1, Sensitivity::Normal, 0)
             .unwrap()
             .unwrap()
+    }
+    #[test]
+    fn the_content_key_travels_with_the_offer_and_is_absent_without_one() {
+        let key = crate::echo::ContentKey([9; 32]);
+        let keyed = Ordering::new(DeviceId([1; 32]), 0)
+            .capture_keyed(inventory(), 1, Sensitivity::Normal, 0, Some(key))
+            .unwrap()
+            .unwrap();
+        assert_eq!(crate::wire::content_key(&keyed), Some(key));
+        // The frame a peer receives carries it too.
+        let frame = v1::frame::encode(&v1::Message::ClipboardOffer(keyed), v1::limits::RELIABLE_FRAME).unwrap();
+        let v1::Message::ClipboardOffer(received) =
+            v1::frame::OpaqueFrame::parse_exact(&frame, v1::limits::RELIABLE_FRAME)
+                .unwrap()
+                .decode()
+                .unwrap()
+        else {
+            panic!("a clipboard offer was encoded");
+        };
+        assert_eq!(crate::wire::content_key(&received), Some(key));
+        assert_eq!(crate::wire::content_key(&offer(1, 0)), None);
     }
     #[test]
     fn quiet_window_tracks_the_last_os_transaction_and_never_guesses_completion() {

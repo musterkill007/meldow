@@ -5687,6 +5687,12 @@
             "key": 7,
             "name": "time_ms",
             "shape": "u64"
+          },
+          {
+            "absence": "optional",
+            "key": 8,
+            "name": "content_key",
+            "shape": "Option<Hash32>"
           }
         ],
         "name": "ClipboardOffer"
@@ -21202,6 +21208,12 @@
           "key": 7,
           "name": "time_ms",
           "shape": "u64"
+        },
+        {
+          "absence": "optional",
+          "key": 8,
+          "name": "content_key",
+          "shape": "Option<Hash32>"
         }
       ],
       "name": "ClipboardOffer"

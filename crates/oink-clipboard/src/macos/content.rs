@@ -1714,6 +1714,53 @@ mod tests {
             target.clearContents();
         });
     }
+
+    #[test]
+    fn a_copied_picture_its_png_file_and_copied_text_get_their_content_keys() {
+        autoreleasepool(|_| {
+            let mut png = Vec::new();
+            let mut encoder = png::Encoder::new(&mut png, 3, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let pixels: Vec<u8> = (0..4 * 3 * 2).map(|n| (n * 11) as u8 | 1).collect();
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+            let cache = tempfile::tempdir().unwrap();
+            let key = |board: &NSPasteboard| {
+                let captured = capture(Some(&board.name().to_string()), cache.path()).unwrap();
+                crate::echo::key(captured.content.unwrap().as_ref())
+            };
+
+            // A picture, as a screenshot tool leaves it.
+            let picture = crate::macos::test_pasteboard::new();
+            picture.clearContents();
+            picture.setData_forType(Some(&NSData::with_bytes(&png)), &NSString::from_str("public.png"));
+            let copied = key(&picture);
+            assert!(copied.is_some());
+            assert_eq!(copied, crate::echo::picture_key([png.as_slice()]));
+
+            // The same picture as a file, as another synchronizer delivers it.
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("delivered.png");
+            std::fs::write(&path, &png).unwrap();
+            let file = crate::macos::test_pasteboard::new();
+            let item = NSPasteboardItem::new();
+            let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().unwrap()));
+            item.setString_forType(&url.absoluteString().unwrap(), &NSString::from_str("public.file-url"));
+            assert!(file.writeObjects(&NSArray::from_retained_slice(&[ProtocolObject::from_retained(item)])));
+            assert_eq!(key(&file), copied);
+
+            let text = crate::macos::test_pasteboard::new();
+            text.clearContents();
+            text.setString_forType(
+                &NSString::from_str("two\nlines"),
+                &NSString::from_str("public.utf8-plain-text"),
+            );
+            assert_eq!(key(&text), crate::echo::text_key(["two\r\nlines\r\n"]));
+            for board in [picture, file, text] {
+                board.clearContents();
+            }
+        });
+    }
 }
 
 #[cfg(all(test, debug_assertions))]

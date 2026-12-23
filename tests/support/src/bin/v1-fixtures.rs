@@ -585,6 +585,20 @@ fn append_compatible() -> Result<(), Box<dyn std::error::Error>> {
             RawValue::Map(raw),
         )?;
     }
+    let file = "dto-ClipboardOffer-content-key.hex";
+    if !directory.join(file).exists() {
+        let mut raw = support::sample_named("ClipboardOffer");
+        raw.insert(8, RawValue::Bytes(vec![7; 32]));
+        registry::validate_schema("ClipboardOffer", &raw)?;
+        append_value(
+            &directory,
+            &mut manifest,
+            file,
+            "dto",
+            "ClipboardOffer",
+            RawValue::Map(raw),
+        )?;
+    }
     manifest["schema_sha256"] = support::schema_hash().into();
     std::fs::write(
         directory.join("schema.json"),

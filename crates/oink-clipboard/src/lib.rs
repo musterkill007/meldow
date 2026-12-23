@@ -116,6 +116,7 @@ pub type FileReader = Box<dyn std::io::Read + Send>;
 
 pub mod copy_diagnostics;
 pub mod dnd;
+pub mod echo;
 pub mod formats;
 #[cfg(target_os = "macos")]
 mod macos;

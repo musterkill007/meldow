@@ -113,6 +113,9 @@ pub enum CaptureDiscard {
     PersistFailure = 13,
     InvalidOfferId = 14,
     RegistrationFailure = 15,
+    /// Content of another computer's copy that another program brought over
+    /// (`crate::echo`). Not announced.
+    Returned = 16,
 }
 /// At most 1024 discarded captures plus one truncation record per minute.
 /// A pathological Busy backend cannot flood ordinary logs or the recorder.

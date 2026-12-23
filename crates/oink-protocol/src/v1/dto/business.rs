@@ -185,6 +185,10 @@ wire_map!(ClipboardOffer, validate_clipboard_offer, {
     4 => sensitivity: Sensitivity = required;
     6 => inventory: Inventory = required;
     7 => time_ms: u64 = required;
+    // Digest of the copied text or picture. A receiver compares it with what
+    // later appears on its own clipboard, to recognise this copy when another
+    // clipboard synchronizer brings it over as well.
+    8 => content_key: Option<Hash32> = optional;
 });
 
 wire_map!(ContentBeginDelivery, no_validation, {

@@ -24,6 +24,8 @@ use tokio::sync::{
 };
 mod clock;
 #[cfg(all(test, debug_assertions))]
+mod echo_tests;
+#[cfg(all(test, debug_assertions))]
 mod fetch_tests;
 #[cfg(all(test, debug_assertions))]
 mod health_tests;
@@ -66,6 +68,7 @@ enum Input {
         u64,
         Result<oink_clipboard::CapturedClipboard, oink_clipboard::ClipboardError>,
         Option<[u8; 32]>,
+        Option<oink_clipboard::echo::ContentKey>,
     ),
     Progress(ClipId, oink_clipboard::store::BatchId, content::TransferProgress),
     Applied {
@@ -79,6 +82,10 @@ enum Input {
     FileProviderAvailable,
     #[cfg(all(test, debug_assertions))]
     HasOutboundOffer(oneshot::Sender<bool>),
+    /// The change count the actor has finished looking at, or None while a
+    /// capture is waiting or running.
+    #[cfg(all(test, debug_assertions))]
+    CaptureSettled(oneshot::Sender<Option<u64>>),
     Barrier(oneshot::Sender<()>),
     Stop(oneshot::Sender<()>),
 }
@@ -202,6 +209,13 @@ struct Task {
     fetch_requested: Option<ClipId>,
     native_write: Option<NativeWrite>,
     queued_write: Option<(ClipId, oink_clipboard::NativeSpec)>,
+    /// The copies of other computers by content key. A local change with the
+    /// key of one of them is that copy, brought over by another clipboard
+    /// synchronizer, and is not announced (`oink_clipboard::echo`).
+    echo: oink_clipboard::echo::Memory,
+    /// The last offer that was not accepted because a local change was waiting
+    /// to be captured. It is looked at again when that change is not announced.
+    held_back: Option<(DeviceId, dto::ClipboardOffer)>,
     on_transfer: OnTransfer,
     on_provider_required: Arc<dyn Fn() + Send + Sync>,
     on_activity: OnActivity,
@@ -252,6 +266,19 @@ impl Task {
             copy_event(None, oink_clipboard::copy_diagnostics::Stage::CaptureBegin, count);
             let started = Instant::now();
             let captured = backend.capture(&data);
+            // Passwords and other content marked as not to be kept get no key:
+            // a digest of a short secret would say what it is.
+            let content_key = captured
+                .as_ref()
+                .ok()
+                .filter(|captured| {
+                    !matches!(
+                        captured.snapshot.sensitivity,
+                        oink_clipboard::Sensitivity::Concealed | oink_clipboard::Sensitivity::Transient
+                    )
+                })
+                .and_then(|captured| captured.content.as_deref())
+                .and_then(oink_clipboard::echo::key);
             oink_clipboard::copy_diagnostics::event(
                 None,
                 oink_clipboard::copy_diagnostics::Stage::CaptureEnd,
@@ -276,7 +303,7 @@ impl Task {
                 if key.is_some() { 1 } else { 2 },
                 key_started.elapsed().as_micros() as u64,
             );
-            let sent = tx.send(Input::Captured(count, captured, key)).is_ok();
+            let sent = tx.send(Input::Captured(count, captured, key, content_key)).is_ok();
             // The actor may consume the message before this event is emitted;
             // correlate by count, not by assuming stage 18 precedes stage 19.
             capture_handoff(Stage::CapturedSent, count, if sent { 1 } else { 2 }, 0);
@@ -344,6 +371,7 @@ impl Task {
         before: u64,
         result: Result<oink_clipboard::CapturedClipboard, oink_clipboard::ClipboardError>,
         native_key: Option<[u8; 32]>,
+        content_key: Option<oink_clipboard::echo::ContentKey>,
     ) {
         use oink_clipboard::copy_diagnostics::CaptureDiscard as D;
         self.capture = None;
@@ -425,11 +453,32 @@ impl Task {
             self.capture_discard(D::InvalidInventory, count);
             return;
         };
-        let offer = match self.ordering.capture(
+        if let Some(key) = content_key
+            && let Some(clip) = self.echo.returned(key, self.me, Instant::now())
+        {
+            // Another program brought a copy of another computer over. Every
+            // computer has this content already. Announced as a new copy it
+            // would replace the original there and be carried over again.
+            self.capture_discard(D::Returned, count);
+            tracing::info!(
+                origin = %clip.origin.short(),
+                seq = clip.seq,
+                "clipboard change is a copy of another computer; not announced"
+            );
+            self.copy_report = None;
+            self.native_source = None;
+            self.streams.set_offer(None);
+            if let Some((peer, offer)) = self.held_back.take() {
+                self.remote_offer(peer, offer);
+            }
+            return;
+        }
+        let offer = match self.ordering.capture_keyed(
             inventory,
             count,
             captured.snapshot.sensitivity,
             crate::layout_sync::now_ms(),
+            content_key,
         ) {
             Ok(offer) => offer,
             Err(_) => {
@@ -475,6 +524,8 @@ impl Task {
             }
         };
         self.native_source = Some(lease);
+        self.echo.learn(id.clip, content_key, Instant::now());
+        self.held_back = None;
         self.record(
             id.clip.origin,
             &oink_clipboard::wire::local_inventory(&offer.inventory().unwrap()).unwrap(),
@@ -485,6 +536,43 @@ impl Task {
             && let Some(p) = crate::telemetry::producer()
         {
             p.interval(stamp, oink_telemetry::Metric::ClipboardPublish, Instant::now());
+        }
+    }
+    /// An offer of another computer arrived, or is looked at again after the
+    /// local change that held it back was not announced.
+    fn remote_offer(&mut self, peer: DeviceId, offer: dto::ClipboardOffer) {
+        if !self.receiving() {
+            return;
+        }
+        let report = crate::telemetry::producer().and_then(|p| p.stamp());
+        self.observe(self.backend.change_count());
+        let Some(stream) = self.streams.inbound_id(peer) else {
+            return;
+        };
+        match self.ordering.receive(peer, offer.clone()) {
+            Ok(accepted) => {
+                if !self.persist() {
+                    return;
+                }
+                if accepted && let Some(id) = self.current_id() {
+                    self.echo
+                        .learn(id, oink_clipboard::wire::content_key(&offer), Instant::now());
+                    self.held_back = None;
+                    self.apply_report = report.map(|stamp| (id, stamp));
+                    self.remote_scope = Some((id, peer, stream));
+                    self.cancelled = None;
+                    self.apply(offer);
+                } else if !accepted && self.ordering.deadline().is_some() {
+                    // A local change is waiting to be captured and would be
+                    // announced after this offer. When it is not announced,
+                    // this offer is still the newest copy.
+                    self.held_back = Some((peer, offer));
+                }
+            }
+            Err(_) => {
+                self.streams
+                    .stream_closed(stream, oink_network::link::StreamClosed::Local);
+            }
         }
     }
     fn current_id(&self) -> Option<ClipId> {
@@ -925,6 +1013,7 @@ impl Task {
     fn reconfigure(&mut self) {
         self.cancel_native_write();
         self.capture_again = false;
+        self.held_back = None;
         self.fetch_requested = None;
         self.provider_retry = None;
         self.cancelled = None;

@@ -292,6 +292,7 @@ async fn capture_during_native_write(stage: Gate) {
                 target.change_count(),
                 target.capture(root.path()),
                 None,
+                None,
             ))
             .unwrap();
         handle.settle().await;

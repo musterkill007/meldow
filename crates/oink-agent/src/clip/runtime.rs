@@ -109,6 +109,8 @@ pub(crate) fn start_link_runtime(
         fetch_requested: None,
         native_write: None,
         queued_write: None,
+        echo: Default::default(),
+        held_back: None,
         on_transfer: Arc::new(move |value| {
             if let Some(inner) = weak.upgrade() {
                 Node { inner }.emit(crate::api::ApiEvent::FileTransfer(value));
@@ -220,11 +222,11 @@ impl Task {
                     Some(ModuleEvent::PathChanged{..})=>{},None=>break,
                 },
                 command=commands.recv()=>match command {
-                    Some(Input::Captured(before,result,key))=>{
+                    Some(Input::Captured(before,result,key,content_key))=>{
                         oink_clipboard::copy_diagnostics::capture_handoff(
                             oink_clipboard::copy_diagnostics::Stage::CapturedReceived, before, 0, 0,
                         );
-                        self.captured(before,result,key);
+                        self.captured(before,result,key,content_key);
                     },
                     Some(Input::Applied{id,ticket,publication})=>self.applied(id,ticket,publication),
                     Some(Input::LocalChange(count))=>if self.active(){self.observe(count);},
@@ -236,6 +238,11 @@ impl Task {
                     Some(Input::Progress(id,batch,value))=>self.progress(id,batch,value),
                     #[cfg(all(test, debug_assertions))]
                     Some(Input::HasOutboundOffer(reply))=>{let _=reply.send(self.streams.has_outbound_offer());},
+                    #[cfg(all(test, debug_assertions))]
+                    Some(Input::CaptureSettled(reply))=>{
+                        let settled = self.capture.is_none() && !self.capture_again && self.ordering.deadline().is_none();
+                        let _=reply.send(settled.then_some(self.observed));
+                    },
                     Some(Input::Barrier(reply))=>{let _=reply.send(());},
                     Some(Input::Stop(reply))=>{let _=reply.send(());break;},None=>break,
                 },
@@ -257,31 +264,7 @@ impl Task {
                 let Message::ClipboardOffer(offer) = message else {
                     continue;
                 };
-                if !self.receiving() {
-                    continue;
-                }
-                let report = crate::telemetry::producer().and_then(|p| p.stamp());
-                self.observe(self.backend.change_count());
-                let Some(stream) = self.streams.inbound_id(peer) else {
-                    continue;
-                };
-                match self.ordering.receive(peer, offer.clone()) {
-                    Ok(accepted) => {
-                        if !self.persist() {
-                            continue;
-                        }
-                        if accepted && let Some(id) = self.current_id() {
-                            self.apply_report = report.map(|stamp| (id, stamp));
-                            self.remote_scope = Some((id, peer, stream));
-                            self.cancelled = None;
-                            self.apply(offer);
-                        }
-                    }
-                    Err(_) => {
-                        self.streams
-                            .stream_closed(stream, oink_network::link::StreamClosed::Local);
-                    }
-                }
+                self.remote_offer(peer, offer);
             }
             for operation in self.streams.take_low() {
                 let handle = handle.clone();
