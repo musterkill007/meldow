@@ -6,6 +6,7 @@ Meldow is a GPL-3.0-only modified version of an upstream project, based on upstr
 
 - Before fixing a bug in inherited code, look for a fix in the upstream repository, in commits after `4101114`. Port it with its tests and name the upstream commit in the commit message. The extended display (`window_share`) exists only in Meldow.
 - Keep the internal `oink-*`, `apps/oink` and `OINK_*` names. Apart from them, name the upstream project only in the legal notices and in the README paragraph on where Meldow came from. In commit messages, release notes and other documents write "upstream".
+- When Codex contributes to a change, add `Co-Authored-By: Codex <noreply@openai.com>` to the trailers at the end of the commit message. Keep any other co-authors.
 - Packaging refuses uncommitted product sources. A new `.md` file stays out of the source export unless it is listed in `PRODUCT_DOCUMENTS` in `build-support/provenance.py`.
 - Say so when a change to Windows code was only type-checked and never ran on Windows.
 - Keep machine details out of everything that is published: files, commit messages, release notes and packages. That covers home directory paths, user, host and device names, network addresses, account names and mail addresses. Do not write down here where local tools or credentials are kept. Ask instead.
