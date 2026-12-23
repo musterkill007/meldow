@@ -1,22 +1,17 @@
-# Meldow 0.4.2
+# Meldow 0.4.3
 
 Meldow puts the displays of several computers on one canvas, to be used with one keyboard and mouse. A Windows PC can also serve as an extended display of a Mac.
 
-## Changes since 0.4.1
+## Changes since 0.4.2
 
-- Meldow has a new icon, in the app, the menu bar and tray, and the installer.
-- The open main window no longer keeps repainting while nothing on it changes, which lowers its processor use.
-- Windows: an update download now shows how far it is, as a percentage.
-- Windows: update downloads now go through the proxy set in Windows settings.
-- When an update download fails, Meldow now says so and offers to retry or to open the release page.
-- Mac: a check for updates no longer reports a failure when the installed version is newer than the published one.
-- The interface now comes in English and Simplified Chinese. Japanese and Korean have been removed.
+- Meldow now recognises text and pictures that a second clipboard sync tool brings back from another computer, such as the cross-device copy and paste of an input method, and no longer sends them on as a new copy. Before, the two tools handed a copied picture back and forth, and a paste could give an older one. Every computer of the group needs this version for it.
+- Mac: Quit in the Dock menu, and Command-Tab followed by Q, now stop Meldow as a whole. Before, the window closed and the keyboard, mouse and clipboard stayed shared.
 
-Meldow 0.4.0 and 0.4.1 offer this version as an update. Install the same version on every computer of a group.
+Meldow 0.4.0, 0.4.1 and 0.4.2 offer this version as an update. Install the same version on every computer of a group.
 
 On Windows, 0.4.0 and 0.4.1 still download an update without the proxy and show 0% until it has arrived. When that download does not finish, install the MSI from this page over the installed version.
 
-Known problem: a second tool that syncs the clipboard between the same computers, such as the cross-device copy and paste of an input method, hands every copy back and forth with Meldow. A paste can then give an older picture or file. Turn that feature off on one of the computers.
+Known problem: files other than pictures, such as a screen recording, are not recognised when a second clipboard sync tool brings them back. When a paste gives an older file, turn that tool's cross-device copy and paste off on one of the computers.
 
 ## Mac (Apple silicon, macOS 14.2 or later)
 

@@ -28,7 +28,7 @@ Download the latest version from the [releases page](https://github.com/musterki
 3. **Arrange displays.** Drag displays to match your desk. Check the edge guides, then move the pointer across a shared edge to switch computers. Changes are saved to the active layout. Create separate layouts for different desks. If the emergency shortcut is enabled, hold Esc for five seconds to pause sharing across the group.
 4. **Move content and audio.** Copy or drag text, images and files into supported apps. Choose a group audio output and send audio from several devices to it. Select the audio quality and configure microphone sharing separately.
 
-Do not run a second tool that syncs the clipboard between the same computers, such as the cross-device copy and paste of an input method. The two hand every copy back and forth, and a paste can then give an older picture or file.
+A second tool that syncs the clipboard between the same computers, such as the cross-device copy and paste of an input method, hands every copy back to Meldow on the other computer. From version 0.4.3 on, Meldow recognises text and pictures that come back this way and does not send them again. It does not recognise other files, such as a screen recording, so a paste can then give an older file. When that happens, turn the feature off on one of the computers.
 
 ## Extend a Mac desktop to Windows
 

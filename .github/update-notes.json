@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "Meldow 换了新图标，应用、菜单栏和托盘、安装程序都已更新。\n主窗口在画面没有变化时不再持续重绘，降低了窗口打开时的处理器占用。\nWindows：下载更新时现在会显示百分比进度。\nWindows：下载更新时会使用在 Windows 设置里配置的代理。\n更新下载失败时会说明情况，并提供「重试」和「发布页」两个按钮。\nMac：已安装的版本比已发布的版本更新时，检查更新不再提示失败。\n界面语言现在只提供简体中文和英文，日文和韩文已移除。",
-    "en": "Meldow has a new icon, in the app, the menu bar and tray, and the installer.\nThe open main window no longer keeps repainting while nothing on it changes, which lowers its processor use.\nWindows: an update download now shows how far it is, as a percentage.\nWindows: update downloads now go through the proxy set in Windows settings.\nWhen an update download fails, Meldow now says so and offers to retry or to open the release page.\nMac: a check for updates no longer reports a failure when the installed version is newer than the published one.\nThe interface now comes in English and Simplified Chinese. Japanese and Korean have been removed."
+    "zh-Hans": "同样几台电脑之间还开着另一个剪贴板同步工具（例如输入法的跨设备复制粘贴）时，Meldow 现在能认出它从另一台电脑带回来的文字和图片，不再当作新的复制发出去。此前两个工具会来回传递同一张图片，粘贴时可能得到之前的图片。组内每台电脑都要更新到这个版本才生效。\nMac：在程序坞菜单里退出，或按 Command-Tab 后按 Q 退出时，现在会完全停止 Meldow。此前只关了窗口，键盘、鼠标和剪贴板仍在共享。",
+    "en": "Meldow now recognises text and pictures that a second clipboard sync tool brings back from another computer, such as the cross-device copy and paste of an input method, and no longer sends them on as a new copy. Before, the two tools handed a copied picture back and forth, and a paste could give an older one. Every computer of the group needs this version for it.\nMac: Quit in the Dock menu, and Command-Tab followed by Q, now stop Meldow as a whole. Before, the window closed and the keyboard, mouse and clipboard stayed shared."
   }
 }
