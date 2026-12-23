@@ -4,6 +4,7 @@ import { Button, Confirmer, Icon, OinkProvider, Toaster, Tooltip, VisuallyHidden
 import { ApiFailure, api, shell } from './api/client';
 import { agent, reportBackendFailure, start, useAgent } from './api/store';
 import { inTauri } from './api/transport';
+import { buttonLoadingMark } from './brand/Brand';
 import { presentControls, resourceAction } from './devices/project';
 import { useGrant } from './settings/useGrant';
 import { DeviceList } from './devices/DeviceList';
@@ -766,7 +767,7 @@ export function App() {
     </SideContextMenu>;
     // oink-ui ships built-in component strings (default aria labels, key names)
     // in zh-CN and en-US, the two languages of this interface.
-    return <OinkProvider locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'} defaultAccent={DEFAULT_ACCENT.value}>
+    return <OinkProvider locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'} defaultAccent={DEFAULT_ACCENT.value} tail={buttonLoadingMark}>
     <AppearanceSync local={prefs.local} presentation={prefs.presentation}/><div className="oink-app" data-package-drag={view==='main'&&packageDrag?'':undefined} data-view={view} data-platform={platform} data-edge-to-edge={maximized ? '' : undefined}>
       {view === 'main' && <div className="win-shadow" aria-hidden="true"><div className="win-shadow__shape"/></div>}
       {body}{view === 'main' && !maximized && <ResizeEdges platform={platform}/>}{(view==='main'||view==='panel')&&!packageDrag&&<StatusNotices/>}

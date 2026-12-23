@@ -2,12 +2,22 @@
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--ok-bg); color: var(--ok-text); font-family: var(--ok-font); }
 
-/* A button that can show a loading state keeps its loading mark in the page at
-   opacity 0, and oink-ui animates that mark without end. The settings page
-   holds several such buttons and stays in the page once it was opened. WebKit
-   then lays out and paints the window on every frame for a mark nobody can
-   see. The mark animates only while its button is loading. */
-.ok-btn:not([data-state="loading"]) .ok-btn__status :is(.ok-tail, .ok-tail *) { animation: none; }
+/* The status SVG stays mounted at opacity zero. Keep the button's entrance
+   transition on the SVG and animate its contents only while loading. */
+.ok-btn__status .mw-loading { animation: none; transform-origin: center; }
+/* Hide the mark before its rotation resets, even halfway through a turn. */
+.ok-btn:not([data-state="loading"]) .mw-loading { transition: none; }
+.ok-btn[data-state="loading"] .mw-loading > g {
+  transform-origin: center;
+  animation: mw-half-turn 1.2s cubic-bezier(.5, .09, .5, .91) infinite,
+             mw-window-scale .6s ease-in-out infinite alternate;
+}
+@keyframes mw-half-turn { from { rotate: 0deg; } to { rotate: 180deg; } }
+@keyframes mw-window-scale { from { scale: .97; } to { scale: .83; } }
+:root[data-motion="reduced"] .ok-btn .mw-loading > g { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .ok-btn .mw-loading > g { animation: none; }
+}
 
 .page {
   box-sizing: border-box;

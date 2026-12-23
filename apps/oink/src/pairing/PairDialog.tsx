@@ -1,7 +1,7 @@
 import { tr, trNodes } from '../i18n';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
-import { Button, ContextMenu, MenuItem, MenuSeparator, Dialog, Dots, Icon, Input, PinInput, Spinner, Tooltip, speed, useBusy } from 'oink-ui';
+import { Button, ContextMenu, MenuItem, MenuSeparator, Dialog, Dots, Icon, Input, PinInput, Spinner, TailProvider, Tooltip, speed, useBusy } from 'oink-ui';
 import type { DialogProps } from 'oink-ui';
 import { groupNotice, NearbyRow } from './AddPanel';
 import { agent } from '../api/store';
@@ -134,7 +134,10 @@ export function PairBody({ session: s, pairing, showInstruction = false }: {
     const entering = s.status === 'input' || s.status === 'wrong';
     return (<div className="pair" data-status={s.status}>
       {showInstruction && (entering || s.status === 'verifying') && <p className="pair__instruction">{pairingInstruction(s)}</p>}
-      {s.status === 'connecting' ? <div className="pair__code-area"><div className="pair__connecting"><Spinner label={tr('正在连接')}/></div><PairStatus s={s}/></div> : s.status === 'failed'
+      {s.status === 'connecting' ? <div className="pair__code-area">
+        <div className="pair__connecting"><TailProvider tail={null}><Spinner label={tr('正在连接')}/></TailProvider></div>
+        <PairStatus s={s}/>
+      </div> : s.status === 'failed'
             ? <PairFailed reason={s.reason}/>
             : s.dir === 'in' ? <CodeEntry s={s} pairing={pairing}/> : <CodeShow s={s}/>}
       

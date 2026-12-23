@@ -1,7 +1,20 @@
+const leftWindow = 'M2 24Q2 8 18 8H50C60 8 63 12 64 18C52 22 48 34 45 45C41.5 58 35 65 23 65H19Q2 65 2 48ZM11.5 21.8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM22.5 21.8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM33.5 21.8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0Z';
+
+// The first closed contour omits the window controls at button sizes.
+const pane = leftWindow.slice(0, leftWindow.indexOf('Z') + 1);
+export const buttonLoadingMark = (
+  <svg className="mw-loading" viewBox="0 0 104 88" aria-hidden="true" focusable="false">
+    <g>
+      <path d={pane} fill="currentColor" stroke="none" />
+      <path d={pane} fill="currentColor" stroke="none" transform="rotate(180 52 44)" />
+    </g>
+  </svg>
+);
+
 export function Mark() {
   return (
     <g fill="currentColor" fillRule="evenodd">
-      <path d="M2 24Q2 8 18 8H50C60 8 63 12 64 18C52 22 48 34 45 45C41.5 58 35 65 23 65H19Q2 65 2 48ZM11.5 21.8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM22.5 21.8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM33.5 21.8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0Z" />
+      <path d={leftWindow} />
       <path d="M102 64Q102 80 86 80H54C44 80 41 76 40 70C52 66 56 54 59 43C62.5 30 69 23 81 23H85Q102 23 102 40ZM67.91 36.4875H72.932q0.81 0 0.81 0.81v0.405q0 0.81 -0.81 0.81h-5.022q-0.81 0 -0.81 -0.81v-0.405q0 -0.81 0.81 -0.81ZM78.521 34.179H83.381q0.891 0 0.891 0.891v4.86q0 0.891 -0.891 0.891h-4.86q-0.891 0 -0.891 -0.891v-4.86q0 -0.891 0.891 -0.891ZM79.4525 35.88H82.4495q0.1215 0 0.1215 0.1215v2.997q0 0.1215 -0.1215 0.1215h-2.997q-0.1215 0 -0.1215 -0.1215v-2.997q0 -0.1215 0.1215 -0.1215ZM87.35 34.989L88.889 33.45L91.4 35.961L93.911 33.45L95.45 34.989L92.939 37.5L95.45 40.011L93.911 41.55L91.4 39.039L88.889 41.55L87.35 40.011L89.861 37.5Z" />
       <circle cx="15" cy="21.8" r="3.5" fill="#ff655b"/>
       <circle cx="26" cy="21.8" r="3.5" fill="#ffbd39"/>
