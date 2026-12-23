@@ -1,0 +1,48 @@
+# GitHub cancels a job when no hosted machine takes it within about 15 minutes,
+# and the run then counts as failed. This happens to the Mac jobs. A run that
+# failed for that reason alone is started again here, so nobody has to press
+# "Re-run failed jobs". A run in which a job really failed is left for a person.
+name: Retry jobs without a runner
+on:
+  workflow_run:
+    workflows:
+      - Build and test
+      - In-house test packages
+      - Release packages
+      - Seed published stable release feeds
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  retry:
+    # A run cancelled by a person or by a newer push ends as `cancelled`.
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Re-run the failed jobs when each of them got no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          MAX_ATTEMPTS: '5'
+        run: |
+          set -euo pipefail
+          attempt="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .run_attempt)"
+          # A job no machine took is cancelled with no runner and no step.
+          # Every other job that did not pass is a real failure.
+          jobs="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '
+            .jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+            | if .conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0
+              then "starved" else "failed" end')"
+          starved="$(grep -c '^starved$' <<<"$jobs" || true)"
+          failed="$(grep -c '^failed$' <<<"$jobs" || true)"
+          echo "attempt $attempt of $MAX_ATTEMPTS: $starved without a runner, $failed failed"
+          if [ "$starved" -eq 0 ] || [ "$failed" -ne 0 ]; then
+            echo "Not a run that only lacked a runner. Left for a person."
+          elif [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+            echo "::error::Still no runner after $attempt attempts. Re-run the failed jobs by hand."
+            exit 1
+          else
+            gh run rerun "$RUN_ID" --failed
+          fi
