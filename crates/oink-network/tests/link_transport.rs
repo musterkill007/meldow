@@ -249,9 +249,11 @@ async fn simultaneous_dials_and_all_direct_modes_have_complementary_roles() {
         a.network
             .dial(b.network.id(), vec![b.network.local_addr()], mode)
             .unwrap();
-        b.network
-            .dial(a.network.id(), vec![a.network.local_addr()], mode)
-            .unwrap();
+        // On a slow machine the dial of `a` has produced the link before `b`
+        // dials. `b` is then refused, and the end state checked below is the
+        // same.
+        let second = b.network.dial(a.network.id(), vec![a.network.local_addr()], mode);
+        assert!(matches!(second, Ok(()) | Err(DialRefused::AlreadyLinked)), "{second:?}");
         let (ac, bc) = tokio::join!(a.connected(), b.connected());
         assert_ne!(ac.direction, bc.direction);
         assert_eq!(ac.path, LinkPath::Direct);
