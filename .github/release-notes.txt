@@ -6,6 +6,7 @@ Meldow puts the displays of several computers on one canvas, to be used with one
 
 - Meldow now recognises text and pictures that a second clipboard sync tool brings back from another computer, such as the cross-device copy and paste of an input method, and no longer sends them on as a new copy. Before, the two tools handed a copied picture back and forth, and a paste could give an older one. Every computer of the group needs this version for it.
 - Mac: Quit in the Dock menu, and Command-Tab followed by Q, now stop Meldow as a whole. Before, the window closed and the keyboard, mouse and clipboard stayed shared.
+- A button that is busy now shows the Meldow mark turning.
 
 Meldow 0.4.0, 0.4.1 and 0.4.2 offer this version as an update. Install the same version on every computer of a group.
 

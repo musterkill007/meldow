@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "同样几台电脑之间还开着另一个剪贴板同步工具（例如输入法的跨设备复制粘贴）时，Meldow 现在能认出它从另一台电脑带回来的文字和图片，不再当作新的复制发出去。此前两个工具会来回传递同一张图片，粘贴时可能得到之前的图片。组内每台电脑都要更新到这个版本才生效。\nMac：在程序坞菜单里退出，或按 Command-Tab 后按 Q 退出时，现在会完全停止 Meldow。此前只关了窗口，键盘、鼠标和剪贴板仍在共享。",
-    "en": "Meldow now recognises text and pictures that a second clipboard sync tool brings back from another computer, such as the cross-device copy and paste of an input method, and no longer sends them on as a new copy. Before, the two tools handed a copied picture back and forth, and a paste could give an older one. Every computer of the group needs this version for it.\nMac: Quit in the Dock menu, and Command-Tab followed by Q, now stop Meldow as a whole. Before, the window closed and the keyboard, mouse and clipboard stayed shared."
+    "zh-Hans": "同样几台电脑之间还开着另一个剪贴板同步工具（例如输入法的跨设备复制粘贴）时，Meldow 现在能认出它从另一台电脑带回来的文字和图片，不再当作新的复制发出去。此前两个工具会来回传递同一张图片，粘贴时可能得到之前的图片。组内每台电脑都要更新到这个版本才生效。\nMac：在程序坞菜单里退出，或按 Command-Tab 后按 Q 退出时，现在会完全停止 Meldow。此前只关了窗口，键盘、鼠标和剪贴板仍在共享。\n按钮在加载时，现在显示转动的 Meldow 标志。",
+    "en": "Meldow now recognises text and pictures that a second clipboard sync tool brings back from another computer, such as the cross-device copy and paste of an input method, and no longer sends them on as a new copy. Before, the two tools handed a copied picture back and forth, and a paste could give an older one. Every computer of the group needs this version for it.\nMac: Quit in the Dock menu, and Command-Tab followed by Q, now stop Meldow as a whole. Before, the window closed and the keyboard, mouse and clipboard stayed shared.\nA button that is busy now shows the Meldow mark turning."
   }
 }
