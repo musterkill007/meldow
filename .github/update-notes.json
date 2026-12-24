@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "同样几台电脑之间还开着另一个剪贴板同步工具（例如输入法的跨设备复制粘贴）时，Meldow 现在能认出它从另一台电脑带回来的文字和图片，不再当作新的复制发出去。此前两个工具会来回传递同一张图片，粘贴时可能得到之前的图片。组内每台电脑都要更新到这个版本才生效。\nMac：在程序坞菜单里退出，或按 Command-Tab 后按 Q 退出时，现在会完全停止 Meldow。此前只关了窗口，键盘、鼠标和剪贴板仍在共享。\n按钮在加载时，现在显示转动的 Meldow 标志。",
-    "en": "Meldow now recognises text and pictures that a second clipboard sync tool brings back from another computer, such as the cross-device copy and paste of an input method, and no longer sends them on as a new copy. Before, the two tools handed a copied picture back and forth, and a paste could give an older one. Every computer of the group needs this version for it.\nMac: Quit in the Dock menu, and Command-Tab followed by Q, now stop Meldow as a whole. Before, the window closed and the keyboard, mouse and clipboard stayed shared.\nA button that is busy now shows the Meldow mark turning."
+    "zh-Hans": "Mac：首次授权现在点一次按钮，就有全程指引。系统设置旁边会出现一个小窗，说明下一步怎么做。授权后不用重新打开 Meldow，也不用再单独授予「输入监控」。\nmacOS 27.2 及更早的系统上，把小窗里的 Meldow 图标拖进系统设置的列表就行。从 macOS 27.3 起系统改用「+」添加，小窗会列出全部步骤，并标出当前这一步。\nmacOS 27.3 上如果只允许控制部分 App，键鼠无法共用。Meldow 现在能认出这种情况，并说明怎样改为控制整台 Mac。",
+    "en": "Mac: one click now leads you through all permissions. A small window next to System Settings shows the next step. Meldow does not need to be reopened afterwards, and Input Monitoring is no longer a separate step.\nUp to macOS 27.2 you drag the Meldow icon from that window into the list in System Settings. From macOS 27.3 on, apps are added with the + button, and the window lists all steps and marks the current one.\nOn macOS 27.3, access to chosen apps only is not enough to share the keyboard and mouse. Meldow now recognises this and shows how to allow control of the entire Mac."
   }
 }
