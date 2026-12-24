@@ -352,12 +352,14 @@ export function settingsIndex(
     platform: Platform, query: string, state: AgentState,
     networkApplicable = state.permissions?.some(p => p.kind === 'local_network' && p.state !== 'NotApplicable'),
     /** A row is left out while this build gives it nothing to act on: no sponsor
-     * button to hide, no report to send and no consent to withdraw. The file
-     * service row goes the same way in a package that ships without it. */
+     * button to hide, no report to send and no consent to withdraw. A package
+     * without the file service also lacks its manager, which is the program
+     * that uninstalls Meldow, so both rows go. */
     offers: { sponsor?: boolean; reports?: boolean } = {},
 ) {
     const sponsor = offers.sponsor ?? false;
     const reports = offers.reports ?? reportChoiceOffered(state.report);
+    const fileService = state.fileProvider?.state !== 'unsupported';
     const arrangement = state.layoutProfiles?.devices.find(d => d.device === state.overview?.this_device.id);
     const shortcuts = [
         ...SHORTCUTS.filter(s => !s.only || s.only === platform),
@@ -368,7 +370,8 @@ export function settingsIndex(
             && (item.id !== 'syncSystemArrangement' || arrangement?.availability !== 'unsupported')
             && (item.id !== 'hideSponsor' || sponsor)
             && (item.id !== 'crashReports' || reports)
-            && (item.id !== 'perm-files' || state.fileProvider?.state !== 'unsupported')),
+            && (item.id !== 'perm-files' || fileService)
+            && (item.id !== 'uninstall' || fileService)),
     }));
     const found = matchSections(platform, query, sections);
     const entries = sections.map(section => {

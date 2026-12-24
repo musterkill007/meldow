@@ -48,14 +48,22 @@ it.each(['zh-Hans', 'en'])('keeps all applicable categories and their original c
   }
 });
 
-it('lists the file service permission only in a build that ships it', () => {
-  const listed = (state: 'unsupported' | 'error' | null) => settingsIndex('mac', '', {
+it('lists the file service permission and the uninstall only in a build that ships their program', () => {
+  setLanguage('en');
+  const entries = (state: 'unsupported' | 'error' | null, query = '') => settingsIndex('mac', query, {
     ...agent.get(), fileProvider: state && { state, needed: false, opening: false, detail: null },
-  }, true).entries.flatMap(section => section.groups.flatMap(group => group.items.map(item => item.id))).includes('perm-files');
-  expect(listed('unsupported')).toBe(false);
+  }, true).entries;
+  const listed = (state: 'unsupported' | 'error' | null) => entries(state)
+    .flatMap(section => section.groups.flatMap(group => group.items.map(item => item.id)))
+    .filter(id => id === 'perm-files' || id === 'uninstall');
+  expect(listed('unsupported')).toEqual([]);
   // A provider that failed is still this build's to repair, and so is one not reported yet.
-  expect(listed('error')).toBe(true);
-  expect(listed(null)).toBe(true);
+  expect(listed('error')).toEqual(['perm-files', 'uninstall']);
+  expect(listed(null)).toEqual(['perm-files', 'uninstall']);
+
+  const about = (state: 'unsupported' | 'error') => entries(state, 'uninstall').find(section => section.id === 'about')!.matched;
+  expect(about('unsupported')).toBe(false);
+  expect(about('error')).toBe(true);
 });
 
 it('offers to hide the sponsor button only in a build that shows one', async () => {
