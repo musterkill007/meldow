@@ -12,6 +12,11 @@ ignore = [
     # Meldow builds with the stable toolchain pinned in rust-toolchain.toml. The fixed release
     # is 5.1.0, which ed25519-dalek 2 and spake2 0.4 do not accept.
     { id = "RUSTSEC-2026-0620", reason = "not compiled by the pinned stable toolchain" },
+    # tao 0.37.1 dereferences a null display in its X11 code for Linux and the BSDs.
+    # Meldow builds for macOS and Windows, which do not compile that code. The fixed
+    # release is 0.37.2. oink-ui pins tao to 0.37.1 for the Windows test of the viewer
+    # in full screen, so raise the pin together with that test and remove this entry.
+    { id = "RUSTSEC-2026-0717", reason = "X11 code for Linux and the BSDs, not compiled for macOS or Windows" },
 ]
 
 [licenses]
