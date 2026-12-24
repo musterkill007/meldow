@@ -27,13 +27,13 @@ function failure(error: unknown) {
   return error instanceof ApiFailure ? error.detail : undefined;
 }
 
-/** Explains the missing permission on the Mac itself. The action adds Meldow
- * to the system's list and opens that pane. */
+/** Explains the missing permission on the Mac itself. The action opens that list
+ * and shows how to add Meldow to it. */
 export function askScreenRecording() {
   toast.warning({
     id: 'screen-recording-required',
     title: tr('扩展屏需要屏幕录制权限'),
-    description: tr('在系统设置中允许 Meldow 录制屏幕，然后按系统提示重新打开 Meldow。'),
+    description: tr('按系统设置旁边的小窗操作就行，授权后不用重新打开 Meldow。'),
     duration: 0,
     action: { label: tr('前往授权'), onClick: () => {
       void api.requestPermission('screen_recording').then(

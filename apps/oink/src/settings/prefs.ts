@@ -31,7 +31,7 @@ export function presetMap(platform: Platform, preset: Exclude<KeyPreset, 'custom
         : { keys: { ctrl: 'control', win: 'option', alt: 'command', shift: 'shift', caps: 'caps' } };
 }
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
-export type PermissionId = 'accessibility' | 'input' | 'network' | 'files' | 'audio' | 'screen';
+export type PermissionId = 'accessibility' | 'network' | 'files' | 'audio' | 'screen';
 export interface Prefs {
     launchAtLogin: boolean;
     showInMenuBar: boolean;
@@ -67,7 +67,7 @@ export interface Prefs {
     logMaxMb: string;
     diagnostics: boolean;
     crashReports: boolean;
-    permissions: Record<Exclude<PermissionId, 'accessibility' | 'input' | 'screen'>, boolean>;
+    permissions: Record<Exclude<PermissionId, 'accessibility' | 'screen'>, boolean>;
 }
 export const DEFAULT_PREFS: Prefs = {
     launchAtLogin: false,

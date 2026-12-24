@@ -58,7 +58,7 @@ export function DisplayAction({ display, devices }: { display: Display; devices:
     : target.paused ? copy.paused : extendScreenLabel(display.status.get(target.id), source ? undefined : name(target))
       + (source ? ' · ' + name(target) : '');
   // A click always answers. The permission comes first: it can be granted
-  // while no viewer is connected, and macOS may ask to reopen Meldow for it.
+  // while no viewer is connected.
   const press = () => {
     if (busy) return;
     if (display.needsRecording) askScreenRecording();
@@ -161,7 +161,7 @@ export function UnavailableDisplays({ devices, screens, layout, onPermissions, o
     <div className="mw-empty__icon"><Monitor/></div>
     <h2>{title}</h2>
     {layout && <p>{permission
-      ? local ? tr('允许辅助功能后，这台 Mac 的屏幕会出现在可操作的排列中。现有位置会保留。') : tr('请在「{0}」上检查辅助功能权限。', owner.name)
+      ? local ? tr('允许键鼠控制后，这台 Mac 的屏幕会出现在可操作的排列中。现有位置会保留。') : tr('请在「{0}」上检查键鼠控制权限。', owner.name)
       : owner?.paused ? tr('「{0}」已暂停共享', owner.name)
       : hidden ? tr('「{0}」的屏幕已隐藏', owner.name)
       : tr('检查设备连接或在设备菜单中显示屏幕。')}</p>}

@@ -5,7 +5,7 @@ import { OinkProvider } from 'oink-ui';
 import { PermissionHint, type PermissionHintKind } from './PermissionHint';
 import { setLanguage } from '../i18n';
 
-const kinds: PermissionHintKind[] = ['accessibility', 'input_monitoring', 'microphone', 'audio_capture', 'virtual_microphone', 'permissions'];
+const kinds: PermissionHintKind[] = ['accessibility', 'microphone', 'audio_capture', 'virtual_microphone', 'permissions'];
 beforeEach(() => {
   vi.useFakeTimers();
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });

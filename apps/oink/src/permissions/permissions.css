@@ -16,7 +16,7 @@
 .setp__card .permission-row .setp__note {
   max-width: 43%; text-align: end; justify-content: flex-end; text-wrap: pretty;
 }
-.permission-row .permission-restart { color: var(--ok-warning-text, var(--ok-text-2)); }
+.permission-row .permission-restart { display: inline-flex; align-items: center; gap: 6px; color: var(--ok-warning-text, var(--ok-text-2)); }
 .permission-row .permission-restart .ok-icon { flex: none; }
 @container settings (max-width: 510px) {
   .setp__card > .permission-row .setp__note { max-width: 100%; text-align: start; justify-content: flex-start; }

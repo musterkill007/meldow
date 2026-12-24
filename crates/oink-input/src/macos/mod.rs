@@ -39,6 +39,7 @@ mod resume_hotkey;
 mod session;
 mod sysevent;
 mod system;
+pub use system::{ControlAccess, control_access, request_control_access};
 mod tap;
 
 use std::sync::Mutex;

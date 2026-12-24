@@ -619,11 +619,11 @@ export function App() {
         else if (id === 'audio')
             await api.requestPermission('audio_capture');
         else
-            await api.requestPermission(id === 'input' ? 'input_monitoring' : id === 'network' ? 'local_network' : id === 'screen' ? 'screen_recording' : id);
+            await api.requestPermission(id === 'network' ? 'local_network' : id === 'screen' ? 'screen_recording' : id);
     };
     const openPermissionSettings = async (id: PermissionId) => {
         if (id === 'files') await enableFileProvider();
-        else await api.openPermissionSettings(id === 'input' ? 'input_monitoring' : id === 'network' ? 'local_network' : id === 'audio' ? 'audio_capture' : id === 'screen' ? 'screen_recording' : 'accessibility');
+        else await api.openPermissionSettings(id === 'network' ? 'local_network' : id === 'audio' ? 'audio_capture' : id === 'screen' ? 'screen_recording' : 'accessibility');
     };
     const accessibilityGrant = useGrant(grant, openPermissionSettings);
     // A screen is hidden by its own bit or by its device's screen sharing being off.
@@ -696,9 +696,9 @@ export function App() {
     };
     useEffect(()=>{if(selected&&!visible.some(s=>s.id===selected)){setSelected(null);setSelection([]);}},[visible,selected]);
     const permissions: Record<PermissionId, PermState> = {
-        accessibility: 'unknown', input: 'unknown', network: 'unknown', files: 'unknown', audio: 'unknown', screen: 'unknown',
+        accessibility: 'unknown', network: 'unknown', files: 'unknown', audio: 'unknown', screen: 'unknown',
     };
-    for (const [id, kind] of [['accessibility','accessibility'],['input','input_monitoring'],['network','local_network'],['screen','screen_recording']] as const) {
+    for (const [id, kind] of [['accessibility','accessibility'],['network','local_network'],['screen','screen_recording']] as const) {
         const permission = state.permissions.find(p => p.kind === kind)?.state;
         permissions[id] = permission === 'Granted' ? 'granted' : permission === 'NotApplicable' ? 'not_required' : permission === 'NotGranted' ? 'not_granted' : permission === 'NotDetermined' ? 'not_determined' : permission === 'Denied' ? 'denied' : 'unknown';
     }
@@ -706,10 +706,8 @@ export function App() {
     // Otherwise macOS 14 can briefly show it while the initial query is pending.
     if (!state.permissions.some(p => p.kind === 'local_network')) permissions.network = 'not_required';
     const localStatus = state.cards?.cards.find(card => card.section === 'this_device')?.status;
-    if ([localStatus?.mouse.fault?.code, localStatus?.keyboard.fault?.code].includes('capture_unavailable')) {
-        if (permissions.accessibility === 'granted') permissions.accessibility = 'restart_required';
-        if (permissions.input === 'granted') permissions.input = 'restart_required';
-    }
+    if (permissions.accessibility === 'granted' && [localStatus?.mouse.fault?.code, localStatus?.keyboard.fault?.code].includes('capture_unavailable'))
+        permissions.accessibility = 'restart_required';
     const fileState = state.fileProvider?.state;
     if (fileState) permissions.files = fileState === 'available' ? 'granted' : fileState === 'unsupported' ? 'unsupported' : fileState === 'checking' ? 'unknown' : fileState === 'error' ? 'restart_required' : 'denied';
     const capturePermission = state.audio?.capture_permission;

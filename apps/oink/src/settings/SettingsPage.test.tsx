@@ -22,7 +22,7 @@ beforeAll(() => {
 });
 afterEach(() => { toast.dismiss(); cleanup(); vi.restoreAllMocks(); agent.adopt('overview', null); agent.adopt('receivedFiles',null); agent.adopt('audio',null); });
 const prefs = { prefs: DEFAULT_PREFS, set() {}, canEdit: () => true } as unknown as PrefsApi;
-const perms: Record<PermissionId, PermState> = { accessibility: 'granted', input: 'granted', network: 'not_required', files: 'granted', audio: 'granted', screen: 'granted' };
+const perms: Record<PermissionId, PermState> = { accessibility: 'granted', network: 'not_required', files: 'granted', audio: 'granted', screen: 'granted' };
 const view = (platform: 'mac' | 'win' = 'mac', settings = prefs) => <OinkProvider defaultMotion="reduced"><SettingsPage open platform={platform} api={settings} capsIme={false} query="" jump={null} onActive={() => {}} version="test" upgrade={{available:false,next:''}} perms={perms} onGrant={() => {}} onLog={() => {}} onAbout={() => {}} onBlocklist={() => {}}/><Toaster/></OinkProvider>;
 const usage = (total: number) => ({ categories: [], total_bytes: total, incomplete: true });
 

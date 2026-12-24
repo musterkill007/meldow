@@ -236,15 +236,10 @@ export const SECTIONS: SectionMeta[] = [
         icon: <Icon name="lock"/>, only: 'mac',
         items: [
             { id: 'perm-accessibility', get label() {
-                    return tr('辅助功能');
+                    return tr('键鼠控制');
                 }, get desc() {
-                    return tr('允许组内设备用键鼠操作本机');
-                }, get keywords() { return tr('权限 鼠标 隐私'); } },
-            { id: 'perm-input', get label() {
-                    return tr('输入监控');
-                }, get desc() {
-                    return tr('用本机键鼠控制组内其他设备');
-                }, get keywords() { return tr('权限 键盘 隐私'); } },
+                    return tr('在这台 Mac 和组内设备之间共用键鼠');
+                }, get keywords() { return tr('权限 鼠标 键盘 辅助功能 输入监控 设备控制和数据访问 系统与App保护覆盖 隐私'); } },
             { id: 'perm-network', get label() {
                     return tr('本地网络');
                 }, get desc() {

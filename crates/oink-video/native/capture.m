@@ -70,15 +70,21 @@ static BOOL shareable(SCWindow *window) {
 @implementation OinkContentResult
 @end
 
+// access.rs: the current Screen Recording grant, never a prompt.
+extern bool oink_video_recording_allowed(void);
+extern bool oink_video_refresh_recording_allowed(void);
+static NSString *const RECORDING_REQUIRED =
+    @"screen_recording_permission_required: allow Meldow in System Settings > Privacy & Security > Screen Recording";
+static NSString *const RECORDING_NEEDS_REOPEN =
+    @"screen_recording_reopen_required: reopen Meldow to use the Screen Recording permission";
+
 static SCShareableContent *get_content(char **error) {
     if ([NSThread isMainThread]) {
         set_error(error, @"window capture must run outside the main thread");
         return nil;
     }
-    if (!CGPreflightScreenCaptureAccess()) {
-        set_error(error, @"screen_recording_permission_required: allow Meldow in System Settings > Privacy & Security > Screen Recording");
-        return nil;
-    }
+    // Asking ScreenCaptureKit without the grant can show the system's prompt.
+    if (!oink_video_recording_allowed()) { set_error(error, RECORDING_REQUIRED); return nil; }
     OinkContentResult *result = [OinkContentResult new];
     result.done = dispatch_semaphore_create(0);
     [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:NO
@@ -91,7 +97,13 @@ static SCShareableContent *get_content(char **error) {
         set_error(error, @"window enumeration timed out");
         return nil;
     }
-    if (!result.content) set_error(error, result.error.localizedDescription ?: @"window enumeration failed");
+    if (!result.content) {
+        BOOL declined = [result.error.domain isEqualToString:SCStreamErrorDomain]
+            && result.error.code == SCStreamErrorUserDeclined;
+        // The switch was turned off, or this process has to start again to use it.
+        if (declined) set_error(error, oink_video_refresh_recording_allowed() ? RECORDING_NEEDS_REOPEN : RECORDING_REQUIRED);
+        else set_error(error, result.error.localizedDescription ?: @"window enumeration failed");
+    }
     return result.content;
 }
 
@@ -239,7 +251,7 @@ static NSDictionary<NSNumber *, NSValue *> *ax_window_frames(pid_t pid) {
 static BOOL copy_ax_window(CGWindowID windowID, pid_t expectedPID, AXUIElementRef *appOut,
                            AXUIElementRef *windowOut, CGRect *frameOut, char **error) {
     if (!AXIsProcessTrusted()) {
-        set_error(error, @"accessibility_permission_required: allow Meldow to control this Mac in System Settings > Privacy & Security > Accessibility");
+        set_error(error, @"accessibility_permission_required: allow Meldow to control this Mac in System Settings > Privacy & Security");
         return NO;
     }
     if (windowID == 0 || expectedPID <= 0 || expectedPID == getpid()) { set_error(error, WINDOW_UNAVAILABLE); return NO; }

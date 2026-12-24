@@ -5,6 +5,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         cc::Build::new()
             .file("native/permissions.m")
+            .file("native/permission-guide.m")
             .file("native/local-update.m")
             .flag("-fobjc-arc")
             .flag("-fblocks")
@@ -12,6 +13,9 @@ fn main() {
             .warnings(true)
             .compile("oink_permissions");
         println!("cargo:rerun-if-changed=native/local-update.m");
+        println!("cargo:rerun-if-changed=native/permission-guide.m");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=QuartzCore");
         println!("cargo:rustc-link-lib=framework=Security");
         println!("cargo:rustc-link-lib=framework=Network");
         println!("cargo:rustc-link-lib=framework=Foundation");

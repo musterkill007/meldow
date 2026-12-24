@@ -12,20 +12,23 @@ pub(super) const INTERRUPTED: &str = "display_request_interrupted: the direct co
 pub(super) const TIMEOUT: &str = "display_request_timeout: the display did not connect in time";
 const RECORDING: &str = "screen_recording_permission_required: allow Meldow to record the screen on the Mac";
 
+/// Read-only: a peer's request can never make macOS ask for the permission.
 #[cfg(target_os = "macos")]
-pub(crate) fn recording_allowed() -> bool {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGPreflightScreenCaptureAccess() -> bool;
+pub(crate) use oink_video::access as recording;
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod recording {
+    pub(crate) fn allowed() -> bool {
+        false
     }
-    // SAFETY: This read-only preflight takes no arguments. It cannot request
-    // authorization or open the system settings interface on behalf of a peer.
-    unsafe { CGPreflightScreenCaptureAccess() }
+    pub(crate) fn refresh() -> bool {
+        false
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn recording_allowed() -> bool {
-    false
+/// The switch may have been turned on since the last answer. Look once more
+/// before a refusal. Call this off the async workers: it can start a process.
+fn recording_allowed() -> bool {
+    recording::allowed() || recording::refresh()
 }
 
 fn preflight(allowed: bool, recording: impl FnOnce() -> bool) -> Result<(), String> {

@@ -12,7 +12,7 @@ This is a test build. The packages carry no Apple Developer ID or Windows publis
    ```
 
    Or open the app once, then choose Open Anyway in System Settings under Privacy & Security.
-3. On first use, turn on Meldow in Privacy & Security under Accessibility. The extended display also needs Screen Recording. Sending this Mac's sound to another computer needs System Audio Recording, which Meldow asks for in its settings under Permissions.
+3. On first use, click Start on the permission page. Meldow asks for one permission after the other, opens the right list in System Settings and shows the next step in a small window next to it. A skipped permission can be granted later in Meldow's settings under Permissions.
 4. These permissions carry over from an earlier build signed with the certificate named above. If the earlier build had another signature, remove the old Meldow entry from each list and turn on the new one, and grant System Audio Recording again in Meldow's settings.
 
 ### Windows (x64)
@@ -34,7 +34,7 @@ This is a test build. The packages carry no Apple Developer ID or Windows publis
    ```
 
    也可以先打开一次应用，再到「系统设置」的「隐私与安全性」中点「仍要打开」。
-3. 首次使用时，在「隐私与安全性」的「辅助功能」中开启 Meldow。使用扩展屏还需要开启「屏幕录制」。把这台 Mac 的声音转发到其他电脑还需要「系统音频录制」，在 Meldow 的「设置」›「权限」中授权。
+3. 首次使用时，在权限页点「开始授权」。Meldow 会逐项申请，自动打开「系统设置」里对应的列表，并用旁边的小窗提示下一步。跳过的权限可以稍后在 Meldow 的「设置」›「权限」中授权。
 4. 如果旧版本使用上面列出的证书签名，这些授权会保留。如果旧版本的签名不同，请先在各列表中移除旧的 Meldow 条目，再开启新的条目，并在 Meldow 的设置中重新授权「系统音频录制」。
 
 ### Windows（x64）

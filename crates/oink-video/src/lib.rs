@@ -3,6 +3,8 @@
 //! Pairing, session authorization and signaling belong to the agent. This crate
 //! never opens a command listener or sends media before WebRTC negotiation.
 
+#[cfg(target_os = "macos")]
+pub mod access;
 pub mod capture;
 pub mod cursor;
 pub mod receiver;

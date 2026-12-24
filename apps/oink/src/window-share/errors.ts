@@ -16,6 +16,7 @@ const KNOWN: ReadonlyArray<readonly [string, MessageKey]> = [
   ['extended_display_unsupported', '显示桌面的设备暂不支持扩展屏，请更新 Meldow 后再试'],
   ['extended_display_not_dedicated', '扩展屏处于镜像或与其他屏幕重叠，已停止采集。请在 Mac 的“系统设置 › 显示器”中取消镜像后重新开启'],
   ['screen_recording_permission_required', '请在 Mac 的“系统设置 › 隐私与安全性 › 屏幕录制”中允许 Meldow'],
+  ['screen_recording_reopen_required', '屏幕录制已允许，但 macOS 要求重新打开 Mac 上的 Meldow 才能生效'],
 ];
 
 /** The Mac that owns the desktop may not record its screen. Only a person at that Mac can change it. */

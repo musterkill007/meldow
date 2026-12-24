@@ -1,7 +1,7 @@
 //! macOS bundle entry, separate from the IPC-only UI executable.
 fn main() -> std::process::ExitCode {
     #[cfg(target_os = "macos")]
-    if let Some(exit) = oink_display::run_macos_arrangement_helper() {
+    if let Some(exit) = oink_video::access::answer_probe().or_else(oink_display::run_macos_arrangement_helper) {
         return exit;
     }
     oink_agent::telemetry::fatal_boundary(run)

@@ -218,8 +218,8 @@ describe('extended display entry', () => {
 
 describe('Accessibility permission indicator',()=>{
   const tips = {
-    en:['Accessibility permission missing, grant access','Accessibility permission missing'],
-    'zh-Hans':['缺少辅助功能权限，前往授权','缺少辅助功能权限'],
+    en:['Keyboard and mouse control permission missing, grant access','Keyboard and mouse control permission missing'],
+    'zh-Hans':['缺少键鼠控制权限，前往授权','缺少键鼠控制权限'],
   };
   it.each(['en','zh-Hans'] as const)('replaces hidden screens immediately after the name and offers only the local grant in %s',language=>{
     setLanguage(language);

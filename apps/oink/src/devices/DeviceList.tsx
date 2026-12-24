@@ -249,8 +249,8 @@ function MetaLine({ d, now, onToggle, onSpeaker, onMicrophone, onGrantPermission
             // A Mac forwards its sound only with the System Audio Recording permission. The hint
             // names it in place of the fault lines, and a click on that Mac asks for it.
             const audioPermission = kind === 'speaker' && d.speaker.mode === 'fault' && !!d.speaker.permissionMissing;
-            const permission = needsPermission ? { kind: d.inputPermissionMissing ? 'input_monitoring' as const : 'permissions' as const, local: d.group === 'self',
-                onGrant: !interactive ? undefined : d.inputPermissionMissing && onGrantPermission ? () => onGrantPermission('input_monitoring') : activate ? () => activate('single') : undefined }
+            const permission = needsPermission ? { kind: d.inputPermissionMissing ? 'accessibility' as const : 'permissions' as const, local: d.group === 'self',
+                onGrant: !interactive ? undefined : d.inputPermissionMissing && onGrantPermission ? () => onGrantPermission('accessibility') : activate ? () => activate('single') : undefined }
                 : audioPermission ? { kind: 'audio_capture' as const, local: d.group === 'self', onGrant: interactive && onGrantPermission ? () => onGrantPermission('audio_capture') : undefined } : undefined;
             return <StatusIcon key={ind.glyph} ind={ind} permission={permission} tooltip={audioPermission ? undefined : tooltip} tabbable={tabbable} action={interactive && (kind==='speaker' || actionFor(d,kind)) ? tooltip.slice(1).join('；') : null} double={available || inputDouble} onActivate={activate}/>;
         })}

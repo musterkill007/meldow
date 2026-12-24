@@ -8,20 +8,25 @@ import type { LaunchAtLoginStatus } from '../api/types';
 import { tr } from '../i18n';
 import type { MessageKey } from '../i18n';
 import { PermissionRow } from '../permissions/PermissionRow';
-import { PermissionControl, awaitsReopen } from '../permissions/PermissionControl';
+import { PermissionControl, permissionProblem } from '../permissions/PermissionControl';
 import type { PermissionId, PrefsApi } from '../settings/prefs';
 import type { PermState } from '../settings/SettingsPage';
 import { launchUnavailableReason } from '../settings/launchAtLogin';
 import { useGrant } from '../settings/useGrant';
+import { useGuidedGrants } from './useGuidedGrants';
 
+/** In the order of the guided sequence. The alerts of macOS take one click each
+ * and come first. Screen Recording follows late, since macOS offers to quit
+ * Meldow after that grant. The file service explains itself and can be declined
+ * there, so nothing waits behind it. */
 const PERMS: Array<{ id: PermissionId; label: MessageKey; desc: MessageKey }> = [
-  { id: 'accessibility', label: '辅助功能', desc: '允许组内设备用键鼠操作本机' },
-  { id: 'input', label: '输入监控', desc: '用本机键鼠控制组内其他设备' },
   { id: 'network', label: '本地网络', desc: '用于发现和连接局域网设备' },
+  { id: 'audio', label: '系统音频录制', desc: '将这台 Mac 的系统声音转发到音频出口' },
+  { id: 'accessibility', label: '键鼠控制', desc: '在这台 Mac 和组内设备之间共用键鼠' },
   { id: 'screen', label: '屏幕录制', desc: '将这台 Mac 的桌面扩展到 Windows 电脑' },
   { id: 'files', label: '文件提供服务', desc: '接收从组内设备粘贴或拖入的文件' },
-  { id: 'audio', label: '系统音频录制', desc: '将这台 Mac 的系统声音转发到音频出口' },
 ];
+const ORDER = PERMS.map(p => p.id);
 
 // macOS only: Windows onboarding has no permissions page, launch at login is in Settings.
 function initialLaunch(status: LaunchAtLoginStatus | null): boolean | null {
@@ -43,6 +48,9 @@ export function OnboardingPermissions({ preferences, perms, onGrant, onOpenSetti
     void agent.query('fileProvider', api.fileProviderStatus).catch(() => {});
   }, []);
   const grant = useGrant(onGrant, onOpenSettings);
+  const guide = useGuidedGrants(ORDER, perms, grant);
+  const describe = (p: (typeof PERMS)[number]) => guide.step?.id !== p.id || p.id === 'files' ? permissionProblem(p.id, perms[p.id]) ?? tr(p.desc)
+    : guide.step.alert ? tr('在弹出的系统提示里点「允许」') : tr('按系统设置旁边的小窗操作，完成后会自动回到 Meldow');
   const done = PERMS.every(p => ['granted', 'not_required', 'unsupported'].includes(perms[p.id]));
   const [ask, setAsk] = useState(false);
   const [launch, setLaunch] = useState(() => initialLaunch(preferences.launchStatus));
@@ -95,18 +103,18 @@ export function OnboardingPermissions({ preferences, perms, onGrant, onOpenSetti
             </PermissionRow>
             {/* A row is left out when this Mac or this build gives it nothing to act on. */}
             {PERMS.filter(p => perms[p.id] !== 'not_required' && perms[p.id] !== 'unsupported').map(p => (
-              <PermissionRow key={p.id} className="ob-perms__row" label={tr(p.label)} description={p.id === 'input' && perms.accessibility === 'granted' && perms.input === 'granted' ? tr('辅助功能已包含输入监控，无需重复授权')
-                : awaitsReopen(p.id, perms[p.id], grant) ? tr('在系统设置中允许 Meldow 录制屏幕，然后按系统提示重新打开 Meldow。') : tr(p.desc)}>
-                <PermissionControl id={p.id} state={perms[p.id]} grant={grant}/>
+              <PermissionRow key={p.id} className="ob-perms__row" aria-current={guide.step?.id === p.id ? 'step' : undefined} label={tr(p.label)} description={describe(p)}>
+                <PermissionControl id={p.id} state={perms[p.id]} grant={{ ...grant, grant: async id => guide.single(id) }} quiet/>
               </PermissionRow>
             ))}
           </Group>
         </div>
       </div>
       <footer className="ob-foot ob-in" style={{ '--d': '.15s' } as CSSProperties}>
-        {!done
-          ? <Button variant="ghost" size="sm" className="ob-link" disabled={saving} onClick={() => setAsk(true)}>{tr('跳过')}</Button>
-          : <p className="ob-done" role="status"><Icon name="check-circle" />{tr('已全部授权')}</p>}
+        {!done ? <>
+          <Button variant="ghost" size="sm" className="ob-link" disabled={saving} onClick={() => setAsk(true)}>{tr('跳过')}</Button>
+          {guide.available && <Button variant="accent" className="ob-next" disabled={saving} onClick={guide.start}>{guide.started ? tr('继续授权') : tr('开始授权')}</Button>}
+        </> : <p className="ob-done" role="status"><Icon name="check-circle" />{tr('已全部授权')}</p>}
       </footer>
       <Dialog
         {...containedProps} className="ob-skip-dialog" open={ask} onOpenChange={setAsk} container={container} size={360}

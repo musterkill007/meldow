@@ -105,6 +105,8 @@ pub fn owns_cursor_hide() -> bool {
 /// macOS 的 Caps Lock 状态与输入法（诊断、实机测试程序使用）。
 #[cfg(target_os = "macos")]
 pub use macos::capslock::diag as mac_caps;
+#[cfg(target_os = "macos")]
+pub use macos::{ControlAccess, control_access, request_control_access};
 
 #[derive(Debug, thiserror::Error)]
 pub enum InputError {

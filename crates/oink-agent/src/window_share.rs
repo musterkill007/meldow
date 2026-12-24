@@ -18,7 +18,7 @@ use crate::{
 use layout_restore::LayoutGuard;
 use oink_foundation::{DeviceId, input::MouseButton, session::Boot, window_share::*};
 use oink_network::link::{ModuleEvent, ModulePort};
-pub(crate) use request::recording_allowed;
+pub(crate) use request::recording;
 use screen::ExtendedScreen;
 use snapshot::Snapshot;
 use std::{
@@ -623,7 +623,10 @@ impl Owner {
         // the Mac's screens, and its capture could not start anyway. A viewer's
         // request is checked after its grant, in the task below.
         if !viewer_initiated {
-            request::verify_local_source().map_err(unavailable)?;
+            tokio::task::spawn_blocking(request::verify_local_source)
+                .await
+                .map_err(|e| unavailable(e.to_string()))?
+                .map_err(unavailable)?;
         }
         let id = match request_id {
             Some(id) => id,

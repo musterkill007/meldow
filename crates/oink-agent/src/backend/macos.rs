@@ -226,9 +226,7 @@ define_class!(
             }
             if let Ok(node) = super::node()
                 && let Ok(view) = node.device_cards() {
-                let system = objc2_foundation::NSLocale::preferredLanguages().firstObject().map_or_else(String::new, |s|s.to_string());
-                let language = node.ui_preferences().map(|p|p.ui_language).unwrap_or(crate::config::UiLanguage::Auto).resolve(&system);
-                let model = crate::native_controls::model(&view, language);
+                let model = crate::native_controls::model(&view, node.interface_language());
                 let menu = crate::native_controls::macos::Menu::new(&model, |id| {
                     let id = id.to_owned();
                     std::thread::spawn(move || {

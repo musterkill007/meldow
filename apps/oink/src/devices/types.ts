@@ -6,7 +6,7 @@ export type ScreenState = 'shared' | 'disabled' | 'unknown' | 'fault';
 export type GameMode = 'auto' | 'on' | 'off';
 export type KeyboardState = 'shared' | 'local' | 'disabled' | 'fault' | 'unknown';
 /** A permission the device row and its menu can ask for on this computer. */
-export type DevicePermission = 'input_monitoring' | 'microphone' | 'audio_capture';
+export type DevicePermission = 'accessibility' | 'microphone' | 'audio_capture';
 export interface SpeakerState {
     activity?: import('../api/cards').SpeakerCard['activity'];
     /** Configured role survives a capture/playback fault icon. */

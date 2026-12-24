@@ -21,8 +21,8 @@ beforeEach(() => {
 afterEach(cleanup);
 const cases = [
   { kind: 'accessibility', patch: { accessibilityMissing: true }, target: '.dev__accessibility' },
-  { kind: 'input_monitoring', patch: { inputPermissionMissing: true }, target: '.dev-ico' },
-  { kind: 'input_monitoring', patch: { inputPermissionMissing: true }, target: '.dev-ico:nth-child(2)' },
+  { kind: 'accessibility', patch: { inputPermissionMissing: true }, target: '.dev-ico' },
+  { kind: 'accessibility', patch: { inputPermissionMissing: true }, target: '.dev-ico:nth-child(2)' },
   { kind: 'permissions', patch: { actionability: { mouse: 'open_permissions' } }, target: '.dev-ico' },
   { kind: 'permissions', patch: { actionability: { keyboard: 'open_permissions' } }, target: '.dev-ico:nth-child(2)' },
   { kind: 'permissions', patch: { mouse: 'fault' }, target: '.dev-ico' },
@@ -62,7 +62,7 @@ it.each([true, false])('input-device menus use the shared hint for both permissi
   const inputs = await screen.findByRole('menuitem', { name: 'Input devices' });
   inputs.focus(); fireEvent.keyDown(inputs, { key: 'ArrowRight' });
   await screen.findByText('Microphone');
-  for (const [index, kind] of ['input_monitoring', 'input_monitoring'].entries()) {
+  for (const [index, kind] of ['accessibility', 'accessibility'].entries()) {
     expect(vi.mocked(PermissionHint).mock.calls.some(([props]) => props.kind === kind && props.local === local)).toBe(true);
     const control = document.querySelectorAll('.devmenu__permission')[index];
     fireEvent.pointerEnter(control, { pointerType: 'mouse' });

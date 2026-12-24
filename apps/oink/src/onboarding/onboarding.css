@@ -116,6 +116,15 @@
 .ob-perms .setp__note { text-align: end; text-wrap: balance; overflow-wrap: anywhere; line-height: 1.4; }
 .ob-perms .ob-sub { margin-bottom: 16px; }
 .ob-perms__row .ok-btn { --_h: 28px; font-size: 12.5px; }
+/* The permission the person is dealing with. The inset keeps the mark clear of
+   the rounded corners of the card. */
+.ob-perms__row[aria-current] { position: relative; isolation: isolate; }
+.ob-perms__row[aria-current]::before {
+  content: ''; position: absolute; inset: 3px 5px; z-index: -1;
+  border-radius: calc(var(--ok-r-4) - 5px); corner-shape: var(--ok-corner); --ok-shape: var(--ok-corner);
+  background: color-mix(in srgb, var(--ok-accent) 11%, transparent);
+}
+.ob-perms__row[aria-current] .ok-row__desc { color: var(--ok-accent-text); font-weight: 500; }
 /* Permission actions size to their label and share the page's small button height
    (Skip); Settings keeps its fixed width. */
 .ob-perms .ok-btn.permission-button { --_h: var(--ok-h-sm); width: auto; padding: 0 calc(var(--_h) * .48); font-size: 13px; }

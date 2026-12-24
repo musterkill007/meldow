@@ -20,11 +20,11 @@ beforeAll(() => {
 beforeEach(() => { setLanguage('en'); vi.clearAllMocks(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 const disabled: LaunchAtLoginStatus = { state: 'disabled', problem: null, configured: false };
-const missing = { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'unsupported', audio: 'not_required', screen: 'not_required' } as const;
-const granted = { ...missing, accessibility: 'granted', input: 'granted' } as const;
+const missing = { accessibility: 'not_granted', network: 'not_required', files: 'unsupported', audio: 'not_required', screen: 'not_required' } as const;
+const granted = { ...missing, accessibility: 'granted' } as const;
 function fixture(status: LaunchAtLoginStatus|null = disabled) {
   const preferences = { launchStatus: status, confirmLaunchAtLogin: vi.fn().mockResolvedValue(undefined) } as unknown as PrefsApi;
-  const props = { preferences, perms: missing as Record<PermissionId, PermState>, onGrant: vi.fn(), onDone: vi.fn(), container: null, leaving: false };
+  const props = { preferences, perms: missing as Record<PermissionId, PermState>, onGrant: vi.fn(), onOpenSettings: vi.fn(), onDone: vi.fn(), container: null, leaving: false };
   const view = () => <OinkProvider defaultMotion="reduced"><OnboardingPermissions {...props}/></OinkProvider>;
   return { props, view, save: vi.mocked(preferences.confirmLaunchAtLogin) };
 }
@@ -48,7 +48,7 @@ it('puts the macOS switch first in the shared permission list and applies only o
   expect(toggle.checked).toBe(true);
   expect(document.querySelectorAll('.ob-perms__card')).toHaveLength(1);
   const rows = document.querySelectorAll('.ob-perms__card > .permission-row');
-  expect([...rows].map(row => row.querySelector('.ok-row__label')?.textContent)).toEqual(['Launch at login', 'Accessibility', 'Input Monitoring']);
+  expect([...rows].map(row => row.querySelector('.ok-row__label')?.textContent)).toEqual(['Launch at login', 'Keyboard and mouse control']);
   expect(rows[0].contains(toggle)).toBe(true);
   expect(rows[0].querySelector('.ok-row__desc')?.textContent).toBe('Starts Meldow in the background at startup');
   fireEvent.click(toggle);
@@ -107,7 +107,6 @@ it.each([false,true])('excludes the first login row (on=%s) from grant completio
   expect(save).not.toHaveBeenCalled();
   props.perms = granted; rerender(view());
   expect(screen.getByText('All permissions granted')).toBeTruthy();
-  expect(screen.getByText('Accessibility already allows Input Monitoring. No additional permission is needed.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
   // Editing the switch neither restarts nor cancels the grant-completion timer.
@@ -193,23 +192,102 @@ it('reads the actual state if the initial status has not arrived', async () => {
   read.mockRestore();
 });
 
-it('offers Screen Recording for the extended display, waits for it and says what is left after the request', async () => {
+const row = (label: string) => [...document.querySelectorAll<HTMLElement>('.ob-perms__card > .permission-row')]
+  .find(candidate => candidate.querySelector('.ok-row__label')?.textContent === label)!;
+const description = (label: string) => row(label).querySelector('.ok-row__desc')?.textContent;
+const current = () => document.querySelector('.ob-perms__card > [aria-current="step"] .ok-row__label')?.textContent;
+const fresh = { network: 'not_determined', audio: 'not_determined', accessibility: 'not_granted', files: 'unsupported', screen: 'not_granted' } as const;
+
+it('waits for Screen Recording, which the extended display needs', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { view, props } = fixture(); props.perms = { ...granted, screen: 'not_granted' };
   const { rerender } = render(view());
-  const row = () => [...document.querySelectorAll<HTMLElement>('.ob-perms__card > .permission-row')]
-    .find(candidate => candidate.querySelector('.ok-row__label')?.textContent === 'Screen Recording')!;
-  expect(row().querySelector('.ok-row__desc')?.textContent).toBe('Extend this Mac’s desktop to a Windows PC');
+  expect(description('Screen Recording')).toBe('Extend this Mac’s desktop to a Windows PC');
   // Every listed grant counts: the page does not move on while this one is open.
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(props.onDone).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy();
-  fireEvent.click(within(row()).getByRole('button', { name: 'Grant permission' }));
-  await waitFor(() => expect(props.onGrant).toHaveBeenCalledExactlyOnceWith('screen'));
-  // macOS applies the grant only to a Meldow started after it.
-  await waitFor(() => expect(row().querySelector('.ok-row__desc')?.textContent)
-    .toBe('Allow Meldow to record the screen in System Settings, then reopen Meldow when macOS asks.'));
   props.perms = { ...granted, screen: 'granted' }; rerender(view());
-  expect(row().querySelector('.ok-row__desc')?.textContent).toBe('Extend this Mac’s desktop to a Windows PC');
   expect(screen.getByText('All permissions granted')).toBeTruthy();
+});
+
+it('leads from one permission to the next after a single click', async () => {
+  const { view, props } = fixture(); props.perms = fresh;
+  const { rerender } = render(view());
+  const set = async (change: Partial<Record<PermissionId, PermState>>) => {
+    props.perms = { ...props.perms, ...change };
+    await act(async () => { rerender(view()); });
+  };
+  const asked = () => props.onGrant.mock.calls.map(([id]) => id);
+  expect([...document.querySelectorAll('.ob-perms__card .ok-row__label')].map(label => label.textContent))
+    .toEqual(['Launch at login', 'Local Network', 'System Audio Recording', 'Keyboard and mouse control', 'Screen Recording']);
+  expect(current()).toBeUndefined();
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start' })); });
+  expect(asked()).toEqual(['network']);
+  expect(current()).toBe('Local Network');
+  expect(description('Local Network')).toBe('Click Allow in the macOS prompt');
+  // Meldow comes back to the front when nothing follows a grant at once, so no
+  // step waits for a timer.
+  await set({ network: 'granted' });
+  expect(asked()).toEqual(['network', 'audio']);
+  expect(description('Local Network')).toBe('Used to discover and connect to peers on the local network');
+  // A refusal is an answer. The sequence does not argue with it.
+  await set({ audio: 'denied' });
+  expect(asked()).toEqual(['network', 'audio', 'accessibility']);
+  expect(description('Keyboard and mouse control')).toBe('Follow the small window next to System Settings. Meldow comes back when you are done.');
+  await set({ accessibility: 'granted' });
+  expect(asked()).toEqual(['network', 'audio', 'accessibility', 'screen']);
+  await set({ screen: 'granted' });
+  expect(current()).toBeUndefined();
+  expect(props.onOpenSettings).not.toHaveBeenCalled();
+
+  // Only System Settings can take the refusal back.
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue' })); });
+  expect(props.onOpenSettings).toHaveBeenCalledExactlyOnceWith('audio');
+  expect(description('System Audio Recording')).toBe('Follow the small window next to System Settings. Meldow comes back when you are done.');
+  await set({ audio: 'granted' });
+  expect(screen.getByText('All permissions granted')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+});
+
+it('goes on after an alert whose answer stays unknown, but not while the alert is open', async () => {
+  vi.useFakeTimers();
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  const { view, props } = fixture(); props.perms = { ...fresh, audio: 'not_required' };
+  render(view());
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start' })); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(current()).toBe('Local Network');
+  focus.mockReturnValue(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
+  expect(current()).toBe('Local Network');
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(current()).toBe('Keyboard and mouse control');
+  // System Settings takes as long as the person needs.
+  await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+  expect(current()).toBe('Keyboard and mouse control');
+  expect(props.onGrant.mock.calls).toEqual([['network'], ['accessibility']]);
+  // The main button shows the way again.
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue' })); });
+  expect(props.onOpenSettings).toHaveBeenCalledExactlyOnceWith('accessibility');
+  focus.mockRestore();
+});
+
+it('asks for one permission only when its own button is used', async () => {
+  const { view, props } = fixture(); props.perms = fresh;
+  const { rerender } = render(view());
+  await act(async () => { fireEvent.click(within(row('Keyboard and mouse control')).getByRole('button', { name: 'Grant permission' })); });
+  expect(current()).toBe('Keyboard and mouse control');
+  props.perms = { ...fresh, accessibility: 'granted' };
+  await act(async () => { rerender(view()); });
+  expect(current()).toBeUndefined();
+  expect(props.onGrant.mock.calls).toEqual([['accessibility']]);
+  expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
+});
+
+it('offers no start when no click can help', () => {
+  const { view, props } = fixture(); props.perms = { ...granted, accessibility: 'restart_required' };
+  render(view());
+  expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
 });

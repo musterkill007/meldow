@@ -28,7 +28,7 @@ function fixture(extras: Partial<OnboardingProps> = {}) {
   const actions = { accept: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined), dismiss: vi.fn(), exited: vi.fn(), connect: vi.fn(), refresh: vi.fn(), setInput: vi.fn(), submit: vi.fn(), search: vi.fn(), pairFound: vi.fn() };
   const props: OnboardingProps = {
     platform: 'win', pairing: { requests: [], nearby: [], dialog: { open: false, mode: 'manual', session: null, key: 0 }, actions, defaultPort: 47570 } as unknown as Pairing,
-    perms: { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'denied', audio: 'not_determined', screen: 'not_required' },
+    perms: { accessibility: 'not_granted', network: 'not_required', files: 'denied', audio: 'not_determined', screen: 'not_required' },
     onGrant: vi.fn(), onOpenSettings: vi.fn(), container: null, onSkip: vi.fn(), onFinish: vi.fn(), leaving: false, connected: false, version: '0.1.0-beta.1',
     preferences: { launchStatus: {state:'disabled',problem:null,configured:false}, confirmLaunchAtLogin: vi.fn().mockResolvedValue(undefined), ready: true,
       report: {configured:true, delivery_disabled:false, consent:{choice:'unasked', policy_version:3, generation:0}},
@@ -176,7 +176,7 @@ it('omits inapplicable permissions and reuses the request then Settings grant fl
   const { props, view } = fixture({ platform: 'mac' }); render(view()); await next();
   await screen.findByText('Grant the required permissions');
   expect(screen.queryByText('Local Network')).toBeNull();
-  const grant = screen.getAllByRole('button', { name: 'Grant permission' })[0];
+  const grant = screen.getByText('Keyboard and mouse control').closest('.permission-row')!.querySelector('button')!;
   fireEvent.click(grant); await waitFor(() => expect(props.onGrant).toHaveBeenCalledWith('accessibility'));
   fireEvent.click(await screen.findByRole('button', { name: 'Open Settings' }));
   expect(props.onOpenSettings).toHaveBeenCalledWith('accessibility');
@@ -201,7 +201,7 @@ it.each(['en', 'zh-Hans'] as const)('granting audio permission does not turn on 
 });
 
 it('confirms login when grants are ready and skips Connect when already connected', async () => {
-  const { props, view } = fixture({ platform: 'mac', connected: true, perms: { accessibility: 'granted', input: 'granted', network: 'not_required', files: 'unsupported', audio: 'granted', screen: 'granted' } });
+  const { props, view } = fixture({ platform: 'mac', connected: true, perms: { accessibility: 'granted', network: 'not_required', files: 'unsupported', audio: 'granted', screen: 'granted' } });
   render(view()); await next(); await screen.findByText('Help us improve Meldow'); await next();
   expect(props.preferences.confirmLaunchAtLogin).toHaveBeenCalledWith(true);
   await waitFor(() => expect(props.onFinish).toHaveBeenCalledTimes(1));

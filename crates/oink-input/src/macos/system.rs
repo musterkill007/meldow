@@ -7,14 +7,21 @@ use std::time::{Duration, Instant};
 
 use objc2_app_kit::NSEvent;
 use objc2_core_foundation::{
-    CFBoolean, CFNumber, CFPreferencesAppSynchronize, CFPreferencesCopyAppValue, CFString, CFType,
+    CFBoolean, CFDictionary, CFNumber, CFPreferencesAppSynchronize, CFPreferencesCopyAppValue, CFString, CFType,
     kCFPreferencesAnyApplication,
 };
 use oink_foundation::input::{FeelProfile, InputPermissions, PermissionState};
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
+    static kAXTrustedCheckOptionPrompt: &'static CFString;
     fn AXIsProcessTrusted() -> u8;
+    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightPostEventAccess() -> bool;
 }
 
 #[link(name = "Carbon", kind = "framework")]
@@ -85,9 +92,85 @@ fn recent_secure_input(sample: Option<(Instant, bool)>, now: Instant) -> bool {
     sample.is_some_and(|(at, enabled)| enabled && now.saturating_duration_since(at) < Duration::from_secs(1))
 }
 
+/// Which apps Meldow may control.
+///
+/// From macOS 27.3 the person can allow it for chosen apps only. That is not
+/// enough: macOS then drops every posted event and refuses the event taps.
+/// `AXIsProcessTrusted` is true all the same, so ask about every app as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlAccess {
+    None,
+    ChosenApps,
+    AllApps,
+}
+
+/// Read-only: this never requests access or shows a prompt.
+pub fn control_access() -> ControlAccess {
+    control_access_from(
+        // SAFETY: 无参数的查询函数。
+        || unsafe { AXIsProcessTrusted() } != 0,
+        || all_apps_option().map(|(target, all)| trusted(&[target], &[all])),
+        // SAFETY: 无参数的查询函数。
+        || unsafe { CGPreflightPostEventAccess() },
+    )
+}
+
+/// `all_apps` answers `None` where macOS knows no access to chosen apps only.
+///
+/// `ChosenApps` stops the sharing of keyboard and mouse. It therefore takes a
+/// second refusal, so that one wrong answer cannot stop a Mac that works.
+/// `posting` alone would not do: macOS keeps the first answer for a process.
+fn control_access_from(
+    any: impl FnOnce() -> bool,
+    all_apps: impl FnOnce() -> Option<bool>,
+    posting: impl FnOnce() -> bool,
+) -> ControlAccess {
+    if !any() {
+        ControlAccess::None
+    } else if all_apps().unwrap_or(true) || posting() {
+        ControlAccess::AllApps
+    } else {
+        ControlAccess::ChosenApps
+    }
+}
+
+/// Asks macOS to offer Meldow in its list of apps that may control this Mac.
+/// Before macOS 27.3 it shows an alert as well.
+pub fn request_control_access() {
+    // SAFETY: Reads a constant of ApplicationServices.
+    let prompt = unsafe { kAXTrustedCheckOptionPrompt };
+    let yes: &CFType = CFBoolean::new(true);
+    match all_apps_option() {
+        Some((target, all)) => trusted(&[prompt, target], &[yes, all]),
+        None => trusted(&[prompt], &[yes]),
+    };
+}
+
+/// The option that asks about every app, new in macOS 27.3 and missing in the
+/// SDK of the build.
+fn all_apps_option() -> Option<(&'static CFString, &'static CFString)> {
+    let constant = |name: &CStr| {
+        let slot = find_symbol(name).cast::<*const CFString>();
+        // SAFETY: The symbol is an exported `CFStringRef` constant. It stays
+        // valid as long as its framework, which this process links.
+        unsafe { slot.as_ref().and_then(|string| string.as_ref()) }
+    };
+    Some((
+        constant(c"kAXTrustedCheckOptionTargetBundleIdentifier")?,
+        constant(c"kAXTrustedCheckTargetAllApplications")?,
+    ))
+}
+
+fn trusted(options: &[&CFString], values: &[&CFType]) -> bool {
+    let options = CFDictionary::<CFString, CFType>::from_slices(options, values);
+    let options: *const CFDictionary<CFString, CFType> = &*options;
+    // SAFETY: A valid dictionary that lives through the call.
+    unsafe { AXIsProcessTrustedWithOptions(options.cast()) != 0 }
+}
+
 pub(crate) fn permissions() -> InputPermissions {
-    // SAFETY: 无参数的查询函数。
-    let ax = unsafe { AXIsProcessTrusted() } != 0;
+    let control = control_access();
+    let ax = control == ControlAccess::AllApps;
     // Use the public process preflight, available since macOS 10.15. The
     // audit-token variant is absent on macOS 14.7 despite the SDK annotation;
     // on macOS 26 its check-by-token TCC path also rejects our unentitled
@@ -100,15 +183,16 @@ pub(crate) fn permissions() -> InputPermissions {
     // while tcc_authorization_preflight(PostEvent/ListenEvent) stays Unknown.
     // That private self-query is not equivalent to the input-service preflights;
     // using it as a veto hides valid grants even after restarting/re-adding the app.
-    static LAST: Mutex<Option<(bool, u32)>> = Mutex::new(None);
+    static LAST: Mutex<Option<(ControlAccess, u32)>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if last.as_ref() != Some(&(ax, listen)) {
+    if last.as_ref() != Some(&(control, listen)) {
         tracing::info!(
             ax_trusted = ax,
+            chosen_apps_only = control == ControlAccess::ChosenApps,
             iohid_listen = listen,
             "input permission preflights changed"
         );
-        *last = Some((ax, listen));
+        *last = Some((control, listen));
     }
     drop(last);
     input_permissions(ax, listen, secure_input_active())
@@ -390,6 +474,34 @@ mod thread_tests {
             input_permissions(true, K_IOHID_ACCESS_TYPE_GRANTED, false).input_monitoring,
             PermissionState::Granted
         );
+    }
+
+    #[test]
+    fn access_to_chosen_apps_only_is_not_the_permission_to_control_this_mac() {
+        use super::*;
+        let unasked = || -> bool { panic!("nothing left to ask") };
+        // Before macOS 27.3 there is only one kind of access.
+        assert_eq!(control_access_from(|| true, || None, unasked), ControlAccess::AllApps);
+        assert_eq!(
+            control_access_from(|| true, || Some(true), unasked),
+            ControlAccess::AllApps
+        );
+        // The plain query is true here although no event would arrive.
+        assert_eq!(
+            control_access_from(|| true, || Some(false), || false),
+            ControlAccess::ChosenApps
+        );
+        // Events arrive, so the sharing goes on.
+        assert_eq!(
+            control_access_from(|| true, || Some(false), || true),
+            ControlAccess::AllApps
+        );
+        assert_eq!(
+            control_access_from(|| false, || Some(unasked()), unasked),
+            ControlAccess::None
+        );
+        // Read-only on every system: this test process may or may not be allowed.
+        assert_eq!(control_access(), control_access());
     }
 
     #[test]

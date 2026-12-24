@@ -106,7 +106,7 @@ impl Node {
             let kind = if muted { 7 } else { 8 };
             let request = Notification {
                 level: NotificationLevel::Info,
-                title: copy(self.notification_language(), kind).into(),
+                title: copy(self.interface_language(), kind).into(),
                 description: String::new(),
                 persistent: false,
                 screen: None,
@@ -358,7 +358,7 @@ impl Node {
         let toast = Toast {
             title: request.title,
             description: request.description,
-            undo: action.map(|_| copy(self.notification_language(), 0).into()),
+            undo: action.map(|_| copy(self.interface_language(), 0).into()),
             persistent: request.persistent,
             scale: notification::scale_for(&display),
             display,
@@ -432,7 +432,8 @@ impl Node {
             self.complete_notification_origin(origin, false);
         }
     }
-    fn notification_language(&self) -> crate::config::UiLanguage {
+    /// The language of everything this process shows itself.
+    pub(crate) fn interface_language(&self) -> crate::config::UiLanguage {
         self.settings().ui_language.resolve(&system_language())
     }
     fn notification_click(&self, click: Click) {
@@ -626,7 +627,7 @@ impl Node {
                 else {
                     return;
                 };
-                let language = self.notification_language();
+                let language = self.interface_language();
                 if kind > 0 {
                     title = copy(language, kind).into();
                 }
@@ -743,8 +744,8 @@ impl Node {
             } else {
                 NotificationLevel::Notice
             },
-            title: copy(self.notification_language(), notice).into(),
-            description: disable_hint(self.notification_language(), notice, cfg!(target_os = "macos")),
+            title: copy(self.interface_language(), notice).into(),
+            description: disable_hint(self.interface_language(), notice, cfg!(target_os = "macos")),
             screen: None,
             persistent: matches!(notice, 4 | 5),
         };

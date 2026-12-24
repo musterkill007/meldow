@@ -140,9 +140,9 @@ it.each(['self','online'] as const)('permission actions stay on the owning devic
   if(group==='self') {
     expect(screen.getByRole('radio',{name:'Send'}).getAttribute('disabled')).not.toBeNull();
     expect(screen.getByRole('radio',{name:'Receive'}).getAttribute('disabled')).toBeNull();
-    const inputGrant=screen.getAllByRole('button',{name:'Input Monitoring permission missing, grant access'});
+    const inputGrant=screen.getAllByRole('button',{name:'Keyboard and mouse control permission missing, grant access'});
     fireEvent.click(inputGrant[0]);
-    expect(grant).toHaveBeenCalledWith('remote','input_monitoring');
+    expect(grant).toHaveBeenCalledWith('remote','accessibility');
   } else {
     expect(screen.queryByRole('button',{name:/permission missing, grant access/})).toBeNull();
     expect(grant).not.toHaveBeenCalled();

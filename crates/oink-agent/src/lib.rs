@@ -32,6 +32,8 @@ pub mod layout_sync;
 pub mod logs;
 
 pub mod node;
+#[cfg(target_os = "macos")]
+mod permission_guide;
 pub mod prelogin;
 mod projection;
 pub mod remote;

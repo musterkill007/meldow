@@ -4,11 +4,10 @@ import { tr, trNodes } from '../i18n';
 import type { MessageKey } from '../i18n/catalog';
 import './permissionHint.css';
 
-export type PermissionHintKind = 'accessibility' | 'input_monitoring' | 'microphone' | 'audio_capture' | 'virtual_microphone' | 'permissions';
+export type PermissionHintKind = 'accessibility' | 'microphone' | 'audio_capture' | 'virtual_microphone' | 'permissions';
 const copy: Record<PermissionHintKind, { local: MessageKey; remote: MessageKey }> = {
   permissions: { local: '权限设置：{0}', remote: '权限设置' },
-  accessibility: { local: '缺少辅助功能权限，{0}', remote: '缺少辅助功能权限' },
-  input_monitoring: { local: '缺少输入监控权限，{0}', remote: '缺少输入监控权限' },
+  accessibility: { local: '缺少键鼠控制权限，{0}', remote: '缺少键鼠控制权限' },
   microphone: { local: '缺少麦克风权限，{0}', remote: '缺少麦克风权限' },
   audio_capture: { local: '缺少系统音频录制权限，{0}', remote: '缺少系统音频录制权限' },
   virtual_microphone: { local: '不可用，请安装虚拟麦克风，{0}', remote: '缺少虚拟麦克风' },

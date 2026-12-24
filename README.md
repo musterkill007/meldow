@@ -24,7 +24,7 @@ Download the latest version from the [releases page](https://github.com/musterki
 ## Set up a workspace
 
 1. **Create a device group.** Find a computer on the local network or enter its IP address. Check the device and its group, then enter the six-digit pairing code when prompted. Repeat for each trusted computer. Group members can control this computer. Connections are authenticated and encrypted.
-2. **Choose what to share.** Choose which devices share their keyboard, mouse and clipboard. On macOS, review each permission prompt for this build, including Accessibility, Input Monitoring and screen recording as needed. See the [privacy notice](PRIVACY.md).
+2. **Choose what to share.** Choose which devices share their keyboard, mouse and clipboard. On macOS, Meldow leads you through the permissions it needs, including keyboard and mouse control, system audio recording and screen recording. See the [privacy notice](PRIVACY.md).
 3. **Arrange displays.** Drag displays to match your desk. Check the edge guides, then move the pointer across a shared edge to switch computers. Changes are saved to the active layout. Create separate layouts for different desks. If the emergency shortcut is enabled, hold Esc for five seconds to pause sharing across the group.
 4. **Move content and audio.** Copy or drag text, images and files into supported apps. Choose a group audio output and send audio from several devices to it. Select the audio quality and configure microphone sharing separately.
 

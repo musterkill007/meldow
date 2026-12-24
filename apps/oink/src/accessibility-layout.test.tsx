@@ -64,7 +64,7 @@ it('removes every remote AX-missing screen from rendering and selection, then re
   const {container}=render(<App/>);
   await backend.harness!.settle();
   expect(container.querySelectorAll('.scr:not(.scr--group)')).toHaveLength(1);
-  expect(screen.getByRole('img',{name:'Accessibility permission missing'})).toBeDefined();
+  expect(screen.getByRole('img',{name:'Keyboard and mouse control permission missing'})).toBeDefined();
   await act(async()=>{fireEvent.click(container.querySelector(`[data-ctx="device:${B}"] .dev__hit`)!);});
   expect(container.querySelector('.scr[data-selected]')).toBeNull();
   expect(backend.harness!.fixture.state().snapshot).toEqual(before);
@@ -82,7 +82,7 @@ it('requests local Accessibility and then opens its Settings pane through the ex
   const {container}=render(<App/>);
   await backend.harness!.settle();
   expect(container.querySelectorAll('.scr:not(.scr--group)')).toHaveLength(2);
-  const icon=()=>screen.getByRole('button',{name:'Accessibility permission missing, grant access'});
+  const icon=()=>screen.getByRole('button',{name:'Keyboard and mouse control permission missing, grant access'});
   await act(async()=>{fireEvent.click(icon());});
   expect(backend.harness!.of('request_permission').map(r=>r.params)).toEqual([{kind:'accessibility'}]);
   await act(async()=>{fireEvent.click(icon());});

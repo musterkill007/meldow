@@ -361,44 +361,61 @@ fn permission_settings_target(kind: PermissionKind, os: Os, macos_major: i64) ->
     }
 }
 
-// A current-access Boolean does not report whether an authorization alert was
-// presented. In particular AX is asynchronous and IOHID's false can accompany
-// its Settings alert. Never open Settings alongside those possible dialogs.
+// Only for permissions whose alert can give the grant at once. A current-access
+// Boolean does not report whether that alert was presented, so never open
+// Settings alongside a possible dialog.
 #[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy)]
 enum PermissionRequestOutcome {
     Granted,
     MayPrompt,
-    /// The request cannot lead the person to the switch. Screen recording is
-    /// the case: its alert appears for the first request only, a later one
-    /// shows nothing, and the result never says which of the two happened.
-    NeedsSettings,
     Unavailable,
 }
 
 #[cfg(any(target_os = "macos", test))]
 fn permission_request_action(
-    kind: PermissionKind,
     before: PermissionState,
     request: impl FnOnce() -> PermissionRequestOutcome,
     open_settings: impl FnOnce() -> ApiResult<()>,
 ) -> ApiResult<()> {
     match request() {
         PermissionRequestOutcome::Granted => Ok(()),
-        PermissionRequestOutcome::NeedsSettings | PermissionRequestOutcome::Unavailable => open_settings(),
-        PermissionRequestOutcome::MayPrompt
-            if before == PermissionState::Denied
-                && matches!(
-                    kind,
-                    PermissionKind::LocalNetwork | PermissionKind::AudioCapture | PermissionKind::Microphone
-                ) =>
-        {
+        PermissionRequestOutcome::Unavailable => open_settings(),
+        PermissionRequestOutcome::MayPrompt if before == PermissionState::Denied => {
             // A prior, observed decision cannot be re-prompted by these APIs.
             // A denial resulting from THIS request must not take this branch.
             open_settings()
         }
         PermissionRequestOutcome::MayPrompt => Ok(()),
     }
+}
+
+/// Looks at one permission again. Unlike [`permission_items`] this can take tens
+/// of milliseconds, and it also knows system audio, which reports on its own.
+#[cfg(target_os = "macos")]
+pub(crate) fn permission_state(node: &Node, kind: PermissionKind) -> PermissionState {
+    if kind == PermissionKind::AudioCapture {
+        return match oink_audio::capture_permission_preflight() {
+            oink_audio::CapturePreflight::Authorized => PermissionState::Granted,
+            oink_audio::CapturePreflight::Denied => PermissionState::Denied,
+            _ => PermissionState::NotDetermined,
+        };
+    }
+    if kind == PermissionKind::ScreenRecording {
+        crate::window_share::recording::refresh();
+    }
+    permission_items(node)
+        .into_iter()
+        .find(|item| item.kind == kind)
+        .map_or(PermissionState::NotDetermined, |item| item.state)
+}
+
+/// Tells the interface and the owners of native resources to look again.
+pub(crate) fn publish_permissions(node: &Node) -> Vec<PermissionItem> {
+    node.refresh_permissions();
+    let items = permission_items(node);
+    node.emit(ApiEvent::Permissions(items.clone()));
+    items
 }
 
 pub(crate) fn permission_items(node: &Node) -> Vec<PermissionItem> {
@@ -445,7 +462,7 @@ pub(crate) fn permission_items(node: &Node) -> Vec<PermissionItem> {
                 }
                 // The preflight never asks, and reports no reason for a refusal.
                 PermissionKind::ScreenRecording if node.inner.native_services => {
-                    if crate::window_share::recording_allowed() {
+                    if crate::window_share::recording::allowed() {
                         PermissionState::Granted
                     } else {
                         PermissionState::NotGranted
@@ -1772,10 +1789,12 @@ impl AgentApi for Node {
     }
 
     fn permissions(&self) -> ApiResult<Vec<PermissionItem>> {
-        self.refresh_permissions();
-        let items = permission_items(self);
-        self.emit(ApiEvent::Permissions(items.clone()));
-        Ok(items)
+        // The other answers are current without asking a new process.
+        #[cfg(target_os = "macos")]
+        if self.inner.native_services {
+            crate::window_share::recording::refresh();
+        }
+        Ok(publish_permissions(self))
     }
 
     fn restart_system(&self) -> ApiResult<()> {
@@ -1822,32 +1841,25 @@ impl AgentApi for Node {
         #[cfg(target_os = "macos")]
         {
             // Run inside oink-backend, the TCC-responsible host, only from Grant.
-            // Opening a privacy pane alone never registers a missing TCC entry.
             if !self.inner.native_services {
                 return Err(ApiError::Unsupported {
                     message: "Native permission requests are unavailable".into(),
                 });
             }
-            let before = if kind == PermissionKind::AudioCapture {
-                match oink_audio::capture_permission_preflight() {
-                    oink_audio::CapturePreflight::Authorized => PermissionState::Granted,
-                    oink_audio::CapturePreflight::Denied => PermissionState::Denied,
-                    _ => PermissionState::NotDetermined,
+            let kind = crate::permission_guide::granted_by(kind);
+            let before = permission_state(self, kind);
+            if !crate::permission_guide::asks_by_itself(kind) {
+                if before == PermissionState::Granted {
+                    publish_permissions(self);
+                    return Ok(());
                 }
-            } else {
-                permission_items(self)
-                    .into_iter()
-                    .find(|p| p.kind == kind)
-                    .map_or(PermissionState::NotDetermined, |p| p.state)
-            };
+                return self.open_permission_settings(kind);
+            }
             permission_request_action(
-                kind,
                 before,
                 || {
                     use PermissionRequestOutcome::*;
                     let granted = match kind {
-                        PermissionKind::Accessibility => mac_permissions::request_accessibility(),
-                        PermissionKind::InputMonitoring => mac_permissions::request_input_monitoring(),
                         PermissionKind::Microphone => {
                             if let Err(error) = oink_audio::microphone::request_permission() {
                                 tracing::warn!(%error, "microphone authorization request unavailable");
@@ -1869,22 +1881,14 @@ impl AgentApi for Node {
                             mac_permissions::request_local_network();
                             mac_permissions::local_network_state() == PermissionState::Granted
                         }
-                        // A display only starts when the preflight agrees, and that can
-                        // take a restart of Meldow after the switch was turned on.
-                        PermissionKind::ScreenRecording => {
-                            mac_permissions::request_screen_recording() && crate::window_share::recording_allowed()
-                        }
                         _ => return Unavailable,
                     };
-                    self.refresh_permissions();
-                    self.emit(ApiEvent::Permissions(permission_items(self)));
+                    publish_permissions(self);
                     if granted {
-                        Granted
-                    } else if kind == PermissionKind::ScreenRecording {
-                        NeedsSettings
-                    } else {
-                        MayPrompt
+                        return Granted;
                     }
+                    crate::permission_guide::await_answer(self, kind, before);
+                    MayPrompt
                 },
                 || self.open_permission_settings(kind),
             )
@@ -1894,11 +1898,29 @@ impl AgentApi for Node {
     }
 
     fn open_permission_settings(&self, kind: PermissionKind) -> ApiResult<()> {
+        #[cfg(target_os = "macos")]
+        let kind = crate::permission_guide::granted_by(kind);
         let (os, major) = local_permission_platform();
         let Some(url) = permission_settings_target(kind, os, major) else {
             return Err(ApiError::Unsupported {
                 message: "本系统没有对应的设置页面".into(),
             });
+        };
+        #[cfg(target_os = "macos")]
+        let r = {
+            if !self.inner.native_services {
+                return Err(ApiError::Unsupported {
+                    message: "Native permission requests are unavailable".into(),
+                });
+            }
+            if crate::permission_guide::must_request_first() {
+                match kind {
+                    PermissionKind::Accessibility => oink_input::request_control_access(),
+                    PermissionKind::ScreenRecording => _ = mac_permissions::request_screen_recording(),
+                    _ => {}
+                }
+            }
+            crate::permission_guide::open(self, kind, url)
         };
         #[cfg(windows)]
         let r = {
@@ -1910,7 +1932,7 @@ impl AgentApi for Node {
                 .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
                 .spawn()
         };
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let r = std::process::Command::new("open").arg(url).spawn();
         r.map(|_| ()).map_err(|e| ApiError::Internal { message: e.to_string() })
     }
@@ -2038,40 +2060,21 @@ pub(crate) fn status_view(node: &Node) -> ApiResult<StatusView> {
     })
 }
 
-/// macOS 键鼠权限的请求（没有现成绑定的系统函数）。
+/// Requests that no crate in use has bindings for.
 #[cfg(target_os = "macos")]
 mod mac_permissions {
-    use std::ffi::c_void;
-
-    use objc2_core_foundation::{CFBoolean, CFDictionary, CFString};
-
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        static kAXTrustedCheckOptionPrompt: &'static CFString;
-        fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
-    }
-
-    #[link(name = "IOKit", kind = "framework")]
-    unsafe extern "C" {
-        fn IOHIDRequestAccess(request: u32) -> bool;
-    }
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGRequestScreenCaptureAccess() -> bool;
     }
-    /// Adds Meldow to the Screen Recording list, switched off, and returns
-    /// whether recording is allowed now. Only the first request of an app
-    /// shows the system's alert.
+    /// Lists Meldow for Screen Recording and returns whether recording is
+    /// allowed now. Before macOS 27.3 the first request also shows an alert.
     pub(super) fn request_screen_recording() -> bool {
         // SAFETY: The call takes no arguments and returns at once.
         unsafe { CGRequestScreenCaptureAccess() }
     }
     unsafe extern "C" {
         fn oink_request_local_network();
-    }
-    pub(super) fn request_input_monitoring() -> bool {
-        // SAFETY: kIOHIDRequestTypeListenEvent from IOHIDLib.h.
-        unsafe { IOHIDRequestAccess(1) }
     }
     pub(super) fn request_local_network() {
         // SAFETY: bridge owns a serialized browser for the backend lifetime.
@@ -2095,16 +2098,6 @@ mod mac_permissions {
             2 => LocalNetworkAccess::Denied,
             _ => return,
         });
-    }
-
-    /// 请求「辅助功能」：未授权时系统弹出提示并把 Oink 加入列表（开关由用户打开）。返回当前是否已授权。
-    pub(super) fn request_accessibility() -> bool {
-        // SAFETY: 读取 ApplicationServices 导出的常量。
-        let key: &CFString = unsafe { kAXTrustedCheckOptionPrompt };
-        let options = CFDictionary::<CFString, CFBoolean>::from_slices(&[key], &[CFBoolean::new(true)]);
-        let ptr: *const CFDictionary<CFString, CFBoolean> = &*options;
-        // SAFETY: options 是有效的 CFDictionary，调用期间保持存活。
-        unsafe { AXIsProcessTrustedWithOptions(ptr.cast()) != 0 }
     }
 }
 
@@ -2198,60 +2191,36 @@ mod permission_tests {
     fn requests_do_not_open_settings_alongside_possible_dialogs() {
         use PermissionRequestOutcome::*;
         use std::cell::RefCell;
-        for kind in [Accessibility, InputMonitoring, LocalNetwork, AudioCapture] {
-            for before in [
-                PermissionState::NotDetermined,
-                PermissionState::Denied,
-                PermissionState::Granted,
-            ] {
-                for outcome in [Granted, MayPrompt, Unavailable] {
-                    let calls = RefCell::new(vec![]);
-                    permission_request_action(
-                        kind,
-                        before,
-                        || {
-                            calls.borrow_mut().push("request");
-                            outcome
-                        },
-                        || {
-                            calls.borrow_mut().push("settings");
-                            Ok(())
-                        },
-                    )
-                    .unwrap();
-                    let fallback = matches!(outcome, Unavailable)
-                        || (matches!(outcome, MayPrompt)
-                            && before == PermissionState::Denied
-                            && matches!(kind, LocalNetwork | AudioCapture));
-                    assert_eq!(
-                        *calls.borrow(),
-                        if fallback {
-                            vec!["request", "settings"]
-                        } else {
-                            vec!["request"]
-                        }
-                    );
-                }
+        for before in [
+            PermissionState::NotDetermined,
+            PermissionState::Denied,
+            PermissionState::Granted,
+        ] {
+            for outcome in [Granted, MayPrompt, Unavailable] {
+                let calls = RefCell::new(vec![]);
+                permission_request_action(
+                    before,
+                    || {
+                        calls.borrow_mut().push("request");
+                        outcome
+                    },
+                    || {
+                        calls.borrow_mut().push("settings");
+                        Ok(())
+                    },
+                )
+                .unwrap();
+                let fallback = matches!(outcome, Unavailable)
+                    || (matches!(outcome, MayPrompt) && before == PermissionState::Denied);
+                assert_eq!(
+                    *calls.borrow(),
+                    if fallback {
+                        vec!["request", "settings"]
+                    } else {
+                        vec!["request"]
+                    }
+                );
             }
-        }
-    }
-
-    #[test]
-    fn a_screen_recording_request_always_ends_in_the_settings_pane() {
-        use PermissionRequestOutcome::*;
-        for (outcome, opened) in [(Granted, false), (NeedsSettings, true)] {
-            let settings = std::cell::Cell::new(false);
-            permission_request_action(
-                ScreenRecording,
-                PermissionState::NotGranted,
-                || outcome,
-                || {
-                    settings.set(true);
-                    Ok(())
-                },
-            )
-            .unwrap();
-            assert_eq!(settings.get(), opened);
         }
     }
 
@@ -2349,7 +2318,9 @@ mod permission_tests {
                 Firewall,
                 SystemService,
             ] {
-                if permission_settings_target(kind, os, major).is_none() {
+                // On a Mac this node, which has no native services, must not
+                // open System Settings or ask for anything either.
+                if cfg!(target_os = "macos") || permission_settings_target(kind, os, major).is_none() {
                     for request in [
                         Request::RequestPermission { kind },
                         Request::OpenPermissionSettings { kind },

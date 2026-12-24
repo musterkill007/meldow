@@ -72,7 +72,7 @@ it.each(['en','zh-Hans'])('shows default-off foreground capture only on Windows 
   expect(sectionsFor('mac').flatMap(section=>section.items).some(item=>item.id==='takeForegroundOnLeave')).toBe(false);
 });
 const prefs = { prefs: DEFAULT_PREFS, set() {}, canEdit: () => true } as unknown as PrefsApi;
-const initial: Record<PermissionId, PermState> = { accessibility: 'not_granted', input: 'not_granted', network: 'not_required', files: 'unknown', audio: 'not_determined', screen: 'not_granted' };
+const initial: Record<PermissionId, PermState> = { accessibility: 'not_granted', network: 'not_required', files: 'unknown', audio: 'not_determined', screen: 'not_granted' };
 function view(perms = initial, query = '', onGrant = vi.fn(), onOpenPermissionSettings?: (id: PermissionId) => void, platform: Platform = 'mac', settings = prefs) {
   return <OinkProvider defaultMotion="reduced"><SettingsPage open platform={platform} api={settings} capsIme={false} query={query} jump={null} onActive={() => {}} version="test" upgrade={{available:false,next:''}} perms={perms} onGrant={onGrant} onOpenPermissionSettings={onOpenPermissionSettings} onLog={() => {}} onAbout={() => {}} onBlocklist={() => {}}/></OinkProvider>;
 }
@@ -172,15 +172,21 @@ it.each(['en','zh-Hans'])('nests both default-on touchpad children and disables 
   agent.adopt('input', null);
 });
 describe('applicable independent permission rows', () => {
-  it.each(['en', 'zh-Hans'] as const)('shows effective listening access through Accessibility without another grant in %s', language => {
+  it.each([
+    ['en', 'Input Monitoring'], ['en', 'Accessibility'], ['en', 'Device Control'], ['en', 'Protection Override'],
+    ['zh-Hans', '输入监控'], ['zh-Hans', '辅助功能'], ['zh-Hans', '设备控制'], ['zh-Hans', '系统与App保护覆盖'],
+  ] as const)('finds keyboard and mouse control in %s by %s, a name macOS uses for it', (language, query) => {
     setLanguage(language);
-    const grant=vi.fn();
-    const {container}=render(view({...initial,accessibility:'granted',input:'granted'},'',grant));
-    const row=container.querySelector<HTMLElement>('[data-item="perm-input"]')!;
-    expect(row.textContent).toContain(language === 'en' ? 'Accessibility already allows Input Monitoring. No additional permission is needed.' : '辅助功能已包含输入监控，无需重复授权');
-    expect(within(row).getByText(language === 'en' ? 'Granted' : '已授权')).toBeTruthy();
-    expect(row.querySelector('button')).toBeNull();
-    expect(grant).not.toHaveBeenCalled();
+    const {container}=render(view(initial, query));
+    // One grant of macOS covers all of it, so a second row could only repeat it.
+    expect([...container.querySelectorAll('[data-item^="perm-"]')].map(row => row.getAttribute('data-item'))).toEqual(['perm-accessibility']);
+  });
+  it.each(['en', 'zh-Hans'] as const)('tells how to get input back after a grant without effect in %s', language => {
+    setLanguage(language);
+    const {container}=render(view({...initial, accessibility:'restart_required'}));
+    const row=container.querySelector<HTMLElement>('[data-item="perm-accessibility"]')!;
+    expect(within(row).getByRole('status').textContent).toBe(language === 'en' ? 'Reopen needed' : '需要重新打开');
+    expect(row.querySelector('.ok-row__desc')?.textContent).toContain(language === 'en' ? 'Reopen Meldow' : '重新打开 Meldow');
   });
   it.each(['en', 'zh-Hans'] as const)('shows the file recovery fault with a restart instruction in %s', language => {
     setLanguage(language);
@@ -297,7 +303,7 @@ describe('applicable independent permission rows', () => {
     setLanguage(language);
     const { container } = render(view({ ...initial, network: 'not_determined', files: 'not_granted' }));
     const rows = container.querySelectorAll('[data-item^="perm-"]');
-    expect(rows.length).toBe(6);
+    expect(rows.length).toBe(5);
     for (const row of rows) {
       expect(row.classList.contains('permission-row')).toBe(true);
       const button = row.querySelector('button');
@@ -308,19 +314,17 @@ describe('applicable independent permission rows', () => {
     setLanguage(language);
     const {container, rerender} = render(view());
     expect(container.querySelector('[data-item="perm-network"]')).toBeNull();
-    expect(container.querySelector('[data-item="perm-input"]')).not.toBeNull();
+    expect(container.querySelector('[data-item="perm-accessibility"]')).not.toBeNull();
     rerender(view(initial, language === 'en' ? 'Local Network' : '本地网络'));
     expect(container.querySelector('[data-section="permissions"]')).toBeNull();
     rerender(view({...initial, network:'not_determined'}));
     expect(container.querySelector('[data-item="perm-network"]')).not.toBeNull();
   });
-  it('updates IM while AX stays ungranted, then independently updates network and audio', () => {
+  it('updates network and audio while Accessibility stays ungranted', () => {
     setLanguage('en');
     const {container, rerender} = render(view({...initial, network:'not_determined'}));
-    rerender(view({...initial, input:'granted', network:'not_determined'}));
-    expect(container.querySelector('[data-item="perm-input"]')?.textContent).toContain('Granted');
+    rerender(view({...initial, network:'granted', audio:'granted'}));
     expect(container.querySelector('[data-item="perm-accessibility"]')?.textContent).toContain('Grant permission');
-    rerender(view({...initial, input:'granted', network:'granted', audio:'granted'}));
     expect(container.querySelector('[data-item="perm-network"]')?.textContent).toContain('Granted');
     expect(container.querySelector('[data-item="perm-audio"]')?.textContent).toContain('Granted');
   });
@@ -466,7 +470,7 @@ it('lists a digit shortcut for self alongside recall, and refreshes live device 
   cards.mockRestore();
   agent.adopt('input',null);
 });
-it('lists Screen Recording for the extended display and says what is left after the request', async () => {
+it('lists Screen Recording for the extended display on the Mac only', async () => {
   setLanguage('en');
   const onGrant = vi.fn();
   const row = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-item="perm-screen"]');
@@ -475,8 +479,6 @@ it('lists Screen Recording for the extended display and says what is left after 
   expect(row(container)!.querySelector('.ok-row__desc')?.textContent).toBe('Extend this Mac’s desktop to a Windows PC');
   fireEvent.click(within(row(container)!).getByRole('button', { name: 'Grant permission' }));
   await waitFor(() => expect(onGrant).toHaveBeenCalledExactlyOnceWith('screen'));
-  await waitFor(() => expect(row(container)!.querySelector('.ok-row__desc')?.textContent)
-    .toBe('Allow Meldow to record the screen in System Settings, then reopen Meldow when macOS asks.'));
   // The permission section, and this row with it, belongs to the Mac.
   cleanup();
   expect(row(render(view(initial, '', onGrant, vi.fn(), 'win')).container)).toBeNull();

@@ -240,7 +240,7 @@ export function SideContextMenu({ devices, screens = [], onHideScreen, onScreens
               <div className="devmenu__inputs" onKeyDownCapture={onKeyDownCapture} onKeyDown={e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation();}}>
               {ROWS.filter(r => r.kind === 'keyboard' || r.kind === 'mouse').sort((a) => a.kind === 'keyboard' ? -1 : 1).map(r => <div className="devmenu__row" data-stop="" key={r.kind}>
                 <span className="devmenu__label" id={`devmenu-${r.kind}-${d.id}`}>{glyph(r.glyph)}{r.label}</span>
-                <PermissionGate missing={!!d.inputPermissionMissing} local={d.group==='self'} kind="input_monitoring" onGrant={onGrantPermission?()=>onGrantPermission(d.id,'input_monitoring'):undefined}>
+                <PermissionGate missing={!!d.inputPermissionMissing} local={d.group==='self'} kind="accessibility" onGrant={onGrantPermission?()=>onGrantPermission(d.id,'accessibility'):undefined}>
                 {valueOf(d,r.kind) === 'fault' && !d.inputPermissionMissing ? <span className="devmenu__na">{faultReason(d,r.kind as ShareKind)}</span> : <Segmented<string> size="sm" className="devmenu__seg" disabled={!!d.inputPermissionMissing||unavailable(r.kind as ShareKind)} aria-labelledby={`devmenu-${r.kind}-${d.id}`} options={segOptions(r.options).map(o => ({...o, disabled: r.kind === 'mouse' && o.value === 'disabled' && !d.canDisableMouse}))} value={valueOf(d,r.kind)} onChange={v => onShare(d.id,r.kind as ShareKind,v as ShareValue)}/>}
                 </PermissionGate>
               </div>)}
@@ -323,7 +323,7 @@ export function SideContextMenu({ devices, screens = [], onHideScreen, onScreens
     </ContextMenu>);
 }
 
-function PermissionGate({missing,local,kind,onGrant,children}:{missing:boolean;local:boolean;kind:'input_monitoring'|'microphone';onGrant?:()=>void;children:ReactNode}) {
+function PermissionGate({missing,local,kind,onGrant,children}:{missing:boolean;local:boolean;kind:'accessibility'|'microphone';onGrant?:()=>void;children:ReactNode}) {
     return <PermissionHint kind={kind} local={local} onGrant={onGrant} disabled={!missing}>{({ label, onGrant: grant }) => <div className="devmenu__permission">
         {children}
         {missing && grant && <button type="button" className="devmenu__grant ok-focusable" aria-label={label} onClick={grant}/>}
