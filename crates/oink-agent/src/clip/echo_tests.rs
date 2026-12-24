@@ -9,7 +9,8 @@ use oink_test_support::clipboard::FakeClipboard;
 fn text(value: &str) -> Vec<ClipData> {
     vec![ClipData::Text(value.into())]
 }
-/// Wait until the actor has finished looking at the clipboard's last change.
+/// Wait until the actor has finished with the clipboard's last change. A copy
+/// that arrived is written first and recorded right after, which is done by then.
 async fn looked_at(node: &Node, clipboard: &FakeClipboard) {
     let handle = node.inner.clip.get().unwrap();
     for _ in 0..500 {
@@ -88,6 +89,7 @@ fn a_copy_brought_over_by_another_program_is_not_announced_again() {
                 first.items() == text("copied on the second computer")
             })
             .await;
+            looked_at(&a, &first).await;
             assert_eq!(
                 a.inner.clip.get().unwrap().activity().len(),
                 announced + 1,
@@ -199,6 +201,7 @@ fn the_same_content_is_a_new_copy_when_this_computer_copied_last() {
                 first.items() == text("from the second")
             })
             .await;
+            looked_at(&a, &first).await;
             // The first computer's text now appears on the second one. It
             // replaced what the user copied there, so every computer follows.
             let before = a.inner.clip.get().unwrap().activity().len();
