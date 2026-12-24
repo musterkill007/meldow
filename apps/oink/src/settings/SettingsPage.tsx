@@ -107,8 +107,15 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
     const lockUntil = useRef(0);
     const spy = () => {
         const el = scroller.current;
-        if (!el || performance.now() < lockUntil.current)
+        if (!el)
             return;
+        const now = performance.now();
+        if (now < lockUntil.current) {
+            // A jump keeps its section until its own scrolling has ended,
+            // which takes longer the farther it goes.
+            lockUntil.current = Math.max(lockUntil.current, now + 150);
+            return;
+        }
         const secs = Array.from(el.querySelectorAll<HTMLElement>('[data-section]'));
         if (!secs.length)
             return;

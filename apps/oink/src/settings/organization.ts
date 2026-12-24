@@ -52,16 +52,16 @@ export const settingsText = (id: Caption) => captions[id][languageIndex[currentL
 export const navigationGroups = [
   { label: 'application', sections: ['general', 'appearance'] },
   { label: 'workspace', sections: ['layout', 'input', 'clipboard', 'audio', 'shortcuts'] },
-  { label: 'system', sections: ['permissions', 'diagnostics'] },
+  { label: 'system', sections: ['permissions', 'diagnostics', 'about'] },
 ] satisfies Array<{ label: Caption; sections: SectionId[] }>;
 
 const firstGroup = {
   general: 'startup', appearance: 'interface', layout: 'displays', input: 'keys',
-  clipboard: 'direction', audio: 'sound', shortcuts: 'commands', permissions: 'input', diagnostics: 'logs',
+  clipboard: 'direction', audio: 'sound', shortcuts: 'commands', permissions: 'input', diagnostics: 'logs', about: 'updates',
 } satisfies Record<SectionId, Caption>;
 
 const startGroup: Partial<Record<string, Caption>> = {
-  keepAwake: 'safety', version: 'updates', accent: 'colors', pointerGain: 'remotePointer',
+  keepAwake: 'safety', accent: 'colors', pointerGain: 'remotePointer',
   takeForegroundOnLeave: 'pointer', pollLimit: 'pointer', touchpadInject: 'trackpad', pointerTrail: 'pointerCue',
   receivedFiles: 'storage', virtualMicrophone: 'microphone', 'sc-pauseSelf': 'sharing',
   'perm-network': 'files', 'perm-files': 'files', microphonePermission: 'audio',

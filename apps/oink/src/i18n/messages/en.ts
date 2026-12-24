@@ -751,6 +751,7 @@ export const en = {
   "诊断包保存位置": "Diagnostics folder",
   "崩溃 隐私 上报 统计": "crash privacy report telemetry statistics",
   "延迟 网络 ping 图表 ms": "latency network ping chart ms",
+  "关于": "About",
   // sponsor/Sponsor.tsx
   "打开微信，扫一扫": "Open WeChat and scan",
   // window/AboutWindow.tsx

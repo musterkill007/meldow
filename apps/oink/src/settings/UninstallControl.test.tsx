@@ -14,14 +14,15 @@ beforeAll(() => {
 beforeEach(() => { uninstall.mockReset(); setLanguage('en'); });
 afterEach(cleanup);
 
-it('is last in General on Mac, absent on Windows and searchable in four languages', () => {
-    expect(sectionsFor('mac')[0].items.at(-1)?.id).toBe('uninstall');
+it('is the last row of About on Mac, absent on Windows and searchable in every language', () => {
+    const last = sectionsFor('mac').at(-1)!;
+    expect([last.id, last.items.at(-1)?.id]).toEqual(['about', 'uninstall']);
     expect(sectionsFor('win').flatMap(s => s.items).some(i => i.id === 'uninstall')).toBe(false);
     for (const [lang, word] of [['zh-Hans', '卸载'], ['en', 'uninstall']]) {
         setLanguage(lang);
-        const found = searchSections('mac', word).get('general');
+        const found = searchSections('mac', word).get('about');
         expect(found === 'all' || found?.has('uninstall')).toBe(true);
-        const windows = searchSections('win', word).get('general');
+        const windows = searchSections('win', word).get('about');
         expect(windows !== 'all' && windows?.has('uninstall')).not.toBe(true);
     }
 });

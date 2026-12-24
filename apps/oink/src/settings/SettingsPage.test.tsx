@@ -66,8 +66,38 @@ it.each([
 
 it.each([['en', 'Software updates'], ['en', 'background'], ['zh-Hans', '软件更新']] as const)('finds the update row by %s keyword %s', (language, query) => {
   setLanguage(language);
-  const found = searchSections('mac', query).get('general');
+  const found = searchSections('mac', query).get('about');
   expect(found === 'all' || found?.has('updates')).toBe(true);
+});
+
+it('keeps the section of a jump marked until its own scrolling has ended', () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  // General stays at the top, so every look at the page would name it.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return { top: this.dataset.section && this.dataset.section !== 'general' ? 1000 : 0 } as DOMRect;
+  });
+  const onActive = vi.fn();
+  const page = (n: number) => <OinkProvider defaultMotion="full"><SettingsPage open platform="mac" api={prefs} capsIme={false} query=""
+    jump={n ? { section: 'about', n } : null} onActive={onActive} version="test" upgrade={{ available: false, next: '' }} perms={perms}
+    onGrant={() => {}} onLog={() => {}} onAbout={() => {}} onBlocklist={() => {}}/></OinkProvider>;
+  const { container, rerender } = render(page(0));
+  const scroller = container.querySelector('.setp')!;
+  rerender(page(1));
+  expect(onActive).toHaveBeenLastCalledWith('about');
+  onActive.mockClear();
+  for (now = 100; now <= 1400; now += 100) fireEvent.scroll(scroller);
+  expect(onActive).not.toHaveBeenCalled();
+  // It has ended, so this one is the person's.
+  now += 100;
+  fireEvent.scroll(scroller);
+  expect(onActive).toHaveBeenLastCalledWith('general');
+  // The wheel takes over at once.
+  rerender(page(2));
+  expect(onActive).toHaveBeenLastCalledWith('about');
+  fireEvent.wheel(scroller);
+  fireEvent.scroll(scroller);
+  expect(onActive).toHaveBeenLastCalledWith('general');
 });
 
 it('lists the sponsor switch only in a build that shows a sponsor button', async () => {

@@ -396,7 +396,7 @@ it.each([
   ['en','Hold Esc for 5 seconds to pause group sharing','Pause group sharing','Uninstall Meldow…'],
 ])('retains complete former names in %s',(lang,esc,pause,uninstall)=>{
   setLanguage(lang);
-  for(const [query,id,section] of [[esc,'escStop','general'],[pause,'sc-pauseAll','shortcuts'],[uninstall,'uninstall','general']] as const){
+  for(const [query,id,section] of [[esc,'escStop','general'],[pause,'sc-pauseAll','shortcuts'],[uninstall,'uninstall','about']] as const){
     const found=searchSections('mac',query).get(section);expect(found==='all'||found?.has(id)).toBe(true);
   }
 });

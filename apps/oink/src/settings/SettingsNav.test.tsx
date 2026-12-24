@@ -39,7 +39,7 @@ it.each(['zh-Hans', 'en'])('keeps all applicable categories and their original c
     const { unmount } = render(<Rail platform={platform} jump={vi.fn()}/>);
     const buttons = within(screen.getByRole('navigation')).getAllByRole('button');
     const sections = sectionsFor(platform);
-    expect(buttons).toHaveLength(platform === 'mac' ? 9 : 8);
+    expect(buttons).toHaveLength(platform === 'mac' ? 10 : 9);
     expect(buttons.map(b => b.textContent)).toEqual(sections.map(s => s.title));
     const { entries } = settingsIndex(platform, '', agent.get(), true, { sponsor: true, reports: true });
     expect(entries.flatMap(s => s.groups.flatMap(g => g.items.map(i => i.id))))
@@ -93,7 +93,7 @@ it.each([
   expect(diagnostics('').groups.flatMap(group => group.items.map(item => item.id)).includes('crashReports')).toBe(listed);
   expect(diagnostics(tr('上报崩溃记录和性能数据')).matched).toBe(listed);
   // The privacy notice is found through About either way.
-  expect(settingsIndex('mac', 'privacy policy', agent.get(), true).entries.find(section => section.id === 'general')!.matched).toBe(true);
+  expect(settingsIndex('mac', 'privacy policy', agent.get(), true).entries.find(section => section.id === 'about')!.matched).toBe(true);
 });
 
 it.each(['mac', 'win'] as const)('finds device shortcuts and moves focus between matching categories on %s', platform => {
@@ -120,7 +120,7 @@ it.each(['mac', 'win'] as const)('finds device shortcuts and moves focus between
   fireEvent.keyDown(search, { key: 'Escape' });
   expect((search as HTMLInputElement).value).toBe('');
   fireEvent.keyDown(search, { key: 'ArrowUp' });
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Diagnostics' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'About' }));
   fireEvent.keyDown(document.activeElement!, { key: 'Home' });
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'General' }));
 });

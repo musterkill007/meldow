@@ -1,6 +1,8 @@
 
 .nav-view[data-view="settings"] { --from: 28px; }
-.setnav { min-width: 0; padding: 0 5px 12px; color: var(--mw-ink, var(--ok-text)); }
+/* All categories fit the window at its default size. */
+.nav-view[data-view="settings"] .addp__head { margin-bottom: 4px; }
+.setnav { min-width: 0; padding: 0 5px 8px; color: var(--mw-ink, var(--ok-text)); }
 .setnav__find {
   position: sticky; top: -4px; z-index: 1;
   padding: 6px 1px 9px; background: var(--mw-rail, var(--ok-surface));
@@ -18,7 +20,7 @@
   background: var(--mw-soft, var(--ok-well)); color: var(--mw-muted, var(--ok-text-2));
 }
 .setnav__search:focus-within kbd { visibility: hidden; }
-.setnav__group + .setnav__group { margin-top: 18px; }
+.setnav__group + .setnav__group { margin-top: 14px; }
 .setnav__heading {
   margin: 5px 11px 6px; color: var(--mw-muted, var(--ok-text-2));
   font: 550 11.5px/1.4 var(--ok-font); letter-spacing: .02em;
@@ -26,7 +28,7 @@
 .setnav__list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .setnav__item {
   position: relative; display: flex; align-items: center; gap: 10px; box-sizing: border-box;
-  width: 100%; min-height: 35px; padding: 6px 11px; margin: 0; scroll-margin-block: 54px 4px;
+  width: 100%; min-height: 34px; padding: 6px 11px; margin: 0; scroll-margin-block: 54px 4px;
   border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: start;
   font: 450 13.5px/1.35 var(--ok-font); cursor: pointer;
   transition: color var(--ok-dur-2), background-color var(--ok-dur-2), opacity var(--ok-dur-2);

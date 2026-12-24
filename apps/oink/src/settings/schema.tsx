@@ -6,7 +6,7 @@ import { SHORTCUTS, deviceShortcuts } from './Shortcuts';
 import type { AgentState } from '../api/store';
 import { groupsFor, settingsText } from './organization';
 import { reportChoiceOffered } from './PrivacyNotice';
-export type SectionId = 'general' | 'appearance' | 'layout' | 'input' | 'clipboard' | 'audio' | 'shortcuts' | 'permissions' | 'diagnostics';
+export type SectionId = 'general' | 'appearance' | 'layout' | 'input' | 'clipboard' | 'audio' | 'shortcuts' | 'permissions' | 'diagnostics' | 'about';
 type Text = string | ((p: Platform) => string);
 export interface ItemMeta {
     id: string;
@@ -82,16 +82,6 @@ export const SECTIONS: SectionMeta[] = [
                 }, get desc() {
                     return tr('名单里的设备发来的配对请求会被自动拒绝，也不会出现在附近设备里');
                 }, get keywords() { return tr('屏蔽 拉黑 黑名单 拒绝 配对 设备 移除'); } },
-            { id: 'version', get label() {
-                    return tr('当前版本');
-                }, get keywords() { return tr('版本 更新 升级 检查'); } },
-            { id: 'about', get label() {
-                    return tr('关于 Meldow');
-                }, get desc() {
-                    return tr('版本信息和开源软件许可');
-                }, get keywords() { return tr('about 关于 版本 开源 许可 隐私政策 github'); } },
-            { id: 'updates', get label() { return tr('自动检查更新'); }, get desc() { return tr('在后台定时检查新版本并提示升级'); }, get keywords() { return tr('版本 更新 升级 检查 自动 后台 软件更新'); } },
-            { id: 'uninstall', only: 'mac', get label() { return tr('卸载 Meldow'); }, get desc() { return tr('移除 Meldow 及其数据、权限和系统组件'); }, get keywords() { return tr('卸载 移除 删除 废纸篓 清除 数据 权限 卸载 Meldow…'); } },
         ],
     },
     {
@@ -302,6 +292,25 @@ export const SECTIONS: SectionMeta[] = [
                     return tr('最近 5 分钟每台在线设备的延迟');
                 }, get keywords() { return tr('延迟 网络 ping 图表 ms'); } },
             { id: 'audioQuality', get label() { return tr('音频质量'); }, get desc() { return tr('最近 5 分钟各来源的缓冲、播放断续、补音和迟到包'); }, get keywords() { return tr('音频 缓冲 码率 断音 图表'); } },
+        ],
+    },
+    {
+        id: 'about',
+        get title() {
+            return tr('关于');
+        },
+        icon: <Icon name="info"/>,
+        items: [
+            { id: 'version', get label() {
+                    return tr('当前版本');
+                }, get keywords() { return tr('版本 更新 升级 检查'); } },
+            { id: 'about', get label() {
+                    return tr('关于 Meldow');
+                }, get desc() {
+                    return tr('版本信息和开源软件许可');
+                }, get keywords() { return tr('about 关于 版本 开源 许可 隐私政策 github'); } },
+            { id: 'updates', get label() { return tr('自动检查更新'); }, get desc() { return tr('在后台定时检查新版本并提示升级'); }, get keywords() { return tr('版本 更新 升级 检查 自动 后台 软件更新'); } },
+            { id: 'uninstall', only: 'mac', get label() { return tr('卸载 Meldow'); }, get desc() { return tr('移除 Meldow 及其数据、权限和系统组件'); }, get keywords() { return tr('卸载 移除 删除 废纸篓 清除 数据 权限 卸载 Meldow…'); } },
         ],
     },
 ];
