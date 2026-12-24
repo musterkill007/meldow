@@ -1,18 +1,15 @@
-# Meldow 0.4.4
+# Meldow 0.4.5
 
 Meldow puts the displays of several computers on one canvas, to be used with one keyboard and mouse. A Windows PC can also serve as an extended display of a Mac.
 
-## Changes since 0.4.3
+## Changes since 0.4.4
 
-- Mac: one click now leads you through all permissions. A small window next to System Settings shows the next step. Meldow does not need to be reopened afterwards, and Input Monitoring is no longer a separate step.
-- Up to macOS 27.2 you drag the Meldow icon from that window into the list in System Settings. From macOS 27.3 on, apps are added with the + button, and the window lists all steps and marks the current one.
-- On macOS 27.3, access to chosen apps only is not enough to share the keyboard and mouse. Meldow now recognises this and shows how to allow control of the entire Mac.
+- Settings has a new section at the end of the sidebar, About. It holds the current version, the update check and the About window, which were the last group of General.
+- Mac: Settings no longer shows Uninstall Meldow, because it could not run in the packages from this page. To remove Meldow, quit it and drag it from the Applications folder to the Trash. Its settings, logs and permissions stay on the Mac.
 
-Meldow 0.4.0 to 0.4.3 offer this version as an update. Install the same version on every computer of a group.
+Meldow 0.4.0 to 0.4.4 offer this version as an update. Install the same version on every computer of a group.
 
 On Windows, 0.4.0 and 0.4.1 still download an update without the proxy and show 0% until it has arrived. When that download does not finish, install the MSI from this page over the installed version.
-
-The steps for macOS 27.3 were written without such a Mac at hand and have not been tried on one yet, so a detail can differ from what System Settings shows.
 
 Known problem: files other than pictures, such as a screen recording, are not recognised when a second clipboard sync tool brings them back. When a paste gives an older file, turn that tool's cross-device copy and paste off on one of the computers.
 
@@ -27,7 +24,7 @@ Known problem: files other than pictures, such as a screen recording, are not re
 
 3. Meldow leads you through its permissions on first start: keyboard and mouse control, Screen Recording for the extended display, and System Audio Recording for sending this Mac's sound to another computer. A permission that was skipped can be granted later in Meldow's settings under Permissions.
 
-   System Settings lists keyboard and mouse control under another name in each macOS: Accessibility up to macOS 26, Device Control and Data Access in 27.0 to 27.2, and System & App Protection Override from 27.3 on. In 27.3, choose Override System Protections when you add Meldow. The blue Choose Apps button is not enough.
+   System Settings lists keyboard and mouse control under another name in each macOS: Accessibility up to macOS 26, Device Control and Data Access in 27.0 to 27.2, and System & App Protection Override from 27.3 on. In 27.3, choose Override System Protections when you add Meldow. The blue Choose Apps button is not enough. Meldow shows these steps in a small window next to System Settings. The steps for 27.3 were written without such a Mac at hand and have not been tried on one yet, so a detail can differ.
 
 ## Windows (x64)
 

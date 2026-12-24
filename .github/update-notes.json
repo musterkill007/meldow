@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "Mac：首次授权现在点一次按钮，就有全程指引。系统设置旁边会出现一个小窗，说明下一步怎么做。授权后不用重新打开 Meldow，也不用再单独授予「输入监控」。\nmacOS 27.2 及更早的系统上，把小窗里的 Meldow 图标拖进系统设置的列表就行。从 macOS 27.3 起系统改用「+」添加，小窗会列出全部步骤，并标出当前这一步。\nmacOS 27.3 上如果只允许控制部分 App，键鼠无法共用。Meldow 现在能认出这种情况，并说明怎样改为控制整台 Mac。",
-    "en": "Mac: one click now leads you through all permissions. A small window next to System Settings shows the next step. Meldow does not need to be reopened afterwards, and Input Monitoring is no longer a separate step.\nUp to macOS 27.2 you drag the Meldow icon from that window into the list in System Settings. From macOS 27.3 on, apps are added with the + button, and the window lists all steps and marks the current one.\nOn macOS 27.3, access to chosen apps only is not enough to share the keyboard and mouse. Meldow now recognises this and shows how to allow control of the entire Mac."
+    "zh-Hans": "设置的侧边栏里新增「关于」一栏，当前版本、检查更新和关于 Meldow 都在这里。\nMac：设置里不再显示「卸载 Meldow」，因为它在已发布的安装包里用不了。要移除 Meldow，先退出它，再从「应用程序」拖到废纸篓。",
+    "en": "Settings has a new About section in the sidebar with the current version, the update check and the About window.\nMac: Settings no longer shows Uninstall Meldow, because it could not run in the released packages. To remove Meldow, quit it and drag it from the Applications folder to the Trash."
   }
 }
