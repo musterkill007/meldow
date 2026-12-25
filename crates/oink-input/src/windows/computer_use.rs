@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use oink_foundation::Rect;
 use oink_foundation::input::{InjectEvent, KeyCode};
+use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS,
     DeleteDC, DeleteObject, GetDC, GetDIBits, HALFTONE, ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode,
@@ -16,8 +17,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SW_HIDE, ShowWindow,
+    FindWindowW, GUITHREADINFO, GetClassNameW, GetCursorPos, GetGUIThreadInfo, GetSystemMetrics, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SW_HIDE, SendMessageTimeoutW,
+    ShowWindow,
 };
 use windows::core::w;
 
@@ -27,7 +29,7 @@ use crate::InputError;
 
 /// Pause after every mouse event: programs miss parts of a click or drag without it.
 const PAUSE: Duration = Duration::from_millis(50);
-/// Pause after every character: Notepad on Windows 11 repeats and drops letters that come faster.
+/// Pause after every character, for programs that are slow to take them.
 const TYPING_PAUSE: Duration = Duration::from_millis(20);
 /// Tells the hook to leave the pointer where it is, although the local mouse moves.
 pub(super) static OPERATING: AtomicBool = AtomicBool::new(false);
@@ -58,9 +60,43 @@ pub fn operate(events: &[InjectEvent]) -> Result<(), InputError> {
 
 /// Types `text` into the focused field, whatever the keyboard layout and input method.
 pub fn type_text(text: &str) -> Result<(), InputError> {
-    text.replace("\r\n", "\n")
-        .encode_utf16()
+    let text = text.replace("\r\n", "\n");
+    if insert_into_notepad(&text) {
+        return Ok(());
+    }
+    text.encode_utf16()
         .try_for_each(|unit| send(&[typed(unit, true), typed(unit, false)], TYPING_PAUSE))
+}
+
+/// Notepad on Windows 11 repeats and drops typed letters at any speed, but takes a whole text
+/// in one message. `false` when something else has the focus.
+fn insert_into_notepad(text: &str) -> bool {
+    const EM_REPLACESEL: u32 = 0xC2;
+    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let mut front = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    let mut class = [0; 16];
+    // SAFETY: the buffers outlive the calls, Windows copies the text over to Notepad, and a stale
+    // window handle is harmless.
+    unsafe {
+        // Refused while a lock screen or security prompt is in front.
+        GetCursorPos(&mut POINT::default()).is_ok()
+            && GetGUIThreadInfo(0, &mut front).is_ok()
+            && GetClassNameW(front.hwndFocus, &mut class) > 0
+            && class.starts_with(w!("RichEditD2DPT").as_wide())
+            && SendMessageTimeoutW(
+                front.hwndFocus,
+                EM_REPLACESEL,
+                WPARAM(1), // can be undone
+                LPARAM(text.as_ptr() as isize),
+                SMTO_ABORTIFHUNG,
+                5000,
+                None,
+            )
+            .0 != 0
+    }
 }
 
 /// The part `area` of the desktop, in physical pixels, scaled to `width` × `height`: RGB, top row first.
