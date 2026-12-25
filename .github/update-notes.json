@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "Windows：修复自动更新有时在最后一步退回旧版本、并提示「无法保存更新状态」的问题。\n这次更新仍由电脑上的旧版本执行。如果又退回了旧版本，请从发布页下载安装包，直接覆盖安装。\nMac：没有改动，更新是为了让几台电脑保持同一个版本。",
-    "en": "Windows: fixes an automatic update that sometimes went back to the previous version at the last step and said that it could not save the update state.\nThe version already on the computer carries out this update. If it goes back again, download the installer from the release page and install it over the current version.\nMac: no changes. The update keeps all your computers on the same version."
+    "zh-Hans": "每次打开 Meldow 都会检查更新。有新版本时，升级窗口会自动弹出，每个版本只弹一次。不需要的话，可以在「设置」的「关于」里关掉「自动检查更新」。\nMac：修复查到新版本但没有升级时，之后再发布的版本检查不到的问题。\nWindows：从 0.4.6 或更旧的版本升级时，极少数情况下会在最后一步退回旧版本。遇到时请从发布页下载安装包，直接覆盖安装。",
+    "en": "Meldow checks for updates every time you open it. When there is a new version, the update dialog opens by itself, once for each version. You can turn the automatic checks off in Settings under About.\nMac: fixes later checks that did not find a newer version after an update had been found and not installed.\nWindows: an update from 0.4.6 or older can go back to that version at the last step in rare cases. If it does, download the installer from the release page and install it over the current version."
   }
 }
