@@ -230,7 +230,7 @@ export const en = {
   "{0}的远程指针速度": "Remote pointer speed on {0}",
 
   "将本机适用的 Meldow 安装包拖入主窗口，核对版本后再安装。": "Drag the Meldow installer for this computer into the main window. Check the version before installing.",
-  "在后台定时检查新版本并提示升级": "Checks for new versions in the background and lets you know when one is available.",
+  "每天检查一次，打开 Meldow 时也会检查，有新版本时提示升级": "Checks once a day and whenever you open Meldow, and lets you know when a new version is available.",
   "版本 更新 升级 检查 自动 后台 软件更新": "version update upgrade check automatic background software updates",
   "自动检查更新": "Automatically check for updates",
   "输入积压超过 5 秒，已暂停共享": "Input backlog exceeded 5 seconds; sharing paused",

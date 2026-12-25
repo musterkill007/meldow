@@ -309,7 +309,7 @@ export const SECTIONS: SectionMeta[] = [
                 }, get desc() {
                     return tr('版本信息和开源软件许可');
                 }, get keywords() { return tr('about 关于 版本 开源 许可 隐私政策 github'); } },
-            { id: 'updates', get label() { return tr('自动检查更新'); }, get desc() { return tr('在后台定时检查新版本并提示升级'); }, get keywords() { return tr('版本 更新 升级 检查 自动 后台 软件更新'); } },
+            { id: 'updates', get label() { return tr('自动检查更新'); }, get desc() { return tr('每天检查一次，打开 Meldow 时也会检查，有新版本时提示升级'); }, get keywords() { return tr('版本 更新 升级 检查 自动 后台 软件更新'); } },
             { id: 'uninstall', only: 'mac', get label() { return tr('卸载 Meldow'); }, get desc() { return tr('移除 Meldow 及其数据、权限和系统组件'); }, get keywords() { return tr('卸载 移除 删除 废纸篓 清除 数据 权限 卸载 Meldow…'); } },
         ],
     },

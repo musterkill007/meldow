@@ -44,8 +44,8 @@ it.each(['en', 'zh-Hans'] as const)('shows cached files without an incomplete no
 });
 
 it.each([
-  ['en', 'Automatically check for updates', 'Checks for new versions in the background and lets you know when one is available.'],
-  ['zh-Hans', '自动检查更新', '在后台定时检查新版本并提示升级'],
+  ['en', 'Automatically check for updates', 'Checks once a day and whenever you open Meldow, and lets you know when a new version is available.'],
+  ['zh-Hans', '自动检查更新', '每天检查一次，打开 Meldow 时也会检查，有新版本时提示升级'],
 ] as const)('titles the update row by its switch in %s', (language, title, description) => {
   setLanguage(language);
   const status = { current_build: 1, version: '1', checks_enabled: true, phase: 'idle', candidate: null, checked_at: null, next_check: null, deferred_until: null, blockers: [], progress: null, error: null, scope: 'user', can_change_policy: true } as const;

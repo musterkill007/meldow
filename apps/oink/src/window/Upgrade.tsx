@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Dialog, Icon, Tooltip, toast } from 'oink-ui';
 import type { DialogProps } from 'oink-ui';
 import { usePackageDrag, usePackageDropReceiver } from './PackageDrop';
@@ -43,6 +43,22 @@ export const openUpdateDialog=()=>setDialogOpen(true);
 export const closeUpdateDialog=()=>setDialogOpen(false);
 const subscribe=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
 const useDialogOpen=()=>useSyncExternalStore(subscribe,()=>dialogOpen);
+const on=(target:EventTarget,...events:string[])=>(listener:()=>void)=>{for(const event of events)target.addEventListener(event,listener);return()=>{for(const event of events)target.removeEventListener(event,listener);};};
+const onVisibility=on(document,'visibilitychange'),onNetwork=on(window,'online','offline');
+const useWindowVisible=()=>useSyncExternalStore(onVisibility,()=>!document.hidden);
+const useOnline=()=>useSyncExternalStore(onNetwork,()=>navigator.onLine);
+
+// The build whose dialog has opened by itself, remembered across restarts. A
+// build that cannot be remembered stays with the title-bar indicator: its
+// dialog would come back with every window.
+const promptedKey='meldow:update-prompted';
+function firstPrompt(build:number):boolean {
+  try {
+    if(localStorage.getItem(promptedKey)===String(build))return false;
+    localStorage.setItem(promptedKey,String(build));
+    return true;
+  } catch { return false; }
+}
 
 function useUpdateCommand() {
   const [pending,setPending]=useState(false);
@@ -55,6 +71,8 @@ function useUpdateCommand() {
   return {pending,send,failed,reason};
 }
 const inProgress=(phase:UpdatePhase|undefined)=>phase==='downloading'||phase==='verifying';
+/** Nothing is being downloaded, waiting or installed that a check would take away. */
+const replaceable=(phase:UpdatePhase)=>['idle','available','committed','rolled_back','failed'].includes(phase);
 const dialogTitle=(candidate:UpdateStatus['candidate']|undefined)=>candidate?tr('升级到 {0} ({1})', candidate.version.replace(/-inhouse\.(?:[0-9a-f]{8}|[0-9]+)$/,''), candidate.build):tr('更新 Meldow');
 
 // Verification (Sparkle extraction) reports its own progress from zero; the
@@ -99,8 +117,8 @@ const localErrors:Partial<Record<UpdateError,MessageKey>>={
 const RELEASES='https://github.com/musterkill007/meldow/releases/latest';
 const openReleases=()=>{void shell.openUrl(RELEASES).catch(()=>agent.fail('unavailable'));};
 
-/** The update flow as a modal inside the main window. */
-export function UpgradeDialog({container}:{container:HTMLElement|null}) {
+/** The update flow as a modal inside the main window. While the window is `covered`, the dialog does not open by itself. */
+export function UpgradeDialog({container,covered=false}:{container:HTMLElement|null;covered?:boolean}) {
   const {update,boot}=useAgent();const language=useLanguage();const open=useDialogOpen();const {pending,send:command,failed:rejected,reason}=useUpdateCommand();
   const [restoredFailure,setRestoredFailure]=useState(false);
   const [localFile,setLocalFile]=useState(false);
@@ -132,6 +150,22 @@ export function UpgradeDialog({container}:{container:HTMLElement|null}) {
   const dismissDialog=()=>{discardLocal();setRestoredFailure(false);setRetry('no');closeUpdateDialog();};
   const changeOpen=(value:boolean)=>{if(!value){discardLocal();setRestoredFailure(false);setRetry('no');}setDialogOpen(value);};
   useEffect(()=>{if(boot?.open_update_failure){setRestoredFailure(true);openUpdateDialog();}},[boot?.open_update_failure]);
+  // The backend checks once a day. Opening the main window, which loads this
+  // page anew, checks as well: a newer version may have replaced the one that
+  // was found. Nobody asked for this check, so its failure is not announced,
+  // and it leaves the report of a failed installation alone. A new version
+  // then opens the dialog by itself, once and only where it can be seen.
+  const visible=useWindowVisible(),online=useOnline();
+  const checkedOnOpen=useRef<UpdateStatus|null>(null);
+  useEffect(()=>{
+    if(!boot||!update)return;
+    if(!checkedOnOpen.current&&online&&update.checks_enabled){
+      checkedOnOpen.current=update;
+      if(replaceable(update.phase)&&!boot.open_update_failure)void agent.query('update',()=>api.update({type:'check'})).catch(()=>{});
+    }
+    const build=update.phase==='available'&&!localPackage?update.candidate?.build:undefined;
+    if(build!==undefined&&update!==checkedOnOpen.current&&visible&&!covered&&firstPrompt(build))openUpdateDialog();
+  },[boot,update,online,visible,covered,localPackage]);
   const manual=update?.phase==='disabled';
   const progress=inProgress(update?.phase)&&!failed;
   const ready=update?.phase==='ready';

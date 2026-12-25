@@ -304,9 +304,12 @@ Stored policies with unknown fields (including a removed mode) are invalid under
 the existing strict parser. There is no migration for unreleased TEST state.
 
 Enabled builds use native update IPC. Disabled builds perform no network
-update checks. Mac settings apply per user. Windows settings are machine-wide and
-require administrator permission. The package pipeline rejects
-the removed idle-install phase/policy in both executable and frontend content.
+update checks. With automatic checks on, the backend checks once a day and the
+interface asks for a check whenever the main window opens. A new version opens
+the update dialog by itself once. Mac settings apply per user. Windows settings
+are machine-wide and require administrator permission. The package pipeline
+rejects the removed idle-install phase/policy in both executable and frontend
+content.
 
 Before enabling Mac trust, use **TEST** Ed25519 material and an external test
 source export with a compiled loopback feed, never the production root or feed.

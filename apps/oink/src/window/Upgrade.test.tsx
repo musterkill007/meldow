@@ -12,7 +12,7 @@ vi.mock('../api/store',()=>({agent:{query:mock.query,fail:mock.fail},useAgent:()
 const candidate={build:31,version:'0.1.1',size:1,published_at:null,severity:'normal',notes:{en:'Fixes','zh-Hans':'修复'}};
 const base:UpdateStatus={current_build:30,version:'0.1.0',checks_enabled:true,phase:'ready',candidate,checked_at:null,next_check:null,deferred_until:null,blockers:[],progress:100,error:null,scope:'user',can_change_policy:true};
 beforeEach(()=>{
-  setLanguage('en');vi.clearAllMocks();
+  setLanguage('en');vi.clearAllMocks();localStorage.clear();
   mock.boot=null;
   Object.defineProperty(window,'matchMedia',{configurable:true,value:()=>({matches:true,addEventListener(){},removeEventListener(){}})});
   vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
@@ -229,6 +229,106 @@ it('Esc closes without a command and focus returns to the trigger',async()=>{
   await waitFor(()=>expect(dialog()).toBeNull());
   expect(mock.update).not.toHaveBeenCalled();
   await waitFor(()=>expect(document.activeElement).toBe(trigger));
+});
+
+describe('a new version without a click',()=>{
+  const newer={...candidate,build:32,version:'0.1.2'};
+  /** Opens the main window with this status; the backend then reports others. */
+  const openWindow=(status:Partial<UpdateStatus>,covered=false)=>{
+    const tree=(covered:boolean)=><OinkProvider defaultMotion="reduced"><div className="win"><UpgradeButton/><UpgradeDialog container={null} covered={covered}/></div></OinkProvider>;
+    mock.status={...base,progress:null,...status};
+    const view=render(tree(covered));
+    return {
+      become:(next:Partial<UpdateStatus>)=>act(()=>{mock.status={...mock.status!,...next};view.rerender(tree(covered));}),
+      uncover:()=>act(()=>view.rerender(tree(false))),
+      close:()=>{act(()=>closeUpdateDialog());view.unmount();},
+    };
+  };
+  const commands=()=>mock.update.mock.calls.map(([command])=>command.type);
+  const title=()=>within(dialog()!).getByRole('heading').textContent;
+  const hide=(hidden:boolean)=>{vi.spyOn(document,'hidden','get').mockReturnValue(hidden);act(()=>{document.dispatchEvent(new Event('visibilitychange'));});};
+  beforeEach(()=>{mock.boot={};});
+  afterEach(()=>{vi.restoreAllMocks();});
+
+  it('checks when the window opens and opens the dialog once for each version',async()=>{
+    const first=openWindow({phase:'idle',candidate:null});
+    expect(commands()).toEqual(['check']);
+    first.become({phase:'checking'});
+    expect(dialog()).toBeNull();
+    first.become({phase:'available',candidate});
+    expect(title()).toBe('Update to 0.1.1 (31)');
+    fireEvent.click(within(dialog()!).getByRole('button',{name:'Cancel'}));
+    await waitFor(()=>expect(dialog()).toBeNull());
+    // The daily check finds the same version again, then a newer one.
+    first.become({phase:'checking'});first.become({phase:'available'});
+    expect(dialog()).toBeNull();
+    first.become({phase:'available',candidate:newer});
+    expect(title()).toBe('Update to 0.1.2 (32)');
+    first.close();
+    const second=openWindow({phase:'available',candidate:newer});
+    second.become({phase:'checking'});second.become({phase:'available'});
+    expect(dialog()).toBeNull();
+    // One check for each window, and no download that nobody chose.
+    expect(commands()).toEqual(['check','check']);
+  });
+  it('waits for that check before it names a version found earlier',()=>{
+    const window=openWindow({phase:'available',candidate});
+    expect(commands()).toEqual(['check']);
+    expect(dialog()).toBeNull();
+    window.become({phase:'checking'});
+    window.become({phase:'available',candidate:newer});
+    expect(title()).toBe('Update to 0.1.2 (32)');
+  });
+  it.each<[string,Partial<UpdateStatus>,boolean?]>([
+    ['a running check',{phase:'checking',candidate:null}],
+    ['a download',{phase:'downloading',progress:42}],
+    ['a package that waits for a restart',{phase:'ready'}],
+    ['a running installation',{phase:'installing'}],
+    ['the report of a failed installation',{phase:'failed',error:'transaction'},true],
+    ['automatic checks that are switched off',{phase:'idle',candidate:null,checks_enabled:false}],
+    ['a build without online updates',{phase:'disabled',candidate:null,checks_enabled:false}],
+  ])('leaves %s alone when the window opens',(_,status,failure)=>{
+    mock.boot={open_update_failure:failure};
+    openWindow(status);
+    expect(commands()).toEqual([]);
+  });
+  it('checks as soon as the computer is online',()=>{
+    const online=vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
+    openWindow({phase:'idle',candidate:null});
+    expect(commands()).toEqual([]);
+    online.mockReturnValue(true);
+    act(()=>{window.dispatchEvent(new Event('online'));});
+    expect(commands()).toEqual(['check']);
+  });
+  it('opens the dialog only once it can be seen',()=>{
+    hide(true);
+    const view=openWindow({phase:'checking',candidate:null},true);
+    view.become({phase:'available',candidate});
+    expect(dialog()).toBeNull();
+    hide(false);
+    expect(dialog()).toBeNull();
+    view.uncover();
+    expect(title()).toBe('Update to 0.1.1 (31)');
+  });
+  it('never opens by itself for a dropped package or a version it cannot remember',()=>{
+    const view=openWindow({phase:'checking',candidate:null});
+    view.become({phase:'available',candidate:{...candidate,local_package:true}});
+    expect(dialog()).toBeNull();
+    vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('storage is off');});
+    view.become({phase:'available',candidate});
+    expect(dialog()).toBeNull();
+    expect(screen.getByRole('button',{name:'Update to 0.1.1 (31)'})).toBeTruthy();
+  });
+  it('says nothing about a check that failed on opening',async()=>{
+    mock.update.mockRejectedValue(new Error('offline'));
+    const view=openWindow({phase:'idle',candidate:null});
+    await act(async()=>{});
+    view.become({phase:'failed',error:'network'});
+    expect(commands()).toEqual(['check']);
+    expect(dialog()).toBeNull();
+    expect(mock.fail).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('progress',()=>{
