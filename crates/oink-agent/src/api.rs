@@ -2109,7 +2109,7 @@ pub trait AgentApi: Send + Sync {
     fn set_audio_settings(&self, _settings: PreferencePatch<oink_audio::Settings>) -> ApiResult<()>;
     fn cache_usage(&self, _device: Option<DeviceKey>) -> ApiResult<Vec<CacheDevice>>;
     fn clear_cache(&self, _device: Option<DeviceKey>) -> ApiResult<CacheDeviceClear>;
-    /// One action on the screen of another computer; the picture taken after it as Base64 PNG.
+    /// Actions on the screen of another computer; the picture taken after them as Base64 JPEG.
     fn computer_use(&self, _operation: crate::computer_use::Operation) -> ApiResult<String> {
         Err(ApiError::Unsupported {
             message: "computer use".into(),

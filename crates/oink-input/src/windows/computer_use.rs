@@ -17,9 +17,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GUITHREADINFO, GetClassNameW, GetCursorPos, GetGUIThreadInfo, GetSystemMetrics, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SW_HIDE, SendMessageTimeoutW,
-    ShowWindow,
+    FindWindowW, GUITHREADINFO, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SW_HIDE,
+    SendMessageTimeoutW, ShowWindow,
 };
 use windows::core::w;
 
@@ -29,8 +29,6 @@ use crate::InputError;
 
 /// Pause after every mouse event: programs miss parts of a click or drag without it.
 const PAUSE: Duration = Duration::from_millis(50);
-/// Pause after every character, for programs that are slow to take them.
-const TYPING_PAUSE: Duration = Duration::from_millis(20);
 /// Tells the hook to leave the pointer where it is, although the local mouse moves.
 pub(super) static OPERATING: AtomicBool = AtomicBool::new(false);
 
@@ -51,11 +49,15 @@ pub fn operate(events: &[InjectEvent]) -> Result<(), InputError> {
         }
     }
     // Keys go out together: a security prompt in between would leave some of them pressed.
-    let result = inputs
-        .chunk_by(|a, b| keyboard(a) && keyboard(b))
-        .try_for_each(|batch| send(batch, PAUSE));
+    let result = inputs.chunk_by(|a, b| keyboard(a) && keyboard(b)).try_for_each(send);
     OPERATING.store(false, Ordering::Relaxed);
     result
+}
+
+/// The window that typed text goes to, only good for comparing.
+pub fn front() -> usize {
+    // SAFETY: takes no arguments, and the handle is not used.
+    unsafe { GetForegroundWindow() }.0 as usize
 }
 
 /// Types `text` into the focused field, whatever the keyboard layout and input method.
@@ -64,8 +66,8 @@ pub fn type_text(text: &str) -> Result<(), InputError> {
     if insert_into_notepad(&text) {
         return Ok(());
     }
-    text.encode_utf16()
-        .try_for_each(|unit| send(&[typed(unit, true), typed(unit, false)], TYPING_PAUSE))
+    let keys = |unit| [typed(unit, true), typed(unit, false)];
+    send(&text.encode_utf16().flat_map(keys).collect::<Vec<_>>())
 }
 
 /// Notepad on Windows 11 repeats and drops typed letters at any speed, but takes a whole text
@@ -202,11 +204,11 @@ fn typed(unit: u16, pressed: bool) -> INPUT {
     })
 }
 
-fn send(inputs: &[INPUT], pause: Duration) -> Result<(), InputError> {
+fn send(inputs: &[INPUT]) -> Result<(), InputError> {
     if warp::send(inputs) as usize != inputs.len() {
         return Err(refused());
     }
-    std::thread::sleep(pause);
+    std::thread::sleep(PAUSE);
     Ok(())
 }
 

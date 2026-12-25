@@ -81,6 +81,9 @@ pub mod computer_use {
     pub fn type_text(_: &str) -> Result<(), InputError> {
         Err(InputError::Unsupported)
     }
+    pub fn front() -> usize {
+        0
+    }
     pub fn capture(_: oink_foundation::Rect, _: u32, _: u32) -> Result<Vec<u8>, InputError> {
         Err(InputError::Unsupported)
     }

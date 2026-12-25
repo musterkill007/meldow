@@ -51,7 +51,7 @@ fn run(data_dir: &Path, params: &Value) -> anyhow::Result<Value> {
         }
         Some("computer") => {
             let picture = call(data_dir, "computer_use", Some(&params["arguments"].to_string()))?;
-            Ok(json!({"type": "image", "data": picture, "mimeType": "image/png"}))
+            Ok(json!({"type": "image", "data": picture, "mimeType": "image/jpeg"}))
         }
         _ => anyhow::bail!("unknown tool"),
     }
@@ -67,26 +67,34 @@ fn tools() -> Value {
         },
         {
             "name": "computer",
-            "description": "Performs one action on the screen of a Windows computer in the user's Meldow group and returns a picture of that screen taken afterwards. Begin with `screenshot`. Coordinates are pixels of the full picture, even after `zoom`. Click a field before typing into it.",
+            // Without it Claude Code first has to search for the tool in every session.
+            "_meta": {"anthropic/alwaysLoad": true},
+            "description": "Carries out actions on the screen of a Windows computer in the user's Meldow group, one after the other, and returns a picture of that screen taken after the last one. Every call costs you a round trip, so send all steps you can foresee together, for example `key` win+r, `type` notepad and `key` Enter to open a program, or a click into a field, its text and Enter. After each action Meldow waits by itself until the screen has come to rest. Apart from the Run dialog, look at the picture before you act on something that was not there yet. When a program is slow to open, take another `screenshot`. After an error the remaining actions are left out. Coordinates are pixels of the full picture, even after `zoom`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": [
-                        "screenshot", "zoom", "mouse_move", "left_click", "right_click", "middle_click",
-                        "double_click", "triple_click", "left_click_drag", "scroll", "type", "key",
-                    ]},
-                    "coordinate": position("[x, y] of a click, move or scroll, or the end of a drag"),
-                    "start_coordinate": position("[x, y] where a drag begins"),
-                    "region": {
-                        "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
-                        "description": "Part to look at closely with `zoom`: [left, top, right, bottom]",
-                    },
-                    "text": {
-                        "type": "string",
-                        "description": "`type`: the text to type, at most 250 characters at a time. `key`: a key or combination such as Enter, ctrl+s, alt+F4, win+r or ArrowDown. Clicks and `scroll`: keys held down meanwhile, such as ctrl",
-                    },
-                    "scroll_direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
-                    "scroll_amount": {"type": "integer", "minimum": 1, "description": "Steps of the mouse wheel"},
+                    "actions": {"type": "array", "minItems": 1, "items": {
+                        "type": "object",
+                        "properties": {
+                            "action": {"type": "string", "enum": [
+                                "screenshot", "zoom", "mouse_move", "left_click", "right_click", "middle_click",
+                                "double_click", "triple_click", "left_click_drag", "scroll", "type", "key",
+                            ]},
+                            "coordinate": position("[x, y] of a click, move or scroll, or the end of a drag"),
+                            "start_coordinate": position("[x, y] where a drag begins"),
+                            "region": {
+                                "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                                "description": "`zoom`, only as the last action: the part to look at closely, [left, top, right, bottom]",
+                            },
+                            "text": {
+                                "type": "string",
+                                "description": "`type`: the text to type, at most 500 characters at a time; a line break presses Enter. `key`: a key or combination such as Enter, ctrl+s, alt+F4, win+r or ArrowDown. Clicks and `scroll`: keys held down meanwhile, such as ctrl",
+                            },
+                            "scroll_direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+                            "scroll_amount": {"type": "integer", "minimum": 1, "description": "Steps of the mouse wheel"},
+                        },
+                        "required": ["action"],
+                    }},
                     "device": {
                         "type": "string",
                         "description": "`device.id` from `devices`. Needed only when several Windows computers are reachable",
@@ -96,7 +104,7 @@ fn tools() -> Value {
                         "description": "`key.display` of a screen from `devices`; the main screen when left out",
                     },
                 },
-                "required": ["action"],
+                "required": ["actions"],
             },
         },
     ])
@@ -140,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn an_action_reaches_the_backend_and_returns_its_picture() {
+    fn actions_reach_the_backend_and_return_a_picture() {
         let (dir, backend) = server(|request, stream| {
             let Some(Request::ComputerUse(operation)) = request.call else {
                 panic!("computer use request");
@@ -150,12 +158,12 @@ mod tests {
         });
         let call = json!({"jsonrpc": "2.0", "id": "a", "method": "tools/call", "params": {
             "name": "computer",
-            "arguments": {"action": "left_click", "coordinate": [10, 20], "screen": "left"},
+            "arguments": {"actions": [{"action": "left_click", "coordinate": [10, 20]}], "screen": "left"},
         }});
         assert_eq!(
             answers(dir.path(), &[call])[0],
             json!({"jsonrpc": "2.0", "id": "a", "result": {
-                "content": [{"type": "image", "data": "cGljdHVyZQ==", "mimeType": "image/png"}],
+                "content": [{"type": "image", "data": "cGljdHVyZQ==", "mimeType": "image/jpeg"}],
             }})
         );
         backend.join().unwrap();
@@ -169,7 +177,7 @@ mod tests {
         });
         let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "computer",
-            "arguments": {"action": "screenshot"},
+            "arguments": {"actions": [{"action": "screenshot"}]},
         }});
         let result = &answers(dir.path(), &[call])[0]["result"];
         assert_eq!(result["isError"], true);

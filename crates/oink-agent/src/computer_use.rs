@@ -1,16 +1,15 @@
 //! An AI program on one computer sees and operates the screen of another one. `request` asks,
-//! `start` answers; one Low operation carries one action and the picture taken after it.
+//! `start` answers; one Low operation carries the actions and the picture taken after the last one.
 
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
-use image::ImageEncoder;
 use oink_foundation::display::DisplayInfo;
 use oink_foundation::input::{InjectEvent, KeyCode, MouseButton, ScrollPhase, ScrollUnit};
 use oink_foundation::transfer::LowOptions;
 use oink_foundation::{Point, Rect};
-use oink_input::computer_use as native;
+use oink_input::{InputError, computer_use as native};
 use oink_network::link::{InboundLow, LinkState, LowError, ModuleEvent, ModulePort};
 use oink_protocol::frame::{StreamCode, StreamKind};
 use oink_protocol::v1::{Message, RawValue as V, dto, schema::WireDto};
@@ -21,12 +20,20 @@ use crate::api::{AgentApi, ApiError, ApiResult, DeviceKey, Os};
 use crate::node::Node;
 
 pub(crate) const CAPABILITY: &str = "meldow.computer-use/1";
-/// Windows and pages need a moment to react before the picture shows the effect.
-const SETTLE: Duration = Duration::from_millis(800);
+/// The screen has come to rest once it looks the same for this long,
+const CALM: Duration = Duration::from_millis(300);
+/// but a program may take this long to show anything at all,
+const REACTION: Duration = Duration::from_millis(800);
+/// and a video or a spinner never rests.
+const RESTLESS: Duration = Duration::from_secs(2);
+/// Some programs write a long text slowly.
+const PER_CHARACTER: Duration = Duration::from_millis(10);
+/// No further action begins after this time, so that the picture arrives within `TIMEOUT`.
+const BUDGET: Duration = Duration::from_secs(15);
 /// Shorter than the 30 seconds a local caller waits.
 const TIMEOUT: Duration = Duration::from_secs(25);
-/// Typed in about 5 seconds. Turning the switch off or pausing takes effect only between actions.
-const TEXT_MAX: usize = 250;
+/// Handed over in one go. Turning the switch off or pausing takes effect only between actions.
+const TEXT_MAX: usize = 500;
 /// Below 4 MiB in total, an operation does not wait for running file transfers.
 const OPTIONS: LowOptions = LowOptions {
     send_max: 128 * 1024,
@@ -37,22 +44,22 @@ const OPTIONS: LowOptions = LowOptions {
 /// `[x, y]` in pixels of the full picture of a screen.
 type Position = [f64; 2];
 
-/// One action, in the words of Claude's own computer use tool.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Operation {
     /// May be left out while only one Windows computer is reachable.
     pub device: Option<DeviceKey>,
     /// `DisplayInfo::key`; the primary screen when left out.
     pub screen: Option<String>,
-    #[serde(flatten)]
-    pub action: Action,
+    /// Carried out one after the other.
+    pub actions: Vec<Action>,
 }
 
+/// In the words of Claude's own computer use tool.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
     Screenshot,
-    /// Left, top, right, bottom.
+    /// The part of the screen the picture shows, if this is the last action: left, top, right, bottom.
     Zoom {
         region: [f64; 4],
     },
@@ -100,7 +107,7 @@ pub enum Direction {
     Right,
 }
 
-/// Sends one action to another computer. Returns the picture it answers with, as Base64 text.
+/// Sends the actions to another computer. Returns the picture it answers with, as Base64 text.
 pub(crate) async fn request(node: Node, operation: Operation) -> ApiResult<String> {
     let failed = |message: &str| ApiError::Unavailable {
         message: message.into(),
@@ -156,10 +163,10 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> tokio::task::JoinHandle
     tokio::spawn(async move {
         while let Some(event) = port.next().await {
             match event {
-                // One at a time: the next action builds on the picture of this one.
+                // One at a time: the next actions build on the picture of these.
                 ModuleEvent::InboundLow(mut operation) => {
                     let reply = match answer(&node, &operation).await {
-                        Ok(png) => (1, V::Bytes(png)),
+                        Ok(picture) => (1, V::Bytes(picture)),
                         Err(error) => (2, V::Text(error.chars().take(250).collect())),
                     };
                     if let Ok(reply) = dto::ComputerUseReply::from_raw([reply].into()) {
@@ -179,63 +186,117 @@ async fn answer(node: &Node, inbound: &InboundLow) -> Result<Vec<u8>, String> {
     let Message::ComputerUseRequest(request) = &inbound.first else {
         return Err("unexpected message".into());
     };
-    if !node.inner.computer_use.load(Ordering::Relaxed) {
-        return Err("the user has to turn on \"Let AI operate this computer\" in the settings of Meldow there".into());
-    }
-    if node.fully_paused() || !inbound.stream.effect_validity()() {
-        return Err("sharing is paused there".into());
-    }
+    let (this, sharing) = (node.clone(), inbound.stream.effect_validity());
+    let allowed = move || {
+        if !this.inner.computer_use.load(Ordering::Relaxed) {
+            Err("the user has to turn on \"Let AI operate this computer\" in the settings of Meldow there".to_string())
+        } else if this.fully_paused() || !sharing() {
+            Err("sharing is paused there".to_string())
+        } else {
+            Ok(())
+        }
+    };
+    allowed()?;
     let action = request.action().map_err(|error| error.to_string())?;
     let operation: Operation = serde_json::from_slice(&action.0).map_err(|error| error.to_string())?;
     let displays = node.current_displays().map_err(|error| error.to_string())?;
-    tokio::task::spawn_blocking(move || perform(&operation, &displays))
+    tokio::task::spawn_blocking(move || perform(&operation, &displays, &allowed))
         .await
         .map_err(|error| error.to_string())?
 }
 
-fn perform(operation: &Operation, displays: &[DisplayInfo]) -> Result<Vec<u8>, String> {
+/// `allowed` is asked again before every action and before the picture.
+fn perform(
+    Operation { screen, actions, .. }: &Operation,
+    displays: &[DisplayInfo],
+    allowed: &dyn Fn() -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
     let screen = displays
         .iter()
-        .find(|display| {
-            operation
-                .screen
-                .as_ref()
-                .map_or(display.is_primary, |key| *key == display.key)
-        })
+        .find(|display| screen.as_ref().map_or(display.is_primary, |key| *key == display.key))
         .ok_or("`screen` must be a key from `devices`")?
         .bounds;
-    let mut area = screen;
-    match &operation.action {
-        Action::Screenshot => {}
-        Action::Zoom {
+    let area = match actions.last() {
+        Some(Action::Zoom {
             region: [left, top, right, bottom],
-        } => {
+        }) => {
             let from = on_desktop(screen, [*left, *top]);
             let to = on_desktop(screen, [*right, *bottom]);
-            area = Rect::new(from.x, from.y, to.x - from.x, to.y - from.y);
-            if area.w < 1. || area.h < 1. {
-                return Err("`region` must be [left, top, right, bottom]".into());
-            }
+            Rect::new(from.x, from.y, to.x - from.x, to.y - from.y)
         }
-        Action::Type { text } if text.chars().count() > TEXT_MAX => {
-            return Err(format!("type at most {TEXT_MAX} characters at a time"));
-        }
-        action => {
-            match action {
-                Action::Type { text } => native::type_text(text),
-                _ => native::operate(&action.events(screen)?),
-            }
-            .map_err(|error| error.to_string())?;
-            std::thread::sleep(SETTLE);
-        }
+        _ => screen,
+    };
+    if area.w < 1. || area.h < 1. {
+        return Err("`region` must be [left, top, right, bottom]".into());
     }
+    // A mistake in any action is found before the first one is carried out.
+    let events: Vec<_> = actions
+        .iter()
+        .map(|action| action.events(screen))
+        .collect::<Result<_, _>>()?;
+    let started = Instant::now();
+    // The window in front before a menu for typed text opened. The text must not go to that window
+    // when the menu is late.
+    let mut before = None;
+    for (n, action) in actions.iter().enumerate() {
+        let done = match allowed() {
+            Ok(()) if started.elapsed() > BUDGET => Err("too much for one call".into()),
+            Ok(()) if matches!(action, Action::Type { .. }) && before == Some(native::front()) => {
+                Err("no window opened for this text, take a `screenshot` before you try again".into())
+            }
+            Ok(()) => {
+                before = opens_menu(&events[n]).then(native::front);
+                act(action, &events[n], screen, before).map_err(|error| error.to_string())
+            }
+            refused => refused,
+        };
+        done.map_err(|error| format!("stopped at action {} of {}: {error}", n + 1, actions.len()))?;
+    }
+    allowed()?;
     let (width, height) = picture_size(area);
     let rgb = native::capture(area, width, height).map_err(|error| error.to_string())?;
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(&rgb, width, height, image::ExtendedColorType::Rgb8)
+    let mut picture = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut picture, 85)
+        .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
         .map_err(|error| error.to_string())?;
-    Ok(png)
+    Ok(picture)
+}
+
+/// Carries out one action and waits until the screen has come to rest and another window than
+/// `before` is in front, so that the next action or the picture meets its effect.
+fn act(action: &Action, events: &[InjectEvent], screen: Rect, before: Option<usize>) -> Result<(), InputError> {
+    if matches!(action, Action::Screenshot | Action::Zoom { .. }) {
+        return Ok(());
+    }
+    let (width, height) = picture_size(screen);
+    let look = || native::capture(screen, width, height);
+    let mut last = look()?;
+    let (mut rest, mut restless) = (REACTION, RESTLESS);
+    let calm = match action {
+        // A tooltip shows up half a second after the pointer has come to rest.
+        Action::MouseMove { .. } => REACTION,
+        _ => CALM,
+    };
+    if let Action::Type { text } = action {
+        native::type_text(text)?;
+        // Without the text in the picture, the AI program would type it again.
+        restless += PER_CHARACTER * text.chars().count() as u32;
+        rest = restless;
+    } else {
+        native::operate(events)?;
+    }
+    let acted = Instant::now();
+    let mut changed = acted;
+    while (changed.elapsed() < rest || before == Some(native::front())) && acted.elapsed() < restless {
+        std::thread::sleep(Duration::from_millis(50));
+        let now = look()?;
+        let difference = last.iter().zip(&now).filter(|(a, b)| a != b).count();
+        // More than a blinking caret, in bytes.
+        if difference > 120 {
+            (last, changed, rest) = (now, Instant::now(), calm);
+        }
+    }
+    Ok(())
 }
 
 /// A larger picture would be scaled down on its way to the model, and its clicks would miss.
@@ -307,6 +368,9 @@ impl Action {
                 holding(text, vec![move_to(coordinate), scroll])
             }
             Self::Key { text } => holding(text, Vec::new()),
+            Self::Type { text } if text.chars().count() > TEXT_MAX => {
+                Err(format!("type at most {TEXT_MAX} characters at a time"))
+            }
             Self::Screenshot | Self::Zoom { .. } | Self::Type { .. } => Ok(Vec::new()),
         }
     }
@@ -322,6 +386,12 @@ fn holding(text: &str, events: Vec<InjectEvent>) -> Result<Vec<InjectEvent>, Str
     let press = |pressed| move |&code: &KeyCode| InjectEvent::Key { code, pressed };
     let released = keys.iter().rev().map(press(false));
     Ok(keys.iter().map(press(true)).chain(events).chain(released).collect())
+}
+
+/// Whether these keys open the Start menu, its search or the Run dialog, which take typed text.
+fn opens_menu(events: &[InjectEvent]) -> bool {
+    let presses = |keys| holding(keys, Vec::new()).is_ok_and(|keys| keys == events);
+    ["win", "win+s", "win+r"].into_iter().any(presses)
 }
 
 /// Meldow's own key names, also with a small first letter, and the ones Claude is used to.
@@ -353,8 +423,8 @@ mod tests {
     const SCREEN: Rect = Rect::new(-3840., 0., 3840., 2160.);
 
     fn events(action: serde_json::Value) -> Result<Vec<InjectEvent>, String> {
-        let operation: Operation = serde_json::from_value(action).map_err(|error| error.to_string())?;
-        operation.action.events(SCREEN)
+        let action: Action = serde_json::from_value(action).map_err(|error| error.to_string())?;
+        action.events(SCREEN)
     }
 
     #[test]
@@ -395,5 +465,12 @@ mod tests {
         for name in ["Return", "super", "Page_Down", "Left", "f5", "a", "Delete", "space"] {
             assert!(key(name).is_ok(), "{name}");
         }
+    }
+
+    #[test]
+    fn only_a_menu_that_takes_text_has_to_open_before_typing() {
+        let opens = |keys| opens_menu(&holding(keys, Vec::new()).unwrap());
+        assert!(["win", "Super+R", "cmd+s"].into_iter().all(opens));
+        assert!(!["", "win+Up", "ctrl+s"].into_iter().any(opens));
     }
 }

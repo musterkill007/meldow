@@ -1,4 +1,4 @@
-//! One action sent over a real link. A zoom into nothing reaches the other computer's screens
+//! Actions sent over a real link. A zoom into nothing reaches the other computer's screens
 //! but never its native input or picture.
 use super::*;
 use crate::computer_use::{Action, Operation, send};
@@ -11,9 +11,9 @@ async fn a_computer_is_operated_only_while_its_user_allows_it() {
     let zoom = Operation {
         device: None,
         screen: None,
-        action: Action::Zoom {
+        actions: vec![Action::Zoom {
             region: [9., 9., 1., 1.],
-        },
+        }],
     };
     let peer = b.node.id().into();
     let refused = send(&a.node, peer, &zoom).await.unwrap_err();
