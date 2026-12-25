@@ -13,6 +13,7 @@
 //!   普通 token 的低级 hook 无法稳定采集高完整性窗口。UIAccess 后台只在 Default 采集，
 //!   安全桌面立即收回本机来源并释放已转发按压；现有 SYSTEM helper 的注入职责不变。
 
+pub mod computer_use;
 mod credential_focus;
 mod cursor;
 mod dpi;

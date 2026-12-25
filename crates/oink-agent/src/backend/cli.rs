@@ -83,10 +83,10 @@ pub fn reopen(data_dir: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(all(test, debug_assertions))]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn server(
+    pub(in crate::backend) fn server(
         respond: impl FnOnce(Envelope, &mut std::net::TcpStream) + Send + 'static,
     ) -> (tempfile::TempDir, std::thread::JoinHandle<()>) {
         let mut respond = Some(respond);

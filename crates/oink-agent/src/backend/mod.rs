@@ -11,6 +11,7 @@ pub mod foreground;
 pub mod launch;
 #[cfg(windows)]
 mod main_windows;
+pub mod mcp;
 
 use crate::api::{ApiError, ApiEvent, ApiResult};
 use crate::node::Node;

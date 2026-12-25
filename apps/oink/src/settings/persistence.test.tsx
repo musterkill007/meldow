@@ -64,6 +64,13 @@ it('defaults external input forwarding off and persists only its local input pat
   expect(mocks.input).toHaveBeenCalledExactlyOnceWith({forward_injected_input:true});
   expect(localStorage.getItem('meldow:prefs')).toBeNull();
 });
+it('shows whether AI programs may operate this computer and sends only that change', async()=>{
+  mocks.state.input={...(mocks.state.input as object),computer_use:true};
+  const {result}=renderHook(usePreferences);
+  expect(result.current.prefs.computerUse).toBe(true);
+  await act(async()=>result.current.set('computerUse',false));
+  expect(mocks.input).toHaveBeenCalledExactlyOnceWith({computer_use:false});
+});
 it.each([false,true])('Settings reflects the onboarding-confirmed login=%s and can edit it afterwards',async enabled=>{
   mocks.state.launch={state:'disabled',problem:null,configured:false};
   mocks.login.mockImplementation(async on=>({state:on?'enabled':'disabled',problem:null,configured:true}));

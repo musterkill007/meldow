@@ -186,4 +186,6 @@ message_registry! {
     0x1301 => ControlMovePointerEnter(ControlFocusEnter), [Route {kind:3, transport:Transport::Reliable, extra_capabilities:&[]}], ["oink.input/1", "oink.pointer.move-hidden/1"], Suspend;
     0x061b => AudioQualitySourceOffer(SourceRouteOffer), [Route {kind:5, transport:Transport::Reliable, extra_capabilities:&[]}], ["oink.audio/1", "oink.audio.quality/1"], Suspend;
     0x1302 => ControlLocalClick(ControlLocalClick), [Route {kind:3, transport:Transport::Reliable, extra_capabilities:&[]}], ["oink.input/1", "oink.focus.local-click/1"], Suspend;
+    0x1500 => ComputerUseRequest(ComputerUseRequest), [Route {kind:17, transport:Transport::Low, extra_capabilities:&[]}], ["meldow.computer-use/1", "oink.low/1"], Suspend;
+    0x1501 => ComputerUseReply(ComputerUseReply), [Route {kind:17, transport:Transport::Low, extra_capabilities:&[]}], ["meldow.computer-use/1", "oink.low/1"], Suspend;
 }

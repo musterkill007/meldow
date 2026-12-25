@@ -264,6 +264,7 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
             case 'scrollInvert':
             case 'forwardWheelByLines':
             case 'forwardInjectedInput':
+            case 'computerUse':
             case 'takeForegroundOnLeave':
             case 'keepAwake':
             case 'pointerTrail':

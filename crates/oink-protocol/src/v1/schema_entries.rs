@@ -253,6 +253,8 @@ dto_schemas! {
     Point,
     ProjectionPreview,
     WindowShareRecord,
+    ComputerUseRequest,
+    ComputerUseReply,
     ProtocolError,
     ProtocolOffer,
     ProtocolVersion,

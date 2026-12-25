@@ -54,6 +54,7 @@ export interface Prefs {
     nativeMultifinger: boolean;
     macScrollFeel: boolean;
     forwardInjectedInput: boolean;
+    computerUse: boolean;
     takeForegroundOnLeave: boolean;
     pointerTrail: boolean;
     clipReceive: boolean;
@@ -90,6 +91,7 @@ export const DEFAULT_PREFS: Prefs = {
     nativeMultifinger: true,
     macScrollFeel: true,
     forwardInjectedInput: false,
+    computerUse: false,
     takeForegroundOnLeave: false,
     pointerTrail: true,
     clipReceive: true,

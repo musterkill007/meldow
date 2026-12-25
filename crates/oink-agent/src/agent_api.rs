@@ -798,6 +798,7 @@ pub(crate) fn input_settings(node: &Node) -> InputSettings {
         contacts_injection_available,
         mac_scroll_feel: s.routing.mac_scroll_feel,
         forward_injected_input: s.routing.forward_injected_input,
+        computer_use: node.inner.computer_use.load(std::sync::atomic::Ordering::Relaxed),
         take_foreground_on_leave: s.routing.take_foreground_on_leave,
         forward_wheel_by_lines: s.routing.forward_wheel_by_lines,
         emergency_hold_ms: s.emergency_hold_ms.get(),
@@ -1478,6 +1479,7 @@ impl AgentApi for Node {
         let mut local_patch = patch.value();
         if let Some(object) = local_patch.as_object_mut() {
             object.remove("touchpad_injection_enabled");
+            object.remove("computer_use");
         }
         for key in [
             "forward_injected_input",
@@ -1504,6 +1506,9 @@ impl AgentApi for Node {
             None
         };
         self.edit_local_input_settings(&local_patch, |candidate| {
+            self.inner
+                .computer_use
+                .store(s.computer_use, std::sync::atomic::Ordering::Relaxed);
             let routing = &mut candidate.routing;
             routing.mac_scroll_feel = s.mac_scroll_feel;
             routing.native_multifinger = s.native_multifinger;
@@ -1564,6 +1569,9 @@ impl AgentApi for Node {
                 result: result.expect("clear result"),
             })
         })
+    }
+    fn computer_use(&self, operation: crate::computer_use::Operation) -> ApiResult<String> {
+        block(self, crate::computer_use::request(self.clone(), operation))
     }
     fn received_files_usage(&self) -> ApiResult<ReceivedFilesUsage> {
         let observed = self.native_services_enabled().then(oink_clipboard::received::usage);

@@ -172,6 +172,7 @@ fn input_transform_is_owned_locally_and_persists_without_a_layout_edit() {
 }
 
 mod audio;
+mod computer_use;
 
 /// Compare the exact retained layout register, including its owner version.
 fn assert_layout_files_equal(a: &Node, b: &Node) {

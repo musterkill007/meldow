@@ -42,6 +42,20 @@
 - 视频按比例缩放，总像素上限为 3840 × 2160，单边最长 4096 像素。目标帧率随显示器刷新率和分辨率调整，最高 240 fps。实际表现取决于硬件与网络。
 - 每台设备同一时间只能参与一个扩展屏会话。关闭某个 Mac 窗口后仍可使用扩展屏。选择**停止扩展屏**结束会话，留在扩展屏上的窗口会尽量移回主屏，位置可能变化。
 
+## 让 AI 操作 Windows
+
+Mac 上的 Claude Code 等 AI 程序可以看到组内 Windows 电脑的屏幕，并使用它的鼠标和键盘。
+
+1. 在 Windows 电脑上打开设置，进入**键鼠**，打开**允许 AI 操作这台电脑**。锁屏、重启或更新 Meldow 后会自动关闭。
+2. 在 Mac 上把 Meldow 添加到 Claude Code，只需一次。其他支持 MCP 的程序同样启动 `meldow-agent mcp`。
+   ```sh
+   claude mcp add --scope user meldow -- /Applications/Meldow.app/Contents/MacOS/meldow-agent mcp
+   ```
+   Mac 上的 Meldow 更新后，请新开一个 Claude Code 会话，或用 `/mcp` 重新连接 Meldow。
+3. 直接告诉 Claude 要做什么，例如「在我的 Windows 电脑上打开记事本，写一份购物清单」。
+
+开关打开期间，组内其他电脑上的任何程序都能使用它。AI 程序会把屏幕画面和设备列表发送给它的服务商。锁屏界面只能由你操作。Windows 的安全确认窗口在默认设置下（弹出时桌面变暗）也是如此。
+
 ## 从源码构建
 
 准备 Node.js 24.14.1、npm 11.11.0、Rust 1.99.0 和 CMake。Mac 使用 Xcode，Windows 使用 MSVC 和 Windows SDK。在仓库根目录构建前端和原生程序，并运行测试。

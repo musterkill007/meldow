@@ -69,6 +69,23 @@ pub use windows::raw_capture::dispatch_guard as dispatch_raw_clip_guard;
 #[cfg(windows)]
 pub use windows::service as windows_service;
 
+#[cfg(windows)]
+pub use windows::computer_use;
+/// Only a Windows computer can be operated so far.
+#[cfg(not(windows))]
+pub mod computer_use {
+    use super::{InjectEvent, InputError};
+    pub fn operate(_: &[InjectEvent]) -> Result<(), InputError> {
+        Err(InputError::Unsupported)
+    }
+    pub fn type_text(_: &str) -> Result<(), InputError> {
+        Err(InputError::Unsupported)
+    }
+    pub fn capture(_: oink_foundation::Rect, _: u32, _: u32) -> Result<Vec<u8>, InputError> {
+        Err(InputError::Unsupported)
+    }
+}
+
 /// Pure native key tables are available on both OSes so an editor on either
 /// device can validate a different source/target without guessing its key set.
 #[path = "macos/keymap.rs"]

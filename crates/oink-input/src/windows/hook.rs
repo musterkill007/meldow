@@ -1904,7 +1904,10 @@ impl State {
                 }
                 let (dx, dy) = (pt.x - cur.x, pt.y - cur.y);
                 if remote {
-                    if self.drag_anchor.is_none() && (native.x != self.park.x || native.y != self.park.y) {
+                    if self.drag_anchor.is_none()
+                        && !super::computer_use::OPERATING.load(Ordering::Relaxed)
+                        && (native.x != self.park.x || native.y != self.park.y)
+                    {
                         // A foreign warp can also leave a visible cursor outside our cover.
                         // Reacquire hiding before moving it back; never bypass the same handshake.
                         // A held OLE catcher owns its hit-test surface. Never put

@@ -17,7 +17,7 @@ impl Node {
         self.inner.file_provider_wake.notify_one();
     }
 
-    pub(super) fn current_displays(&self) -> anyhow::Result<Vec<DisplayInfo>> {
+    pub(crate) fn current_displays(&self) -> anyhow::Result<Vec<DisplayInfo>> {
         match &self.inner.display_backend {
             Some(backend) => Ok(backend.displays()?),
             None => Ok(self.inner.initial_displays.clone()),
@@ -122,6 +122,9 @@ impl Node {
                     if last_session != Some(session) {
                         input.send(InputCommand::SessionLocked(session));
                         last_session = Some(session);
+                        if session == Some(true) && node.inner.computer_use.swap(false, Ordering::Relaxed) {
+                            node.emit(ApiEvent::InputSettings(crate::agent_api::input_settings(&node)));
+                        }
                     }
                     let now = Instant::now();
                     let refresh_displays = dirty.swap(false, Ordering::AcqRel)

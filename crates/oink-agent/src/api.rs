@@ -1028,6 +1028,9 @@ pub struct InputSettings {
     /// Windows source-local preference. Never replicated to peers.
     #[serde(default)]
     pub forward_injected_input: bool,
+    /// AI programs on paired computers may operate this one. Off after a restart or a locked screen.
+    #[serde(default)]
+    pub computer_use: bool,
     /// Windows source-local preference, default off for settings without this key.
     #[serde(default)]
     pub take_foreground_on_leave: bool,
@@ -2106,6 +2109,12 @@ pub trait AgentApi: Send + Sync {
     fn set_audio_settings(&self, _settings: PreferencePatch<oink_audio::Settings>) -> ApiResult<()>;
     fn cache_usage(&self, _device: Option<DeviceKey>) -> ApiResult<Vec<CacheDevice>>;
     fn clear_cache(&self, _device: Option<DeviceKey>) -> ApiResult<CacheDeviceClear>;
+    /// One action on the screen of another computer; the picture taken after it as Base64 PNG.
+    fn computer_use(&self, _operation: crate::computer_use::Operation) -> ApiResult<String> {
+        Err(ApiError::Unsupported {
+            message: "computer use".into(),
+        })
+    }
     fn received_files_usage(&self) -> ApiResult<ReceivedFilesUsage> {
         Err(ApiError::Unsupported {
             message: "received files".into(),
@@ -2463,6 +2472,7 @@ pub enum Request {
     ClearCache {
         device: Option<DeviceKey>,
     },
+    ComputerUse(crate::computer_use::Operation),
     ReceivedFilesUsage,
     SetReceivedFilesCleanup {
         cleanup: ReceivedFilesCleanup,
@@ -2561,6 +2571,7 @@ pub enum Reply {
     CacheUsage(Vec<CacheDevice>),
     ReceivedFilesUsage(ReceivedFilesUsage),
     CacheClear(CacheDeviceClear),
+    ComputerUse(String),
     ClipboardSettings(ClipboardSettings),
     ClipboardActivity(Vec<ClipActivity>),
     FileTransfer(Option<FileTransferStatus>),
@@ -2779,6 +2790,7 @@ pub fn dispatch<A: AgentApi + ?Sized>(api: &A, req: Request) -> ApiResult<Reply>
         R::SetInputSettings { settings } => unit(api.set_input_settings(settings)),
         R::CacheUsage { device } => api.cache_usage(device).map(Reply::CacheUsage),
         R::ClearCache { device } => api.clear_cache(device).map(Reply::CacheClear),
+        R::ComputerUse(operation) => api.computer_use(operation).map(Reply::ComputerUse),
         R::ReceivedFilesUsage => api.received_files_usage().map(Reply::ReceivedFilesUsage),
         R::SetReceivedFilesCleanup { cleanup } => unit(api.set_received_files_cleanup(cleanup)),
         R::OpenReceivedFiles => unit(api.open_received_files()),
@@ -3214,6 +3226,7 @@ fn test_input_settings() -> InputSettings {
         native_multifinger: true,
         mac_scroll_feel: true,
         forward_injected_input: false,
+        computer_use: false,
         take_foreground_on_leave: false,
         forward_wheel_by_lines: true,
         emergency_hold_ms: 5000,

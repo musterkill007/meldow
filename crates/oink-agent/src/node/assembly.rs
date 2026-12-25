@@ -84,6 +84,9 @@ impl Node {
         let window_share_port = components
             .companions
             .then(|| links.register(crate::streams::window_share::KINDS));
+        let computer_use_port = components
+            .companions
+            .then(|| links.register(&[oink_protocol::frame::StreamKind::ComputerUse]));
         let diagnostics_port = links.register(crate::streams::diagnostics::KINDS);
         self.inner
             .links
@@ -241,6 +244,7 @@ impl Node {
             );
             tasks.push(crate::layout_profiles::sync::start(self.clone(), profiles_port));
         }
+        tasks.extend(computer_use_port.map(|port| crate::computer_use::start(self.clone(), port)));
         if let Some(port) = window_share_port {
             let (handle, task) = crate::window_share::start(self.clone(), port)?;
             self.inner
@@ -369,6 +373,7 @@ fn offer_profile(components: super::Components) -> oink_network::negotiation::Of
             oink_foundation::window_share::REFRESH_CAPABILITY,
             oink_foundation::window_share::DISPLAY_KEY_CAPABILITY,
             oink_foundation::window_share::DISPLAY_REQUEST_CAPABILITY,
+            crate::computer_use::CAPABILITY,
             "oink.wallpaper/1",
             "oink.layout.projection/1",
             "oink.layout.preview/1",
@@ -425,6 +430,7 @@ fn application_profile() -> oink_network::negotiation::OfferProfile {
                 oink_foundation::window_share::REFRESH_CAPABILITY,
                 oink_foundation::window_share::DISPLAY_KEY_CAPABILITY,
                 oink_foundation::window_share::DISPLAY_REQUEST_CAPABILITY,
+                crate::computer_use::CAPABILITY,
                 "oink.wallpaper/1",
                 "oink.layout.projection/1",
                 "oink.layout.profiles/3",

@@ -63,7 +63,8 @@
     "oink.display-geometry/1",
     "oink.display-refresh/1",
     "meldow.display-key/1",
-    "meldow.display-request/1"
+    "meldow.display-request/1",
+    "meldow.computer-use/1"
   ],
   "diagnostic_events": [
     "protocol-violation/1",
@@ -12727,6 +12728,66 @@
           }
         ],
         "name": "ControlLocalClick"
+      }
+    },
+    {
+      "capabilities": [
+        "meldow.computer-use/1",
+        "oink.low/1"
+      ],
+      "id": 5376,
+      "name": "ComputerUseRequest",
+      "pause": "Suspend",
+      "routes": [
+        {
+          "extra_capabilities": [],
+          "kind": 17,
+          "transport": "Low"
+        }
+      ],
+      "schema": {
+        "fields": [
+          {
+            "absence": "required",
+            "key": 1,
+            "name": "action",
+            "shape": "Bytes<65536>"
+          }
+        ],
+        "name": "ComputerUseRequest"
+      }
+    },
+    {
+      "capabilities": [
+        "meldow.computer-use/1",
+        "oink.low/1"
+      ],
+      "id": 5377,
+      "name": "ComputerUseReply",
+      "pause": "Suspend",
+      "routes": [
+        {
+          "extra_capabilities": [],
+          "kind": 17,
+          "transport": "Low"
+        }
+      ],
+      "schema": {
+        "fields": [
+          {
+            "absence": "optional",
+            "key": 1,
+            "name": "image",
+            "shape": "Option<Bytes<8388608>>"
+          },
+          {
+            "absence": "optional",
+            "key": 2,
+            "name": "error",
+            "shape": "Option<Text<1024>>"
+          }
+        ],
+        "name": "ComputerUseReply"
       }
     }
   ],
@@ -26619,6 +26680,34 @@
         {
           "absence": "required",
           "key": 1,
+          "name": "action",
+          "shape": "Bytes<65536>"
+        }
+      ],
+      "name": "ComputerUseRequest"
+    },
+    {
+      "fields": [
+        {
+          "absence": "optional",
+          "key": 1,
+          "name": "image",
+          "shape": "Option<Bytes<8388608>>"
+        },
+        {
+          "absence": "optional",
+          "key": 2,
+          "name": "error",
+          "shape": "Option<Text<1024>>"
+        }
+      ],
+      "name": "ComputerUseReply"
+    },
+    {
+      "fields": [
+        {
+          "absence": "required",
+          "key": 1,
           "name": "code",
           "shape": "u16"
         },
@@ -27711,6 +27800,17 @@
       "kind": 14,
       "low": true,
       "name": "LayoutProfilesV2",
+      "priority": 1,
+      "reliable": false
+    },
+    {
+      "capabilities": [
+        "meldow.computer-use/1"
+      ],
+      "datagram": false,
+      "kind": 17,
+      "low": true,
+      "name": "ComputerUse",
       "priority": 1,
       "reliable": false
     }

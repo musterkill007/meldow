@@ -203,6 +203,8 @@ export interface InputSettings {
   forward_wheel_by_lines?: boolean;
   /** Windows capture-local opt-in; false keeps other apps' injected input local. */
   forward_injected_input: boolean;
+  /** AI programs on paired computers may operate this one; off after a restart or a locked screen. */
+  computer_use: boolean;
   take_foreground_on_leave: boolean;
   emergency_hold_ms: number;
   device_gain: number;

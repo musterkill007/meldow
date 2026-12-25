@@ -81459,6 +81459,223 @@
       "file": "dto-ClipboardOffer-content-key.hex",
       "kind": "dto",
       "schema": "ClipboardOffer"
+    },
+    {
+      "capabilities": [
+        "meldow.computer-use/1",
+        "oink.low/1"
+      ],
+      "expected": {
+        "map": {
+          "1": {
+            "bytes": ""
+          }
+        }
+      },
+      "file": "1500.hex",
+      "kind": "frame",
+      "routes": [
+        {
+          "extra_capabilities": [],
+          "kind": 17,
+          "transport": "Low"
+        }
+      ],
+      "schema": "ComputerUseRequest",
+      "type_id": 5376
+    },
+    {
+      "capabilities": [
+        "meldow.computer-use/1",
+        "oink.low/1"
+      ],
+      "expected": {
+        "map": {
+          "1": {
+            "bytes": ""
+          },
+          "900": {
+            "map": {
+              "1": {
+                "uint": "18446744073709551615"
+              },
+              "2": {
+                "f32_bits": "3fa00000"
+              },
+              "3": {
+                "f64_bits": "c004000000000000"
+              },
+              "4": {
+                "list": [
+                  null,
+                  {
+                    "bytes": "00ff"
+                  },
+                  {
+                    "negative_argument": "18446744073709551615"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "file": "1500-future.hex",
+      "kind": "frame",
+      "routes": [
+        {
+          "extra_capabilities": [],
+          "kind": 17,
+          "transport": "Low"
+        }
+      ],
+      "schema": "ComputerUseRequest",
+      "type_id": 5376
+    },
+    {
+      "capabilities": [
+        "meldow.computer-use/1",
+        "oink.low/1"
+      ],
+      "expected": {
+        "map": {}
+      },
+      "file": "1501.hex",
+      "kind": "frame",
+      "routes": [
+        {
+          "extra_capabilities": [],
+          "kind": 17,
+          "transport": "Low"
+        }
+      ],
+      "schema": "ComputerUseReply",
+      "type_id": 5377
+    },
+    {
+      "capabilities": [
+        "meldow.computer-use/1",
+        "oink.low/1"
+      ],
+      "expected": {
+        "map": {
+          "900": {
+            "map": {
+              "1": {
+                "uint": "18446744073709551615"
+              },
+              "2": {
+                "f32_bits": "3fa00000"
+              },
+              "3": {
+                "f64_bits": "c004000000000000"
+              },
+              "4": {
+                "list": [
+                  null,
+                  {
+                    "bytes": "00ff"
+                  },
+                  {
+                    "negative_argument": "18446744073709551615"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "file": "1501-future.hex",
+      "kind": "frame",
+      "routes": [
+        {
+          "extra_capabilities": [],
+          "kind": 17,
+          "transport": "Low"
+        }
+      ],
+      "schema": "ComputerUseReply",
+      "type_id": 5377
+    },
+    {
+      "expected": {
+        "flow": 0,
+        "kind": 17,
+        "ordinal": 1,
+        "priority": 1,
+        "route_tag": 1
+      },
+      "file": "stream-17.hex",
+      "kind": "stream"
+    },
+    {
+      "expected": {
+        "map": {
+          "1": {
+            "bytes": ""
+          },
+          "900": {
+            "map": {
+              "1": {
+                "uint": "18446744073709551615"
+              },
+              "2": {
+                "f32_bits": "3fa00000"
+              },
+              "3": {
+                "f64_bits": "c004000000000000"
+              },
+              "4": {
+                "list": [
+                  null,
+                  {
+                    "bytes": "00ff"
+                  },
+                  {
+                    "negative_argument": "18446744073709551615"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "file": "dto-ComputerUseRequest.hex",
+      "kind": "dto",
+      "schema": "ComputerUseRequest"
+    },
+    {
+      "expected": {
+        "map": {
+          "900": {
+            "map": {
+              "1": {
+                "uint": "18446744073709551615"
+              },
+              "2": {
+                "f32_bits": "3fa00000"
+              },
+              "3": {
+                "f64_bits": "c004000000000000"
+              },
+              "4": {
+                "list": [
+                  null,
+                  {
+                    "bytes": "00ff"
+                  },
+                  {
+                    "negative_argument": "18446744073709551615"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "file": "dto-ComputerUseReply.hex",
+      "kind": "dto",
+      "schema": "ComputerUseReply"
     }
   ],
   "frozen": false,
@@ -81471,5 +81688,5 @@
     "reliable_frame": 16384
   },
   "revision": "2026-10-15-ui-freeze",
-  "schema_sha256": "d40a4fda757c8f265f6458e158f46f6e0e1d8f4e6bdd176b39306d3c24c32344"
+  "schema_sha256": "4030f28fbae78467bea04f3a7dcea3636ddec5db4a7b1ca3ee929bc2a6174da6"
 }

@@ -43,6 +43,15 @@ it.each(['en','zh-Hans'])('shows default-off external forwarding only on Windows
   expect(mac.container.querySelector('[data-item="forwardInjectedInput"]')).toBeNull();
   expect(sectionsFor('mac').flatMap(section=>section.items).some(item=>item.id==='forwardInjectedInput')).toBe(false);
 });
+it('shows the default-off switch for AI programs only on Windows', () => {
+  const set=vi.fn();
+  const {container}=render(view(initial,'',vi.fn(),undefined,'win',{...prefs,set}));
+  const control=within(container.querySelector<HTMLElement>('[data-item="computerUse"]')!).getByRole('switch') as HTMLInputElement;
+  expect(control.checked).toBe(false);
+  fireEvent.click(control);
+  expect(set).toHaveBeenCalledExactlyOnceWith('computerUse',true);
+  expect(sectionsFor('mac').flatMap(section=>section.items).some(item=>item.id==='computerUse')).toBe(false);
+});
 it.each(['en','zh-Hans'])('shows default-off foreground capture only on Windows in %s', language => {
   setLanguage(language);
   const set=vi.fn();

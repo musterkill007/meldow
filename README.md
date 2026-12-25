@@ -41,6 +41,20 @@ Drag one or more Mac windows onto the new virtual display. Meldow captures only 
 - The encoder scales the picture proportionally to fit a 3840 × 2160 pixel budget, with a 4096-pixel limit per side. Its target rate follows the monitor and resolution, up to 240 fps. Actual performance depends on the hardware and network.
 - Each device can participate in one extended display session at a time. Closing an individual Mac window leaves the session active. Choose **Stop extended display** to end it. Remaining windows may move back to the main display in different positions.
 
+## Let an AI program operate Windows
+
+Claude Code or another AI program on your Mac can see the screen of a Windows PC in the group and use its mouse and keyboard.
+
+1. On the PC, open Settings, go to **Input** and turn on **Let AI operate this computer**. It turns off again after a lock, a restart or a Meldow update.
+2. On the Mac, add Meldow to Claude Code once. Other programs that support MCP start the same `meldow-agent mcp` command.
+   ```sh
+   claude mcp add --scope user meldow -- /Applications/Meldow.app/Contents/MacOS/meldow-agent mcp
+   ```
+   After Meldow is updated on the Mac, start a new Claude Code session or reconnect Meldow with `/mcp`.
+3. Tell Claude what to do, for example “Open Notepad on my Windows PC and write a shopping list”.
+
+While this is on, any program on the group’s other computers can use it. The AI program sends pictures of the screen and the list of your devices to its provider. Only you can operate the lock screen. The same goes for Windows security prompts in their default setting, which dims the desktop.
+
 ## Build from source
 
 Use Node.js 24.14.1, npm 11.11.0, Rust 1.99.0 and CMake with Xcode on macOS or MSVC and the Windows SDK on Windows. From the repository root, build the frontend and native binaries and run the tests.

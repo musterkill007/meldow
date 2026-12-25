@@ -79,6 +79,10 @@ enum Cmd {
     Call { method: String, params: Option<String> },
     /// 订阅后台事件，每行输出一条 JSON，后台退出后结束。
     Events,
+    /// MCP server on stdin and stdout: an AI program sees and operates the group's Windows computers.
+    // Not on Windows: the updater there waits until every `meldow-agent.exe` has ended.
+    #[cfg(not(windows))]
+    Mcp,
     /// 退出全部应用进程后重新打开后台和界面。
     Reopen,
     /// Save a group-wide privacy-filtered diagnostic zip, list bundles or control recording.
@@ -441,6 +445,10 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             params.as_deref(),
         )?)?,
         Cmd::Events => cli_output::with_stdout(|out| oink_agent::backend::cli::events(&cfg.data_dir, out))?,
+        #[cfg(not(windows))]
+        Cmd::Mcp => {
+            cli_output::with_stdout(|out| oink_agent::backend::mcp::serve(&cfg.data_dir, std::io::stdin().lock(), out))?
+        }
         Cmd::Reopen => oink_agent::backend::cli::reopen(&cfg.data_dir)?,
         Cmd::Audio { settings } => {
             let c = client()?;

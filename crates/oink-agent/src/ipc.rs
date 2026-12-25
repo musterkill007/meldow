@@ -333,7 +333,7 @@ async fn serve(
                     &serde_json::json!({
                         "closing": CLOSING_BUILD_MISMATCH,
                         "backend": backend,
-                        "err": ApiError::Unavailable { message: "local IPC build mismatch".into() }
+                        "err": ApiError::Unavailable { message: "local IPC build mismatch; start this program again".into() }
                     }),
                 )
                 .await?;
@@ -536,8 +536,10 @@ impl Client {
         })?;
         let v: serde_json::Value = serde_json::from_str(&out)?;
         if let Some(e) = v.get("err") {
-            let e: ApiError = serde_json::from_value(e.clone())?;
-            return Err(anyhow::anyhow!("{e}"));
+            return Err(match serde_json::from_value(e.clone())? {
+                ApiError::Unavailable { message } if !message.is_empty() => anyhow::anyhow!(message),
+                e => anyhow::anyhow!("{e}"),
+            });
         }
         Ok(v.get("ok").cloned().unwrap_or(serde_json::Value::Null))
     }

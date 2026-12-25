@@ -1,12 +1,14 @@
 # Meldow privacy notice
 
-Effective 15 December 2026
+Effective 25 December 2026
 
 ## Devices and sharing
 
 Meldow keeps its device identity, trusted group, preferences and workspace layouts on this computer. It advertises discovery information on the local network. Nearby devices may see a device name and network address. Verify the pairing code on devices you trust before adding them to a group.
 
 Group members use authenticated, encrypted connections. A connection may pass through another device in the group. Based on the sharing settings and system permissions, participating devices can exchange keyboard and pointer events, clipboard content, files, audio or the selected window or extended desktop. Check the destination and stop sharing sensitive content before leaving a device unattended.
+
+An AI program to which you add Meldow receives the names, models, system versions, network addresses and screen layout of the group’s devices. If you let AI operate a Windows computer, programs on the group’s other computers can also see its screen and use its mouse and keyboard until you turn this off, the computer locks or Meldow restarts. An AI program sends what it receives, including the pictures of the screen, to its provider.
 
 ## Local data
 
