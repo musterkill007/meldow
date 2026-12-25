@@ -1,12 +1,16 @@
-# Meldow 0.4.6
+# Meldow 0.4.7
 
 Meldow puts the displays of several computers on one canvas, to be used with one keyboard and mouse. A Windows PC can also serve as an extended display of a Mac.
 
-## Changes since 0.4.5
+## Changes since 0.4.6
 
-- Mac: a file dragged over from Windows no longer gets stuck when the Mac does not know its type, for example `.mkv`, `.srt`, `.apk`, `.msi`, `.bat` or `.ncm`. Such a drag did nothing on the Mac before. Which types were affected depends on the apps installed on the Mac. Pictures, PDF and Office files were not affected.
+- Windows: an automatic update sometimes went back to the previous version at the last step, with the message "Could not save the update state. Check disk space and write permissions." Disk space and permissions had nothing to do with it: the installer and the background service of the new version used the same file at the same moment. The installer now waits for the file, and the service leaves it free.
 
-Meldow 0.4.0 to 0.4.5 offer this version as an update. Install the same version on every computer of a group.
+Nothing changed on the Mac.
+
+Meldow 0.4.0 to 0.4.6 offer this version as an update. Install the same version on every computer of a group.
+
+The version that is already installed carries out the update, so on Windows the update to 0.4.7 can still go back in rare cases. Meldow keeps working in the old version then. Install the MSI from this page over it.
 
 On Windows, 0.4.0 and 0.4.1 still download an update without the proxy and show 0% until it has arrived. When that download does not finish, install the MSI from this page over the installed version.
 

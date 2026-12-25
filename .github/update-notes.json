@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "Mac：从 Windows 拖文件过来时，Mac 不认识的文件类型（例如 mkv、srt、apk、ncm）现在也能拖了，以前拖过来没有反应。",
-    "en": "Mac: files of a type the Mac does not know, such as mkv, srt, apk and ncm, can now be dragged over from Windows. Nothing happened before."
+    "zh-Hans": "Windows：修复自动更新有时在最后一步退回旧版本、并提示「无法保存更新状态」的问题。\n这次更新仍由电脑上的旧版本执行。如果又退回了旧版本，请从发布页下载安装包，直接覆盖安装。\nMac：没有改动，更新是为了让几台电脑保持同一个版本。",
+    "en": "Windows: fixes an automatic update that sometimes went back to the previous version at the last step and said that it could not save the update state.\nThe version already on the computer carries out this update. If it goes back again, download the installer from the release page and install it over the current version.\nMac: no changes. The update keeps all your computers on the same version."
   }
 }
