@@ -39,7 +39,7 @@ inline bool profiles(const wchar_t* directory, const wchar_t* registry_leaf, con
     if (FAILED(folder)) return cloud_cleanup::failed(report, directory, L"ProgramData HRESULT", static_cast<DWORD>(folder));
     ok = tree(std::wstring(common) + L"\\" + directory, report) && ok;
     CoTaskMemFree(common);
-    // MeldowInput normally stores machine state only under its protected install
+    // MeldowTestInput normally stores machine state only under its protected install
     // maintenance directory (cleaned separately). Remove its default SYSTEM
     // user store too if present; no Windows/service root itself is removed.
     wchar_t windows[32768];

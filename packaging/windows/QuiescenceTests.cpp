@@ -3,7 +3,7 @@
 #include <iostream>
 
 int main() {
-    const std::wstring directory = L"C:\\Program Files\\Meldow Workspace";
+    const std::wstring directory = L"C:\\Program Files\\Meldow Test";
     const auto roles = {L"meldow.exe", L"meldow-agent.exe", L"meldow-service.exe", L"meldow-crash-collector.exe"};
     for (const auto role : roles) assert(quiescence::product_path(directory, directory + L"\\" + role, roles));
     assert(quiescence::product_path(directory, directory + L"\\MELDOW.EXE", roles));

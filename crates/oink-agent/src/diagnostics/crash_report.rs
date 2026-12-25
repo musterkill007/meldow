@@ -118,11 +118,11 @@ fn owns_report(header: &Value) -> bool {
     matches!(
         header.get("bundleID").and_then(Value::as_str),
         Some(
-            "app.meldow.workspace"
-                | "app.meldow.workspace.ui"
-                | "app.meldow.workspace.fileprovider"
-                | "app.meldow.workspace.agent"
-                | "app.meldow.workspace.crash-collector"
+            "app.meldow.test"
+                | "app.meldow.test.ui"
+                | "app.meldow.test.fileprovider"
+                | "app.meldow.test.agent"
+                | "app.meldow.test.crash-collector"
         )
     )
 }
@@ -427,7 +427,7 @@ mod tests {
         use std::io::Write;
         let dir = tempfile::tempdir().unwrap();
         let mut ours = File::create(dir.path().join("meldow-backend-1.ips")).unwrap();
-        writeln!(ours, "{}", serde_json::json!({"bundleID":"app.meldow.workspace"})).unwrap();
+        writeln!(ours, "{}", serde_json::json!({"bundleID":"app.meldow.test"})).unwrap();
         writeln!(
             ours,
             "{}",
@@ -448,21 +448,16 @@ mod tests {
 
     #[test]
     fn report_requires_our_bundle_even_if_the_process_name_matches() {
-        for id in [
-            "app.meldow.desktop",
-            "com.hachiwii.oink",
-            "app.meldow.workspace.beta",
-            "",
-        ] {
+        for id in ["app.meldow.desktop", "com.hachiwii.oink", "app.meldow.test.beta", ""] {
             let other = serde_json::json!({"app_name":"Meldow","bundleID":id});
             assert!(parse(other.to_string().as_bytes()).is_none());
         }
         assert!(parse(br#"{"procName":"Meldow"}"#).is_none());
         for (name, id) in [
-            ("meldow", "app.meldow.workspace.ui"),
-            ("MeldowFileProvider", "app.meldow.workspace.fileprovider"),
-            ("meldow-agent", "app.meldow.workspace.agent"),
-            ("meldow-crash-collector", "app.meldow.workspace.crash-collector"),
+            ("meldow", "app.meldow.test.ui"),
+            ("MeldowFileProvider", "app.meldow.test.fileprovider"),
+            ("meldow-agent", "app.meldow.test.agent"),
+            ("meldow-crash-collector", "app.meldow.test.crash-collector"),
         ] {
             let ours = serde_json::json!({"app_name":name,"bundleID":id});
             assert!(parse(ours.to_string().as_bytes()).is_some());
@@ -470,8 +465,8 @@ mod tests {
     }
     #[test]
     fn report_drops_paths_names_registers_and_unknown_symbols() {
-        let raw=br#"{"app_name":"Meldow","bundleID":"app.meldow.workspace","timestamp":"2026-10-01 00:00:00.000 +0000","user":"secret-user"}
-        {"procName":"Meldow","procPath":"/Users/secret-user/Meldow.app","exception":{"type":"EXC_BREAKPOINT","message":"keyboard 458756"},"faultingThread":0,"threads":[{"name":"secret-screen","frames":[{"symbol":"_dispatch_assert_queue_fail","image":"/Users/secret-user/file"},{"symbol":"/Users/secret-user/crash"},{"symbol":"oink_agent::run<secret-user>"}]}]}"#;
+        let raw=br#"{"app_name":"Meldow","bundleID":"app.meldow.test","timestamp":"2026-10-01 00:00:00.000 +0000","user":"secret-user"}
+        {"procName":"Meldow","procPath":"/Users/secret-user/Meldow Test.app","exception":{"type":"EXC_BREAKPOINT","message":"keyboard 458756"},"faultingThread":0,"threads":[{"name":"secret-screen","frames":[{"symbol":"_dispatch_assert_queue_fail","image":"/Users/secret-user/file"},{"symbol":"/Users/secret-user/crash"},{"symbol":"oink_agent::run<secret-user>"}]}]}"#;
         let json = serde_json::to_string(&parse(raw).unwrap()).unwrap();
         for secret in ["secret-user", "secret-screen", "458756", "/Users/"] {
             assert!(!json.contains(secret));

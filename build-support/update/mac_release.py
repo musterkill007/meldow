@@ -63,7 +63,7 @@ def published(tag):
 
 
 def validate_release(record, annotations, tag, commit, tree):
-    feed.require(record['schema'] == 1 and record['product'] == 'Meldow' and
+    feed.require(record['schema'] == 1 and record['product'] == 'Meldow Test' and
                  record['version'] == tag.removeprefix('v') and record['built_commit'] == commit and
                  record['source_tree_sha256'] == tree and type(record['build']) is int and
                  0 < record['build'] < 2**31, 'release_provenance')
@@ -153,13 +153,13 @@ def candidate(state, output, cache, tag):
         # code signature before granting a new update signature.
         staging = directory / 'staging.noindex'
         command(['ditto', '-x', '-k', archive, staging])
-        app = staging / 'Meldow.app'
+        app = staging / 'Meldow Test.app'
         sys.path.insert(0, str(feed.ROOT / 'packaging/macos'))
         from signing import verify_published_app
         from content import mac_feed_url, verify_update_transport
         from macos_imports import verify_imports
         info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-        feed.require(info['CFBundleIdentifier'] == 'app.meldow.workspace' and
+        feed.require(info['CFBundleIdentifier'] == 'app.meldow.test' and
                      info['CFBundleVersion'] == str(record['build']) and
                      info['CFBundleShortVersionString'] == record['version'] and
                      info['SUPublicEDKey'] == config['mac']['public_key'], 'archive_bundle_identity')

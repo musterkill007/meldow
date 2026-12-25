@@ -26,14 +26,14 @@ pub struct StoragePaths {
 impl StoragePaths {
     pub fn macos(home: &Path) -> Self {
         Self {
-            data: home.join("Library/Application Support/Meldow Workspace"),
-            cache: home.join("Library/Caches/app.meldow.workspace"),
-            logs: home.join("Library/Logs/Meldow Workspace"),
+            data: home.join("Library/Application Support/Meldow Test"),
+            cache: home.join("Library/Caches/app.meldow.test"),
+            logs: home.join("Library/Logs/Meldow Test"),
         }
     }
 
     pub fn windows(local_app_data: &Path) -> Self {
-        Self::isolated(local_app_data.join("Meldow Workspace"))
+        Self::isolated(local_app_data.join("Meldow Test"))
     }
 
     pub fn isolated(data: PathBuf) -> Self {
@@ -91,7 +91,7 @@ impl StoragePaths {
                 std::env::var_os(key)
                     .map(PathBuf::from)
                     .unwrap_or_else(|| home.join(fallback))
-                    .join("meldow-workspace")
+                    .join("meldow-test")
             };
             Self {
                 data: root("XDG_DATA_HOME", ".local/share"),
@@ -124,11 +124,11 @@ mod tests {
     fn platform_roots_are_separate() {
         let home = Path::new("user");
         let mac = StoragePaths::macos(home);
-        assert_eq!(mac.data, home.join("Library/Application Support/Meldow Workspace"));
-        assert_eq!(mac.cache, home.join("Library/Caches/app.meldow.workspace"));
-        assert_eq!(mac.logs, home.join("Library/Logs/Meldow Workspace"));
+        assert_eq!(mac.data, home.join("Library/Application Support/Meldow Test"));
+        assert_eq!(mac.cache, home.join("Library/Caches/app.meldow.test"));
+        assert_eq!(mac.logs, home.join("Library/Logs/Meldow Test"));
         let win = StoragePaths::windows(Path::new("local"));
-        assert_eq!(win.data, Path::new("local/Meldow Workspace"));
+        assert_eq!(win.data, Path::new("local/Meldow Test"));
         assert_eq!(win.cache, win.data.join("Cache"));
         assert_eq!(win.logs, win.data.join("Logs"));
     }

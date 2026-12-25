@@ -25,7 +25,7 @@ pub(super) fn verify(pipe: HANDLE) -> io::Result<()> {
     // not apply to its parent. Query the local SCM instead: its service object
     // grants ordinary callers QUERY_CONFIG/QUERY_STATUS, not process access.
     // Kernel pipe PID + session bind this connection to the running, own-process
-    // MeldowInput service; SCM supplies its SYSTEM account and protected image.
+    // MeldowTestInput service; SCM supplies its SYSTEM account and protected image.
     // A squatter cannot choose its PID/session or change the SCM registration.
     // Pipe owner/DACL alone identifies a trust boundary, not this service. Adding
     // process/token query ACEs would work but needlessly changes SYSTEM objects.
@@ -40,7 +40,7 @@ pub(super) fn verify(pipe: HANDLE) -> io::Result<()> {
 fn verify_pipe(pipe: HANDLE, service_pid: u32) -> io::Result<()> {
     let (pid, session) = pipe_identity(pipe)?;
     if pid == 0 || pid != service_pid || session != 0 {
-        return Err(context("MeldowInput pipe/SCM identity mismatch", denied()));
+        return Err(context("MeldowTestInput pipe/SCM identity mismatch", denied()));
     }
     Ok(())
 }
@@ -69,7 +69,7 @@ fn installed_pid_for(service_name: &str, update: bool) -> io::Result<u32> {
             SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS,
         )
     })
-    .map_err(|e| context("OpenServiceW(MeldowInput query)", e))?;
+    .map_err(|e| context("OpenServiceW(MeldowTestInput query)", e))?;
     // QueryServiceConfigW documents an 8 KiB maximum. Word storage aligns the
     // returned structure and all of its embedded string pointers.
     let mut storage = [0usize; 8192 / size_of::<usize>()];
@@ -83,7 +83,7 @@ fn installed_pid_for(service_name: &str, update: bool) -> io::Result<u32> {
             size_of_val(&storage) as u32,
             &mut needed,
         ))
-        .map_err(|e| context("QueryServiceConfigW(MeldowInput)", e))?;
+        .map_err(|e| context("QueryServiceConfigW(MeldowTestInput)", e))?;
         let path = if update {
             super::update::protected::root()?.join("meldow-service.exe")
         } else {
@@ -99,7 +99,7 @@ fn installed_pid_for(service_name: &str, update: bool) -> io::Result<u32> {
             || !equal_string((*config).lpServiceStartName, &wide("LocalSystem"))
             || !equal_string((*config).lpBinaryPathName, &binary)
         {
-            return Err(context("MeldowInput installed configuration", denied()));
+            return Err(context("MeldowTestInput installed configuration", denied()));
         }
     }
     let mut status = SERVICE_STATUS_PROCESS::default();
@@ -113,14 +113,14 @@ fn installed_pid_for(service_name: &str, update: bool) -> io::Result<u32> {
             &mut needed,
         )
     })
-    .map_err(|e| context("QueryServiceStatusEx(MeldowInput)", e))?;
+    .map_err(|e| context("QueryServiceStatusEx(MeldowTestInput)", e))?;
     // SCM only guarantees a valid PID in stable running/paused states. This
     // broker must be RUNNING; a start/stop race fails closed and is not replayed.
     if status.dwServiceType != SERVICE_WIN32_OWN_PROCESS
         || status.dwCurrentState != SERVICE_RUNNING
         || status.dwProcessId == 0
     {
-        return Err(context("MeldowInput is not running", denied()));
+        return Err(context("MeldowTestInput is not running", denied()));
     }
     Ok(status.dwProcessId)
 }

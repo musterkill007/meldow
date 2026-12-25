@@ -240,9 +240,9 @@ class PublishedRelease(unittest.TestCase):
         self.msi = b'isolated non-executable TEST MSI bytes'
         def artifact(name, raw): return {'name': name, 'size': len(raw), 'sha256': feed.digest(raw)}
         self.msi_artifact = artifact('Meldow-1.0.0-windows-x64.msi', self.msi)
-        self.record = {'schema': 1, 'product': 'Meldow', 'build': 3, 'version': '1.0.0', 'built_commit': 'b'*40,
+        self.record = {'schema': 1, 'product': 'Meldow Test', 'build': 3, 'version': '1.0.0', 'built_commit': 'b'*40,
                        'source_tree_sha256': 'a'*64, 'artifacts': [self.msi_artifact],
-                       'platforms': {'windows': {'product': 'Meldow', 'build': 3, 'version': '1.0.0', 'built_commit': 'b'*40,
+                       'platforms': {'windows': {'product': 'Meldow Test', 'build': 3, 'version': '1.0.0', 'built_commit': 'b'*40,
                                                 'source_tree_sha256': 'a'*64, 'artifacts': [self.msi_artifact]}}}
         self.raw_assets = {'release.json': feed.encode(self.record), 'Meldow-1.0.0-windows-x64.msi': self.msi}
         self.config = {'repository': 'example/meldow', 'windows': [EPOCH]}

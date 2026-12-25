@@ -27,7 +27,7 @@ class SiteTests(unittest.TestCase):
         self.secret = patch.dict(os.environ, {feed.KEY_ENV[EPOCH['epoch']]: PEM, 'OINK_UPDATE_QUALIFIED_BUILD': '2'})
         self.secret.start()
         self.addCleanup(self.secret.stop)
-        self.config = {'schema': 1, 'product': 'app.meldow.workspace', 'repository': 'example/meldow',
+        self.config = {'schema': 1, 'product': 'app.meldow.test', 'repository': 'example/meldow',
                   'feed_origin': 'https://updates.example.test', 'windows': [EPOCH],
                        'mac': {'epoch': 'meldow-mac-1', 'enabled': True, 'public_key': PUB}}
         base = patch.object(feed, 'base', return_value='https://updates.example.test/')
@@ -101,7 +101,7 @@ class SiteTests(unittest.TestCase):
     def windows(self, sequence, releases=None, start=NOW):
         reg = feed.registry(self.state)
         for channel in EPOCH['channels']:
-            payload = feed.encode({'schema': 1, 'product': 'app.meldow.workspace', 'keyEpoch': EPOCH['epoch'],
+            payload = feed.encode({'schema': 1, 'product': 'app.meldow.test', 'keyEpoch': EPOCH['epoch'],
                                    'channel': channel, 'sequence': sequence, 'generatedAt': feed.iso(start),
                                    'expiresAt': feed.iso(start + 30*86400), 'releases': releases or []})
             raw = feed.encode({'envelopeSchema': 1, 'payload': base64.b64encode(payload).decode(),
@@ -440,7 +440,7 @@ class SiteTests(unittest.TestCase):
 
 class TrustTests(unittest.TestCase):
     def test_disabled_is_explicit_and_enabled_missing_roots_is_an_error(self):
-        config = {'schema': 1, 'product': 'app.meldow.workspace', 'repository': 'example/meldow',
+        config = {'schema': 1, 'product': 'app.meldow.test', 'repository': 'example/meldow',
                   'feed_origin': 'https://updates.example.test',
                   'windows': [{**copy.deepcopy(EPOCH), 'enabled': False, 'public_key': PUB}],
                   'mac': {'epoch': 'meldow-mac-1', 'enabled': False, 'public_key': PUB}}

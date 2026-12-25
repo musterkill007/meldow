@@ -10,7 +10,7 @@ fn progress_path_matches_powershell_with_missing_or_unexpanded_environment() {
     // Query only. Neither this test nor its isolated children writes ProgramData.
     let output = Command::new(powershell().unwrap())
         .args(["-NoProfile", "-NonInteractive", "-Command",
-            "[Console]::Write((Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'MeldowMicrophoneProgress/status.json'))"])
+            "[Console]::Write((Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Meldow TestMicrophoneProgress/status.json'))"])
         .creation_flags(0x08000000)
         .output().unwrap();
     assert!(output.status.success());

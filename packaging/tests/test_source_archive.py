@@ -38,7 +38,7 @@ class SourceArchive(unittest.TestCase):
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'fixture')
-        (self.root / 'packaging/identity.json').write_text(json.dumps(dict(name='Meldow', version=VERSION)))
+        (self.root / 'packaging/identity.json').write_text(json.dumps(dict(name='Meldow Test', version=VERSION)))
         self.deps = self.root / 'third-party-licenses.json'
         self.deps.write_text(json.dumps(dict(product='Meldow', components=[dict(
             source=dict(url='https://example.invalid/sources', integrity='sha256:' + '0'*64),
@@ -92,7 +92,7 @@ class SourceArchive(unittest.TestCase):
                 installer = path / ('Meldow-' + platform + suffix)
                 installer.write_bytes(b'fixture')
                 artifacts.append(dict(name=installer.name, size=7, sha256=S.digest(installer)))
-            record = dict(product='Meldow', build=32, version=VERSION, source_tree_sha256=self.tree,
+            record = dict(product='Meldow Test', build=32, version=VERSION, source_tree_sha256=self.tree,
                           source_commit=None, built_commit=COMMIT, artifacts=artifacts,
                           reporting=dict(configured=False, report_sent=False, version=VERSION, build=32))
             if platform == 'macos':

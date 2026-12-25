@@ -5,7 +5,7 @@
 #include <string.h>
 static NSString *identityRequirement(const char *team) {
     if (!team || strlen(team)!=10 || strspn(team,"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")!=10) return nil;
-    return [NSString stringWithFormat:@"anchor apple generic and identifier \"app.meldow.workspace\" and certificate leaf[subject.OU] = \"%s\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists",team];
+    return [NSString stringWithFormat:@"anchor apple generic and identifier \"app.meldow.test\" and certificate leaf[subject.OU] = \"%s\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists",team];
 }
 static uint32_t verifyIdentity(const char *path, NSString *identity) {
     @autoreleasepool {

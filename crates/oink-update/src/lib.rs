@@ -12,7 +12,7 @@ pub mod policy;
 pub mod transaction;
 pub mod trust;
 
-pub const PRODUCT: &str = "app.meldow.workspace";
+pub const PRODUCT: &str = "app.meldow.test";
 pub const WINDOWS_EPOCH: &str = "meldow-win-1";
 pub const MAC_EPOCH: &str = "meldow-mac-1";
 /// Signed document/IPC schema. Independent of package inspection capabilities.

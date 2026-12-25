@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 // Product negotiation is separate from the inherited v1 codec and signed labels.
 // Neither a saved address nor manual entry should connect to another product.
-pub const ALPN: &[u8] = b"meldow-workspace-wire/1";
-pub(crate) const LOW_ALPN: &[u8] = b"meldow-workspace-low/1";
+pub const ALPN: &[u8] = b"meldow-test-wire/1";
+pub(crate) const LOW_ALPN: &[u8] = b"meldow-test-low/1";
 /// 证书里的名字（不参与验证）。
 pub const SERVER_NAME: &str = "workspace.meldow.invalid";
 
@@ -284,13 +284,13 @@ mod tests {
         let credentials = Credentials::new(&Identity::generate()).unwrap();
         let server = credentials.server_config().unwrap();
         let client = credentials.client_config(None).unwrap();
-        assert_eq!(server.alpn_protocols, [b"meldow-workspace-wire/1".to_vec()]);
+        assert_eq!(server.alpn_protocols, [b"meldow-test-wire/1".to_vec()]);
         assert_eq!(client.alpn_protocols, server.alpn_protocols);
         assert_eq!(server.max_early_data_size, 0);
         assert!(!client.enable_early_data);
         let server = credentials.bulk_server_config().unwrap();
         let client = credentials.bulk_client_config(Identity::generate().id()).unwrap();
-        assert_eq!(server.alpn_protocols, [b"meldow-workspace-low/1".to_vec()]);
+        assert_eq!(server.alpn_protocols, [b"meldow-test-low/1".to_vec()]);
         assert_eq!(client.alpn_protocols, server.alpn_protocols);
         assert_eq!(server.max_early_data_size, 0);
         assert!(!client.enable_early_data);

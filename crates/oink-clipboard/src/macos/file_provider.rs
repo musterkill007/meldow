@@ -40,8 +40,8 @@ use crate::provider_preparation::PreparationTiming;
 pub use observer::Observer;
 pub use placeholders::{configure_placeholder_pool, placeholder_pool_status, placeholder_status};
 
-const DOMAIN_ID: &str = "meldow-workspace-files";
-pub const INSTALLED_BACKEND: &str = "/Applications/Meldow.app/Contents/MacOS/meldow-backend";
+const DOMAIN_ID: &str = "meldow-test-files";
+pub const INSTALLED_BACKEND: &str = "/Applications/Meldow Test.app/Contents/MacOS/meldow-backend";
 pub const MANAGER_NAME: &str = "meldow-file-provider";
 const MANAGER_TIMEOUT: Duration = Duration::from_secs(12);
 struct Batch {
@@ -2583,11 +2583,11 @@ mod tests {
     #[test]
     fn helper_results_exclude_upstream_and_unrelated_domains() {
         let legacy = r#"{"id":"oink-files","hidden":true,"userEnabled":true,"disconnected":false}"#;
-        let other = r#"{"id":"meldow-workspace-files-links","hidden":true,"userEnabled":true,"disconnected":false}"#;
-        let own = r#"{"id":"meldow-workspace-files","hidden":true,"userEnabled":false,"disconnected":true}"#;
+        let other = r#"{"id":"meldow-test-files-links","hidden":true,"userEnabled":true,"disconnected":false}"#;
+        let own = r#"{"id":"meldow-test-files","hidden":true,"userEnabled":false,"disconnected":true}"#;
         assert_eq!(inspect_domains(&format!("[{legacy},{other}]")).unwrap(), None);
         let domain = inspect_domains(&format!("[{legacy},{other},{own}]")).unwrap().unwrap();
-        assert_eq!(domain.id, "meldow-workspace-files");
+        assert_eq!(domain.id, "meldow-test-files");
         assert!(!domain.user_enabled);
         assert!(domain.disconnected);
     }
@@ -2762,10 +2762,7 @@ mod tests {
         }
         finish_launch_preparation(true);
         let clipboard = super::super::MacClipboard {
-            name: Some(format!(
-                "app.meldow.workspace.test.source-failure.{}",
-                std::process::id()
-            )),
+            name: Some(format!("app.meldow.test.test.source-failure.{}", std::process::id())),
             watcher: Mutex::new(None),
             registration: Arc::new(Mutex::new(None)),
             local: Arc::new(Mutex::new(None)),

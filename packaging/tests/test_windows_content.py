@@ -60,7 +60,7 @@ class MsiContent(unittest.TestCase):
         ET.SubElement(xml, 'ServiceInstall', Name=IDENTITY['windows']['service_name'], Account='LocalSystem', Start='auto')
         for protocol in ('udp', 'tcp'):
             ET.SubElement(xml, 'FirewallException', Protocol=protocol, Program='[#ui]', Profile='all', Scope='any',
-                          Name='Meldow - Bulk transfer (TCP)', Description='Meldow - Bulk transfer (TCP)')
+                          Name='Meldow Test - Bulk transfer (TCP)', Description='Meldow Test - Bulk transfer (TCP)')
         acl = {'MsiLockPermissionsEx': [
             ['root-acl', 'INSTALLFOLDER', 'CreateFolder', 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)', ''],
             ['maintenance-acl', 'MAINTENANCEFOLDER', 'CreateFolder', 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)', '']],
@@ -92,7 +92,7 @@ class MsiContent(unittest.TestCase):
         acl['Icon'] = [['MeldowIcon.ico', hashlib.sha256((ROOT / 'apps/oink/src-tauri/icons/icon.ico').read_bytes()).hexdigest()]]
         acl['Binary'] = [[name, hashlib.sha256((ROOT / 'packaging/windows' / asset).read_bytes()).hexdigest()]
                          for name, asset in [('WixUI_Bmp_Dialog', 'installer-background.bmp'), ('WixUI_Bmp_Banner', 'installer-banner.bmp')]]
-        acl['Dialog'] = [[name, '50', '50', '370', '270', '3', 'Meldow Setup', 'Artwork', default, default]
+        acl['Dialog'] = [[name, '50', '50', '370', '270', '3', 'Meldow Test Setup', 'Artwork', default, default]
                          for name, default in [('OinkWelcomeDlg', 'Install'), ('OinkExitDlg', 'Finish')]]
         acl['Shortcut'] = [[name, directory, IDENTITY['windows']['install_directory'], component, target, '', '', '', 'MeldowIcon.ico', '0', '', 'INSTALLFOLDER']
                            for name, directory, component, target in [
@@ -109,8 +109,8 @@ class MsiContent(unittest.TestCase):
         acl['AppSearch'].append(['OINK_SAVED_LOGIN', 'SavedLoginChoice'])
         acl['Control'] = [[dialog, control, 'CheckBox', '0', '0', '200', '18', '3', prop, label]
                           for dialog, control, prop, label in [
-                              ('OinkExitDlg', 'LaunchChoice', 'OinkLaunch', 'Launch Meldow'),
-                              ('OinkWelcomeDlg', 'LoginChoice', 'OinkLogin', 'Start Meldow when I sign in'),
+                              ('OinkExitDlg', 'LaunchChoice', 'OinkLaunch', 'Launch Meldow Test'),
+                              ('OinkWelcomeDlg', 'LoginChoice', 'OinkLogin', 'Start Meldow Test when I sign in'),
                               ('OinkWelcomeDlg', 'DesktopChoice', 'OinkDesktop', 'Create a desktop shortcut')]]
         license_rtf = root / 'license.rtf'
         B.write_license_rtf(license_rtf)
@@ -122,7 +122,7 @@ class MsiContent(unittest.TestCase):
         acl['ControlEvent'] = [['OinkExitDlg', 'Finish', 'DoAction', 'FinishInstall',
                                'UILevel = 5 AND NOT Installed AND NOT REMOVE AND (OinkLaunch = "1" OR OINK_START_AT_LOGIN = "1")', '1']]
         acl['Control'] += [['OinkFinishWarningDlg', 'Description', 'Text', '20', '49', '330', '58', '3', '',
-                            'Open Meldow Workspace from the Start menu and check Start at login in Settings.']]
+                            'Open Meldow Test from the Start menu and check Start at login in Settings.']]
         acl['ControlEvent'] += [['OinkExitDlg', 'Finish', '[OinkFinishFailed]', '[OinkFinishFailed]', '1', '2'],
                                 ['OinkExitDlg', 'Finish', 'SpawnDialog', 'OinkFinishWarningDlg', 'OinkFinishFailed = "1"', '3'],
                                 ['OinkExitDlg', 'Finish', 'EndDialog', 'Return', '1', '999'],
@@ -147,7 +147,7 @@ class MsiContent(unittest.TestCase):
                                    ['MaintenanceWelcomeDlg', 'Installed AND NOT RESUME AND NOT Preselected AND NOT PATCH', '1298'],
                                    ['ProgressDlg', '', '1299'], ['ExecuteAction', '', '1300']]
         acl['InstallUISequence'].append(['DefaultLoginChoice',
-                                        'UILevel = 5 AND NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR OINK_SAVED_LOGIN)', '998'])
+                                        'UILevel = 5 AND NOT Installed AND OINK_SAVED_LOGIN', '998'])
         acl['CustomAction'].append(['PrepareUserSessions', '1', 'InstallerCA', 'PrepareUserSessions'])
         acl['InstallExecuteSequence'] += [['PrepareUserSessions', 'NOT UPGRADINGPRODUCTCODE', '1399'],
                                           ['CheckInstallPath', '', '1499']]
@@ -156,8 +156,8 @@ class MsiContent(unittest.TestCase):
 
     def test_elevated_cleanup_uses_only_the_new_namespaces(self):
         values = B.cleanup_identity(IDENTITY)
-        self.assertEqual(values, {'DATA_DIRECTORY': 'Meldow Workspace', 'INSTALL_DIR': 'Meldow Workspace',
-                                  'REGISTRY_LEAF': 'MeldowWorkspace'})
+        self.assertEqual(values, {'DATA_DIRECTORY': 'Meldow Test', 'INSTALL_DIR': 'Meldow Test',
+                                  'REGISTRY_LEAF': 'MeldowTest'})
         for field, stale in [('data_directory', 'Oink'), ('data_directory', 'Meldow'),
                              ('install_directory', 'Oink'), ('install_directory', 'Meldow'),
                              ('registry_key', 'Software'), ('registry_key', r'Software\Oink'),

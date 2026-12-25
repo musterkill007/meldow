@@ -1,7 +1,7 @@
 //! macOS: `SMAppService.mainApp` (macOS 13+; Oink supports macOS 14.2+).
 //!
-//! 登录项登记的是**应用本身**（`Meldow.app`），不是另一个辅助程序：登录时系统像用户双击一样打开它，「辅助功能」
-//! 「输入监控」等授权仍然算在 `Meldow.app` 上。系统在「系统设置 → 通用 → 登录项」的「登录时打开」里列出它，
+//! 登录项登记的是**应用本身**（`Meldow Test.app`），不是另一个辅助程序：登录时系统像用户双击一样打开它，「辅助功能」
+//! 「输入监控」等授权仍然算在 `Meldow Test.app` 上。系统在「系统设置 → 通用 → 登录项」的「登录时打开」里列出它，
 //! 用户可以在那里关掉；[`status`] 每次都读系统的状态。
 
 use objc2_foundation::{NSAppleEventManager, NSBundle, NSError, NSString};
@@ -12,7 +12,7 @@ use crate::{LaunchAtLoginProblem, LaunchAtLoginState, LaunchAtLoginStatus};
 /// 当前进程是不是从一个 `.app` 运行。`SMAppService.mainApp` 指的是「主程序包」，裸可执行文件
 /// （`cargo run`、`tauri build --no-bundle`、命令行工具）没有可登记的东西。
 fn bundle_problem_for(path: &str, identifier: Option<&str>, local_build: bool) -> Option<LaunchAtLoginProblem> {
-    if local_build || !path.ends_with(".app") || identifier != Some("app.meldow.workspace") {
+    if local_build || !path.ends_with(".app") || identifier != Some("app.meldow.test") {
         return Some(LaunchAtLoginProblem::MainAppRequired);
     }
     if path.contains("/AppTranslocation/") {
@@ -137,19 +137,19 @@ mod tests {
     }
     #[test]
     fn only_the_main_installed_bundle_can_register() {
-        assert!(bundle_problem_for("/Applications/Meldow.app", Some("app.meldow.workspace"), false).is_none());
+        assert!(bundle_problem_for("/Applications/Meldow Test.app", Some("app.meldow.test"), false).is_none());
         assert_eq!(
-            bundle_problem_for("/Applications/Meldow.app", Some("app.meldow.workspace"), true),
+            bundle_problem_for("/Applications/Meldow Test.app", Some("app.meldow.test"), true),
             Some(LaunchAtLoginProblem::MainAppRequired)
         );
         for (path, id) in [
             ("/test/bin", None),
-            ("/Applications/Meldow.app", Some("app.meldow.desktop")),
+            ("/Applications/Meldow Test.app", Some("app.meldow.desktop")),
             ("/Applications/Oink.app", Some("com.hachiwii.oink")),
-            ("/Applications/Meldow.app", Some("app.meldow.workspace.ui")),
+            ("/Applications/Meldow Test.app", Some("app.meldow.test.ui")),
             (
-                "/private/AppTranslocation/random/Meldow.app",
-                Some("app.meldow.workspace"),
+                "/private/AppTranslocation/random/Meldow Test.app",
+                Some("app.meldow.test"),
             ),
         ] {
             assert!(bundle_problem_for(path, id, false).is_some());

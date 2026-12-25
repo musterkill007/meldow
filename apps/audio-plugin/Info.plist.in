@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>MeldowWorkspaceMicrophone</string>
-<key>CFBundleIdentifier</key><string>app.meldow.workspace.microphone.driver</string>
+<key>CFBundleExecutable</key><string>MeldowTestMicrophone</string>
+<key>CFBundleIdentifier</key><string>app.meldow.test.microphone.driver</string>
 <key>CFBundleName</key><string>Meldow Microphone</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
 <key>OinkGitSHA</key><string>${OINK_PLUGIN_GIT_SHA}</string>
@@ -10,10 +10,10 @@
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>CFPlugInFactories</key><dict>
-<key>1D36436F-320D-5B64-9ABB-59AEED7D0462</key><string>MeldowWorkspaceMicrophoneFactory</string>
+<key>CE5947FF-BC60-55E9-9B43-057A3A2D32F4</key><string>MeldowTestMicrophoneFactory</string>
 </dict>
 <key>CFPlugInTypes</key><dict>
-<key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key><array><string>1D36436F-320D-5B64-9ABB-59AEED7D0462</string></array>
+<key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key><array><string>CE5947FF-BC60-55E9-9B43-057A3A2D32F4</string></array>
 </dict>
 <key>AudioServerPlugIn_MachServices</key><array/>
 <key>AudioServerPlugIn_Network</key><false/>

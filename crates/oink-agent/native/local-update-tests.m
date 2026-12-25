@@ -70,11 +70,11 @@ int main(int argc,const char **argv) {
         if (oink_local_verify_app(app,team)!=0) {puts("genuine reference rejected");return 1;}
         NSString *wrongTeam=[expected stringByReplacingOccurrencesOfString:[NSString stringWithUTF8String:team] withString:@"0000000000"];
         if (verifyIdentity(app,wrongTeam)!=1) return 3;
-        NSString *wrongProduct=[expected stringByReplacingOccurrencesOfString:@"app.meldow.workspace" withString:@"com.example.other"];
+        NSString *wrongProduct=[expected stringByReplacingOccurrencesOfString:@"app.meldow.test" withString:@"com.example.other"];
         if (verifyIdentity(app,wrongProduct)!=1) return 4;
         NSString *root=[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"meldow-verifier-%@.noindex",NSUUID.UUID.UUIDString]];
         [NSFileManager.defaultManager createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:NULL];
-        NSString *copy=[root stringByAppendingPathComponent:@"Meldow.app"];
+        NSString *copy=[root stringByAppendingPathComponent:@"Meldow Test.app"];
         NSTask *ditto=[NSTask new];ditto.executableURL=[NSURL fileURLWithPath:@"/usr/bin/ditto"];
         ditto.arguments=@[[NSString stringWithUTF8String:app],copy];[ditto launchAndReturnError:NULL];[ditto waitUntilExit];
         NSString *info=[copy stringByAppendingPathComponent:@"Contents/Info.plist"];

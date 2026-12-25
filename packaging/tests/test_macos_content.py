@@ -16,23 +16,23 @@ from localizations import DECLARATIONS, STRINGS, write_localizations
 
 class MacProductNames(unittest.TestCase):
     def test_host_and_helper_must_match_product_name_and_app_basename(self):
-        info = {'CFBundleName': 'Meldow', 'CFBundleDisplayName': 'Meldow'}
-        for bundle in [Path('Meldow.app'), Path('Meldow.app/Contents/Helpers/Meldow.app')]:
-            C.verify_product_name(bundle, info, 'Meldow')
+        info = {'CFBundleName': 'Meldow Test', 'CFBundleDisplayName': 'Meldow Test'}
+        for bundle in [Path('Meldow Test.app'), Path('Meldow Test.app/Contents/Helpers/Meldow Test.app')]:
+            C.verify_product_name(bundle, info, 'Meldow Test')
             for key in info:
                 for wrong in ['Meldow UI', None]:
                     with self.subTest(bundle=bundle, key=key, wrong=wrong):
                         with self.assertRaisesRegex(RuntimeError, 'user-visible bundle names'):
-                            C.verify_product_name(bundle, {**info, key: wrong}, 'Meldow')
+                            C.verify_product_name(bundle, {**info, key: wrong}, 'Meldow Test')
         with self.assertRaisesRegex(RuntimeError, 'basename'):
-            C.verify_product_name(Path('Meldow.app/Contents/Helpers/Meldow UI.app'), info, 'Meldow')
+            C.verify_product_name(Path('Meldow Test.app/Contents/Helpers/Meldow UI.app'), info, 'Meldow Test')
 
     def test_tauri_helper_source_names_and_identity(self):
         info = plistlib.loads((ROOT / 'apps/oink/src-tauri/Info.plist').read_bytes())
-        C.verify_product_name(Path('Meldow.app'), info, 'Meldow')
+        C.verify_product_name(Path('Meldow Test.app'), info, 'Meldow Test')
         config = json.loads((ROOT / 'apps/oink/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual(config['productName'], 'Meldow')
-        self.assertEqual(config['identifier'], 'app.meldow.workspace.ui')
+        self.assertEqual(config['productName'], 'Meldow Test')
+        self.assertEqual(config['identifier'], 'app.meldow.test.ui')
 
     def test_both_localized_names_cannot_override_product(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,7 +43,7 @@ class MacProductNames(unittest.TestCase):
                     write_localizations(bundle)
                     resource = bundle / f'Contents/Resources/{language}.lproj/InfoPlist.strings'
                     localized = plistlib.loads(resource.read_bytes())
-                    self.assertEqual(localized[key], 'Meldow')
+                    self.assertEqual(localized[key], 'Meldow Test')
                     for wrong in ['Meldow UI', None]:
                         modified = {**localized, key: wrong} if wrong else {k: v for k, v in localized.items() if k != key}
                         resource.write_bytes(plistlib.dumps(modified))

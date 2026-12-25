@@ -14,15 +14,15 @@ SPEC.loader.exec_module(S)
 class MacSigning(unittest.TestCase):
     def test_published_app_must_satisfy_the_project_certificate_requirement(self):
         with patch.object(S, 'private_run') as run:
-            S.verify_published_app(Path('Meldow.app'), 'org.example.meldow', 'AB' * 20)
+            S.verify_published_app(Path('Meldow Test.app'), 'org.example.meldow', 'AB' * 20)
             # Gatekeeper is not asked: it rejects every self-signed app.
             run.assert_called_once_with(
                 'codesign', '--verify', '--strict', '--deep', '-R',
-                '=identifier "org.example.meldow" and certificate leaf = H"' + 'ab' * 20 + '"', Path('Meldow.app'))
+                '=identifier "org.example.meldow" and certificate leaf = H"' + 'ab' * 20 + '"', Path('Meldow Test.app'))
             run.reset_mock()
             for fingerprint in ('', 'AB' * 19, 'AB' * 20 + '" or anchor apple'):
                 with self.subTest(fingerprint=fingerprint), self.assertRaisesRegex(ValueError, 'fingerprint'):
-                    S.verify_published_app(Path('Meldow.app'), 'org.example.meldow', fingerprint)
+                    S.verify_published_app(Path('Meldow Test.app'), 'org.example.meldow', fingerprint)
             run.assert_not_called()
 
     @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS codesign and clang')
@@ -39,16 +39,16 @@ class MacSigning(unittest.TestCase):
     def test_ticket_service_wait_preserves_stapled_app_and_rechecks_validation(self):
         results = [subprocess.CompletedProcess([], code, '', '') for code in [0, 68, 0]]
         with patch.object(S, 'private_run', side_effect=results) as run, patch.object(S.time, 'sleep') as sleep:
-            S.staple_and_validate(Path('Meldow.app'))
+            S.staple_and_validate(Path('Meldow Test.app'))
         self.assertEqual([c.args[2] for c in run.call_args_list], ['staple', 'validate', 'validate'])
-        self.assertTrue(all(c.args[3] == Path('Meldow.app') for c in run.call_args_list))
+        self.assertTrue(all(c.args[3] == Path('Meldow Test.app') for c in run.call_args_list))
         sleep.assert_called_once_with(2)
 
     def test_invalid_and_revoked_tickets_are_never_retried(self):
         for code in [65, 66, 73, 77]:
             with self.subTest(code=code), patch.object(S, 'private_run', return_value=subprocess.CompletedProcess([], code, 'private', 'private')) as run, patch.object(S.time, 'sleep') as sleep:
                 with self.assertRaisesRegex(RuntimeError, f'exit {code}') as error:
-                    S.ticket_operation('validate', Path('Meldow.app'))
+                    S.ticket_operation('validate', Path('Meldow Test.app'))
                 self.assertNotIn('private', str(error.exception))
                 self.assertEqual(run.call_count, 1)
                 sleep.assert_not_called()
@@ -59,7 +59,7 @@ class MacSigning(unittest.TestCase):
             now[0] += seconds
         with patch.object(S.time, 'monotonic', side_effect=lambda: now[0]), patch.object(S.time, 'sleep', side_effect=pause), patch.object(S, 'private_run', return_value=subprocess.CompletedProcess([], 68, '', '')) as run:
             with self.assertRaisesRegex(RuntimeError, 'after 5s'):
-                S.ticket_operation('validate', Path('Meldow.app'), timeout=5)
+                S.ticket_operation('validate', Path('Meldow Test.app'), timeout=5)
         self.assertEqual(now[0], 5)
         self.assertEqual(run.call_count, 2)
 

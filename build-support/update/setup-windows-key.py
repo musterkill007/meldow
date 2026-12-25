@@ -18,7 +18,7 @@ import feed
 CONFIG = Path(__file__).resolve().parents[2] / 'packaging/update-trust.json'
 SECRET = 'MELDOW_WINDOWS_UPDATE_ED25519_PEM'
 ENVIRONMENT = 'release'
-KEYCHAIN_SERVICE = 'app.meldow.workspace.windows-update'
+KEYCHAIN_SERVICE = 'app.meldow.test.windows-update'
 KEYCHAIN_ACCOUNT = 'Meldow-win-1'
 
 

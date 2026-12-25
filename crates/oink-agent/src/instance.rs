@@ -39,7 +39,7 @@ pub fn lock_name(data_dir: &Path) -> String {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    format!("Local\\MeldowWorkspace-service-{h:016x}")
+    format!("Local\\MeldowTest-service-{h:016x}")
 }
 
 fn acquire_role(data_dir: &Path, role: Role) -> anyhow::Result<InstanceLock> {
@@ -287,12 +287,12 @@ mod tests {
 
     #[test]
     fn lock_name_depends_on_data_dir_only() {
-        let a = lock_name(Path::new("C:\\Users\\x\\AppData\\Roaming\\Meldow Workspace"));
-        let b = lock_name(Path::new("c:\\users\\X\\appdata\\roaming\\meldow workspace"));
+        let a = lock_name(Path::new("C:\\Users\\x\\AppData\\Roaming\\Meldow Test"));
+        let b = lock_name(Path::new("c:\\users\\X\\appdata\\roaming\\meldow test"));
         let c = lock_name(Path::new("C:\\tmp\\oink-test"));
         assert_eq!(a, b);
         assert_ne!(a, c);
-        assert!(a.starts_with("Local\\MeldowWorkspace-service-"));
+        assert!(a.starts_with("Local\\MeldowTest-service-"));
     }
 
     #[test]

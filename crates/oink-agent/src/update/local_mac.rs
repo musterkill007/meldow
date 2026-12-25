@@ -186,7 +186,7 @@ pub(super) fn stage(path: &Path) -> Result<Staged, Error> {
         ],
     )?;
     let mounted = Mount(mount.clone());
-    let source = mount.join("Meldow.app");
+    let source = mount.join("Meldow Test.app");
     if fs::symlink_metadata(&source)
         .map_err(|_| Error::WrongProduct)?
         .file_type()
@@ -196,7 +196,7 @@ pub(super) fn stage(path: &Path) -> Result<Staged, Error> {
     }
     let canonical_source = fs::canonicalize(&source).map_err(|_| Error::CorruptPackage)?;
     tree(&source, &canonical_source, &mut 0)?;
-    let app = directory.path().join("Meldow.app");
+    let app = directory.path().join("Meldow Test.app");
     run(
         "copy_bundle",
         "/usr/bin/ditto",
@@ -422,7 +422,7 @@ fn replacement_reopen_command(path: &Path, data_dir: &Path) -> Command {
 fn safe_stage(stage: &Path, destination: &Path) -> Result<(), Error> {
     let directory = stage.parent().ok_or(Error::Policy)?;
     let name = directory.file_name().and_then(|s| s.to_str()).ok_or(Error::Policy)?;
-    if stage.file_name().is_none_or(|s| s != "Meldow.app")
+    if stage.file_name().is_none_or(|s| s != "Meldow Test.app")
         || !name.starts_with(".meldow-local-")
         || !name.ends_with(".noindex")
     {
@@ -577,7 +577,10 @@ mod tests {
     }
     #[test]
     fn replacement_reopen_keeps_private_state_and_clears_login_launch() {
-        let command = replacement_reopen_command(Path::new("/isolated/Meldow.app"), Path::new("/private/update-state"));
+        let command = replacement_reopen_command(
+            Path::new("/isolated/Meldow Test.app"),
+            Path::new("/private/update-state"),
+        );
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -641,15 +644,15 @@ mod tests {
     #[test]
     fn cleanup_rejects_ordinary_directories_and_symlinks() {
         let root = tempfile::tempdir().unwrap();
-        let destination = root.path().join("Meldow.app");
+        let destination = root.path().join("Meldow Test.app");
         assert_eq!(
-            safe_stage(&root.path().join("Meldow.app"), &destination),
+            safe_stage(&root.path().join("Meldow Test.app"), &destination),
             Err(Error::Policy)
         );
         let candidate = root.path().join(".meldow-local-test.noindex");
         std::os::unix::fs::symlink(root.path(), &candidate).unwrap();
         assert_eq!(
-            safe_stage(&candidate.join("Meldow.app"), &destination),
+            safe_stage(&candidate.join("Meldow Test.app"), &destination),
             Err(Error::Policy)
         );
     }
@@ -672,8 +675,8 @@ mod tests {
         let directory = root.path().join(".meldow-local-probe.noindex");
         fs::create_dir(&directory).unwrap();
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
-        let stage = directory.join("Meldow.app");
-        let destination = root.path().join("Meldow.app");
+        let stage = directory.join("Meldow Test.app");
+        let destination = root.path().join("Meldow Test.app");
         for (source, path) in [(&candidate, &stage), (&baseline, &destination)] {
             assert!(
                 Command::new("/usr/bin/ditto")
@@ -749,8 +752,8 @@ mod tests {
         let directory = root.path().join(".meldow-local-probe.noindex");
         fs::create_dir(&directory).unwrap();
         fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
-        let stage = directory.join("Meldow.app");
-        let destination = root.path().join("Meldow.app");
+        let stage = directory.join("Meldow Test.app");
+        let destination = root.path().join("Meldow Test.app");
         for path in [&stage, &destination] {
             assert!(
                 Command::new("/usr/bin/ditto")

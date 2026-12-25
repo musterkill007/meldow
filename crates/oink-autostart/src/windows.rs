@@ -1,6 +1,6 @@
-//! Windows：当前用户的 Run 注册表项（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`）里名为 `MeldowWorkspace` 的值。
+//! Windows：当前用户的 Run 注册表项（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`）里名为 `MeldowTest` 的值。
 //!
-//! - 登录时由资源管理器以用户的普通权限启动托盘入口；入口请求 `MeldowInput` 创建用户 + UIAccess 后台。
+//! - 登录时由资源管理器以用户的普通权限启动托盘入口；入口请求 `MeldowTestInput` 创建用户 + UIAccess 后台。
 //!   Run 值仍指向受保护安装的 `meldow.exe --autostart`，服务不自行启动/监督后台。
 //! - The MSI uninstall owner removes matching Meldow Run entries from loaded user hives.
 //! - 判断逻辑在 [`crate::run_entry`]（纯函数，带测试）；这里只读写注册表。
@@ -23,7 +23,7 @@ use crate::{LaunchAtLoginProblem, LaunchAtLoginStatus, run_entry};
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 /// 用户在系统里对各启动项的开关（只读，见 [`run_entry::approved_disabled`]）。
 const APPROVED_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
-const VALUE_NAME: PCWSTR = w!("MeldowWorkspace");
+const VALUE_NAME: PCWSTR = w!("MeldowTest");
 /// 界面程序的文件名：只有它能登记为登录项（服务进程是同一个程序加 `--service`；命令行工具不是）。
 const UI_EXE: &str = "meldow.exe";
 

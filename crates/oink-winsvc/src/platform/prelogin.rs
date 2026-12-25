@@ -3,16 +3,16 @@
 //! user-side client of the launch pipe.
 //!
 //! Storage (design: docs/design/winsvc.md "登录前后台"):
-//! - Machine marker `HKLM\SOFTWARE\MeldowWorkspace\Prelogin` (`Enabled`, `Owner` SID). HKLM
+//! - Machine marker `HKLM\SOFTWARE\MeldowTest\Prelogin` (`Enabled`, `Owner` SID). HKLM
 //!   is administrator-only writable; the MSI (elevated) and this SYSTEM service
 //!   are its only writers.
-//! - `%ProgramData%\Meldow Workspace\Prelogin\` with a protected SYSTEM + Administrators DACL:
+//! - `%ProgramData%\Meldow Test\Prelogin\` with a protected SYSTEM + Administrators DACL:
 //!   `snapshot\` (the owner's exported files plus `owner.sid`), `work\` (the
 //!   pre-login backend's data directory, recreated from the snapshot on every
-//!   start and never copied back) and `Logs\`. Every level from `Meldow Workspace` down is
+//!   start and never copied back) and `Logs\`. Every level from `Meldow Test` down is
 //!   opened without following reparse points and must have a privileged owner
 //!   and no unprivileged write ACE. SYSTEM never reads or writes the user's own
-//!   `%LOCALAPPDATA%\Meldow Workspace`: the user can write there, so a SYSTEM writer would be
+//!   `%LOCALAPPDATA%\Meldow Test`: the user can write there, so a SYSTEM writer would be
 //!   a junction escalation, and its private files grant only the user SID.
 use super::*;
 use crate::backend_launch::BackendLaunch;
@@ -32,8 +32,8 @@ use windows_sys::Win32::{
     UI::Shell::*,
 };
 
-const RUN_VALUE: &str = "MeldowWorkspace";
-const MACHINE_DIRECTORY: &str = "Meldow Workspace";
+const RUN_VALUE: &str = "MeldowTest";
+const MACHINE_DIRECTORY: &str = "Meldow Test";
 /// SYSTEM and Administrators only; children inherit.
 const DIRECTORY_SDDL: &str = "O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 /// Every user may read the marker (the UI shows it); only SYSTEM/Administrators write.
@@ -42,7 +42,7 @@ const OWNER_FILE: &str = "owner.sid";
 const MAX_OWNER: u64 = 256;
 
 fn stop_event_name(id: u32) -> Vec<u16> {
-    wide(&format!(r"Global\Meldow.Prelogin.Stop.{id}"))
+    wide(&format!(r"Global\MeldowTest.Prelogin.Stop.{id}"))
 }
 
 fn program_data() -> io::Result<PathBuf> {
@@ -64,7 +64,7 @@ fn program_data() -> io::Result<PathBuf> {
 fn product_dir() -> io::Result<PathBuf> {
     Ok(program_data()?.join(MACHINE_DIRECTORY))
 }
-/// `%ProgramData%\Meldow Workspace\Prelogin`.
+/// `%ProgramData%\Meldow Test\Prelogin`.
 pub fn root() -> io::Result<PathBuf> {
     Ok(product_dir()?.join("Prelogin"))
 }
@@ -104,7 +104,7 @@ fn protected_dir(path: &Path, create: bool) -> io::Result<File> {
     super::update::protected::open_one(path, true).map_err(|e| context("protected prelogin directory", e))
 }
 
-/// Pin `Meldow Workspace`, `Prelogin` and the requested child directories. ProgramData itself
+/// Pin `Meldow Test`, `Prelogin` and the requested child directories. ProgramData itself
 /// lets users create folders, so it is only checked for reparse points; every
 /// level Meldow owns must be protected, or the whole store is refused.
 fn pin(children: &[&str], create: bool) -> io::Result<Vec<File>> {
@@ -830,7 +830,7 @@ fn spawn(id: u32, owner: String) -> io::Result<Child> {
 }
 
 /// Entry guard of `meldow.exe --prelogin`: SYSTEM, a non-zero active console
-/// session, the protected image, and the running MeldowInput service as parent.
+/// session, the protected image, and the running MeldowTestInput service as parent.
 #[derive(Debug)]
 pub struct Entry {
     pub session: u32,
@@ -899,7 +899,7 @@ pub fn verify_entry() -> io::Result<Entry> {
     // SAFETY: read-only own process ID.
     let parent_id = parent_pid(unsafe { GetCurrentProcessId() })?;
     if parent_id == 0 || parent_id != super::service_peer::installed_pid()? {
-        return Err(context("pre-login parent is not MeldowInput", denied()));
+        return Err(context("pre-login parent is not MeldowTestInput", denied()));
     }
     // SAFETY: query/synchronize handle pins the parent for the process lifetime.
     let parent = Handle::new(unsafe { OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, parent_id) })?;

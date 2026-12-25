@@ -1,8 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <msi-file path="Meldow-*-windows-x64.msi">
-      <directory path="application/Meldow Workspace">
+    <msi-file path="Meldow-Test-*-windows-x64.msi">
+      <directory path="application/Meldow Test">
         <pe-file path="meldow.exe">
           <authenticode-sign />
         </pe-file>

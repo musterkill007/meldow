@@ -58,8 +58,8 @@ static BOOL shareable(SCWindow *window) {
     SCRunningApplication *app = window.owningApplication;
     return window.windowID != 0 && window.windowLayer == 0 && valid_rect(window.frame)
         && app.processID > 0 && app.processID != getpid()
-        && ![app.bundleIdentifier isEqualToString:@"app.meldow.workspace"]
-        && ![app.bundleIdentifier hasPrefix:@"app.meldow.workspace."];
+        && ![app.bundleIdentifier isEqualToString:@"app.meldow.test"]
+        && ![app.bundleIdentifier hasPrefix:@"app.meldow.test."];
 }
 
 @interface OinkContentResult : NSObject
@@ -688,7 +688,7 @@ void *oink_vdisplay_create(uint32_t serial, uint32_t width, uint32_t height, uin
             return NULL;
         }
         CGVirtualDisplayDescriptor *descriptor = [descriptorClass new];
-        descriptor.queue = dispatch_queue_create("app.meldow.workspace.virtual-display", DISPATCH_QUEUE_SERIAL);
+        descriptor.queue = dispatch_queue_create("app.meldow.test.virtual-display", DISPATCH_QUEUE_SERIAL);
         descriptor.name = @"Meldow Virtual Display";
         descriptor.maxPixelsWide = OinkMaxSide;
         descriptor.maxPixelsHigh = OinkMaxSide;
@@ -1201,8 +1201,8 @@ static void display_reconfigured(__unused CGDirectDisplayID display, CGDisplayCh
         atomic_init(&encodeTimeUs, 0);
         _requestedFps = OinkDefaultFps;
         _bitratePercent = 100;
-        _queue = dispatch_queue_create("app.meldow.workspace.display-capture", DISPATCH_QUEUE_SERIAL);
-        _configurationQueue = dispatch_queue_create("app.meldow.workspace.display-configuration", DISPATCH_QUEUE_SERIAL);
+        _queue = dispatch_queue_create("app.meldow.test.display-capture", DISPATCH_QUEUE_SERIAL);
+        _configurationQueue = dispatch_queue_create("app.meldow.test.display-configuration", DISPATCH_QUEUE_SERIAL);
         _callbackLock = [NSLock new];
         _lastPTS = kCMTimeInvalid;
     }

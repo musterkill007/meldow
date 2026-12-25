@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 pub const SERVICE_ARG: &str = "--service";
-/// SYSTEM pre-login backend, created only by MeldowInput on the logon desktop.
+/// SYSTEM pre-login backend, created only by MeldowTestInput on the logon desktop.
 pub const PRELOGIN_ARG: &str = "--prelogin";
 pub const STOP_SERVICE_ARG: &str = "--stop-service";
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -159,7 +159,7 @@ fn validate_running_backend(_api: &RemoteApi) -> Result<(), String> {
     {
         use oink_agent::api::AgentApi;
         if _api.status().map_err(|e| e.to_string())?.backend_uiaccess != Some(true) {
-            return Err("后台未启用 UIAccess，请退出 Meldow 并通过 MeldowInput 系统服务重新启动。".into());
+            return Err("后台未启用 UIAccess，请退出 Meldow 并通过 MeldowTestInput 系统服务重新启动。".into());
         }
     }
     Ok(())

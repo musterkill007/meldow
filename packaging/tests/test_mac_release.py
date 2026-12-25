@@ -24,10 +24,10 @@ class MacReleaseTests(unittest.TestCase):
     def record(self):
         asset = dict(name='Meldow-0.1.1-macos-arm64.zip', size=20, sha256='c'*64)
         common = dict(version='0.1.1', build=30, built_commit=COMMIT, source_tree_sha256=TREE)
-        mac = dict(**common, product='Meldow', source_commit=None, distribution='public', signing='self-signed',
+        mac = dict(**common, product='Meldow Test', source_commit=None, distribution='public', signing='self-signed',
                    signing_certificate_sha1=M.CERTIFICATE, notarized=False, update_policy='sparkle',
                    sparkle=dict(public_key_configured=True), artifacts=[asset])
-        return dict(schema=1, product='Meldow', **common, platforms=dict(macos=mac), artifacts=[asset])
+        return dict(schema=1, product='Meldow Test', **common, platforms=dict(macos=mac), artifacts=[asset])
 
     def test_only_bound_stable_releases_under_the_project_certificate_can_be_signed(self):
         self.assertEqual(M.CERTIFICATE, M.IDENTITY['macos']['signing_certificate_sha1'])

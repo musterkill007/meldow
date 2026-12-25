@@ -208,10 +208,11 @@ mod macos {
         time::{Duration, Instant},
     };
 
-    const DESTINATION: &str = "/Library/Audio/Plug-Ins/HAL/MeldowWorkspaceMicrophone.driver";
-    const REQUIREMENT: &str = "=identifier \"app.meldow.workspace\" and anchor apple generic and certificate leaf[subject.OU] = \"@MELDOW_APPLE_TEAM_ID@\"";
-    const PLUGIN_REQUIREMENT: &str = "=identifier \"app.meldow.workspace.microphone.driver\" and anchor apple generic and certificate leaf[subject.OU] = \"@MELDOW_APPLE_TEAM_ID@\"";
-    pub(super) const SIGNED_APP_REQUIRED: &str = "Use a signed, packaged Meldow.app to manage the virtual microphone";
+    const DESTINATION: &str = "/Library/Audio/Plug-Ins/HAL/MeldowTestMicrophone.driver";
+    const REQUIREMENT: &str = "=identifier \"app.meldow.test\" and anchor apple generic and certificate leaf[subject.OU] = \"@MELDOW_APPLE_TEAM_ID@\"";
+    const PLUGIN_REQUIREMENT: &str = "=identifier \"app.meldow.test.microphone.driver\" and anchor apple generic and certificate leaf[subject.OU] = \"@MELDOW_APPLE_TEAM_ID@\"";
+    pub(super) const SIGNED_APP_REQUIRED: &str =
+        "Use a signed, packaged Meldow Test.app to manage the virtual microphone";
     const BOOTSTRAP: &str = include_str!("../../../apps/audio-plugin/privileged-bootstrap.sh");
     const AUTHORIZATION_SCRIPT: &str = "on run argv\n do shell script (item 1 of argv) with administrator privileges with prompt \"Meldow needs administrator authorization to install or remove its virtual microphone. System audio and calls will briefly stop.\"\nend run";
     static OPERATION: AtomicU8 = AtomicU8::new(0);
@@ -287,7 +288,7 @@ mod macos {
         Ok(app.to_owned())
     }
     fn payload(app: &Path) -> PathBuf {
-        app.join("Contents/Resources/AudioPlugin/MeldowWorkspaceMicrophone.driver")
+        app.join("Contents/Resources/AudioPlugin/MeldowTestMicrophone.driver")
     }
     fn preflight(app: &Path) -> Result<String, String> {
         verify_installed_host(app)?;
@@ -464,7 +465,7 @@ mod macos {
         }
     }
     fn read_progress(token: &str) {
-        let Ok(file) = std::fs::File::open("/private/var/run/meldow-workspace-microphone-progress/status.json") else {
+        let Ok(file) = std::fs::File::open("/private/var/run/meldow-test-microphone-progress/status.json") else {
             return;
         };
         let mut bytes = Vec::new();
@@ -679,7 +680,7 @@ mod macos {
         #[test]
         fn uninstall_ownership_needs_only_our_fixed_name_and_verified_identity() {
             let temp = tempfile::tempdir().unwrap();
-            let current = temp.path().join("MeldowWorkspaceMicrophone.driver");
+            let current = temp.path().join("MeldowTestMicrophone.driver");
             for unrelated in ["OinkMicrophone.driver", "AcrossMicrophone.driver", "OtherVendor.driver"] {
                 std::fs::create_dir(temp.path().join(unrelated)).unwrap();
             }
@@ -786,7 +787,7 @@ mod macos {
         #[test]
         fn installed_identity_ignores_other_products_and_rejects_signature_failures() {
             let temp = tempfile::tempdir().unwrap();
-            let current = temp.path().join("MeldowWorkspaceMicrophone.driver");
+            let current = temp.path().join("MeldowTestMicrophone.driver");
             std::fs::create_dir(temp.path().join("OinkMicrophone.driver")).unwrap();
             std::fs::create_dir(temp.path().join("AcrossMicrophone.driver")).unwrap();
             let mut state = MicrophonePluginStatus {
@@ -909,7 +910,7 @@ mod macos {
         #[test]
         fn unsigned_bundle_fails_before_any_installer_execution() {
             let temp = tempfile::tempdir().unwrap();
-            let app = temp.path().join("Meldow.app");
+            let app = temp.path().join("Meldow Test.app");
             let resources = app.join("Contents/Resources/AudioPlugin");
             std::fs::create_dir_all(&resources).unwrap();
             std::fs::write(resources.join("install.sh"), "exit 99").unwrap();

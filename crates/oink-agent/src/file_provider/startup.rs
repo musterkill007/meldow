@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 const MARKER: &str = "file-provider-launch.json";
-const INSTALLED_APP: &str = "/Applications/Meldow.app";
-const PROVIDER_ID: &str = "app.meldow.workspace.fileprovider";
+const INSTALLED_APP: &str = "/Applications/Meldow Test.app";
+const PROVIDER_ID: &str = "app.meldow.test.fileprovider";
 const PROVIDER_PATH: &str = "Contents/PlugIns/MeldowFileProvider.appex";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -563,14 +563,14 @@ mod tests {
     fn only_the_installed_backend_and_default_store_may_manage_domains() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().canonicalize().unwrap();
-        let data = home.join("Library/Application Support/Meldow Workspace");
+        let data = home.join("Library/Application Support/Meldow Test");
         std::fs::create_dir_all(&data).unwrap();
-        let backend = Path::new("/Applications/Meldow.app/Contents/MacOS/meldow-backend");
+        let backend = Path::new("/Applications/Meldow Test.app/Contents/MacOS/meldow-backend");
         assert!(installed_backend(&home, &data, backend));
         for path in [
             "/Applications/Oink.app/Contents/MacOS/oink-backend",
-            "/Applications/Meldow.app/Contents/MacOS/Meldow",
-            "/Applications/Meldow.app/Contents/MacOS/meldow-agent",
+            "/Applications/Meldow Test.app/Contents/MacOS/Meldow",
+            "/Applications/Meldow Test.app/Contents/MacOS/meldow-agent",
             "/tmp/target/debug/meldow-backend",
         ] {
             assert!(!installed_backend(&home, &data, Path::new(path)), "{path}");
@@ -705,7 +705,7 @@ mod tests {
 
     #[test]
     fn already_selected_installed_provider_is_not_registered_again() {
-        let app = Path::new("/Applications/Meldow.app");
+        let app = Path::new("/Applications/Meldow Test.app");
         let own = app.join("Contents/PlugIns/MeldowFileProvider.appex");
         let mut mutations = vec![];
         register_provider_with(
@@ -713,7 +713,7 @@ mod tests {
             |program, args| {
                 if args.first() == Some(&std::ffi::OsStr::new("-m")) {
                     return Ok(format!(
-                        " app.meldow.workspace.fileprovider(0.2.0)\tUUID\tDATE\t{}\n",
+                        " app.meldow.test.fileprovider(0.2.0)\tUUID\tDATE\t{}\n",
                         own.display()
                     ));
                 }
@@ -788,14 +788,14 @@ mod tests {
 
     #[test]
     fn registration_prunes_only_meldow_duplicates_then_waits_for_own_selection() {
-        let app = Path::new("/Applications/Meldow.app");
+        let app = Path::new("/Applications/Meldow Test.app");
         let own = app.join("Contents/PlugIns/MeldowFileProvider.appex");
-        let duplicate = "/Volumes/Meldow Update/Meldow.app/Contents/PlugIns/MeldowFileProvider.appex";
-        let row = |path: &str| format!("-    app.meldow.workspace.fileprovider(0.1.0)\tUUID\tDATE\t{path}\n");
+        let duplicate = "/Volumes/Meldow Update/Meldow Test.app/Contents/PlugIns/MeldowFileProvider.appex";
+        let row = |path: &str| format!("-    app.meldow.test.fileprovider(0.1.0)\tUUID\tDATE\t{path}\n");
         let all = row(own.to_str().unwrap())
             + &row(duplicate)
             + "     com.hachiwii.oink.fileprovider(0.2.0)\tUUID\tDATE\t/Applications/Oink.app/Contents/PlugIns/OinkFileProvider.appex\n"
-            + "     app.meldow.workspace.fileprovider.test(1.0)\tUUID\tDATE\t/Applications/Other.app/Contents/PlugIns/MeldowFileProvider.appex\n"
+            + "     app.meldow.test.fileprovider.test(1.0)\tUUID\tDATE\t/Applications/Other.app/Contents/PlugIns/MeldowFileProvider.appex\n"
             + &row("/Applications/Oink.app/Contents/PlugIns/OinkFileProvider.appex")
             + "     com.example.other(1.0)\tUUID\tDATE\t/Applications/Other.appex\n (3 plug-ins)\n";
         let mut calls = vec![];
@@ -845,7 +845,7 @@ mod tests {
     #[test]
     fn registration_wait_failure_is_reported_without_accessing_a_domain() {
         let result = register_provider_with(
-            Path::new("/Applications/Meldow.app"),
+            Path::new("/Applications/Meldow Test.app"),
             |_, _| Ok(String::new()),
             || anyhow::bail!("registration timed out"),
         );

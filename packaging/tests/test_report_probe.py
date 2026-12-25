@@ -35,13 +35,13 @@ class ReportProbe(unittest.TestCase):
             with patch.object(probe.subprocess, 'Popen', side_effect=start):
                 with patch.object(probe.subprocess, 'check_output', return_value=json.dumps(status)) as call:
                     try:
-                        probe.mac_status(Path('package/Meldow.app'), configured)
+                        probe.mac_status(Path('package/Meldow Test.app'), configured)
                     finally:
                         child.terminate.assert_called_once_with()
                         child.wait.assert_called_once_with(timeout=10)
                     call.assert_called_once()
                     args, kwargs = call.call_args
-                    self.assertEqual(args[0], [str(Path('package/Meldow.app/Contents/MacOS/meldow-agent')), 'call', 'report_status'])
+                    self.assertEqual(args[0], [str(Path('package/Meldow Test.app/Contents/MacOS/meldow-agent')), 'call', 'report_status'])
                     self.assertEqual(kwargs['env']['MELDOW_HOME'], str(homes[0]))
                     self.assertTrue(kwargs['text'])
                     self.assertEqual(kwargs['timeout'], 5)

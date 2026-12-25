@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "product": "Meldow",
+  "product": "Meldow Test",
   "source_tree_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "version": "0.1.0",
   "build": 1,
@@ -10,7 +10,7 @@
   "updater_included": true,
   "collector_included": true,
   "protocol_baseline": 1,
-  "upgrade_code": "1ED60DD6-576F-4C76-BEEF-8AFB22B71F7A",
+  "upgrade_code": "5D198B88-DFB0-5C64-8E65-30F585FC97B4",
   "components": [
     "meldow.exe",
     "meldow-agent.exe",

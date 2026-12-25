@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Meldow</string>
+  <string>Meldow Test</string>
   <key>CFBundleDisplayName</key>
-  <string>Meldow</string>
+  <string>Meldow Test</string>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleLocalizations</key>

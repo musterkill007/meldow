@@ -616,7 +616,7 @@ mod tests {
         use oink_clipboard::file_provider::DomainStatus;
         let d = |hidden, user_enabled, disconnected| {
             Some(DomainStatus {
-                id: "meldow-workspace-files".into(),
+                id: "meldow-test-files".into(),
                 hidden,
                 user_enabled,
                 disconnected,

@@ -13,8 +13,8 @@ use std::{
     ptr,
 };
 use windows_sys::Win32::{Foundation::ERROR_NO_MORE_ITEMS, System::ApplicationInstallationAndServicing::*};
-const PRODUCT_NAME: &str = "Meldow";
-const UPGRADE: &str = "1ED60DD6-576F-4C76-BEEF-8AFB22B71F7A";
+const PRODUCT_NAME: &str = "Meldow Test";
+const UPGRADE: &str = "5D198B88-DFB0-5C64-8E65-30F585FC97B4";
 const FILES: &[&str] = &[
     "meldow.exe",
     "meldow-agent.exe",

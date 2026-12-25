@@ -26,16 +26,16 @@ import OSLog
 // Bare compiler runs may exercise the model but have no signed App Group.
 enum ReleaseIdentity {
     static let displayName = "Meldow"
-    static let domain = "meldow-workspace-files"
+    static let domain = "meldow-test-files"
     static let appGroupKey = "MeldowAppGroup"
     static let appGroup = ""
-    static let hostID = "app.meldow.workspace"
-    static let uiID = "app.meldow.workspace.ui"
-    static let agentID = "app.meldow.workspace.agent"
-    static let subsystem = "app.meldow.workspace.fileprovider"
-    static let dataDirectory = "Meldow Workspace"
-    static let logsDirectory = "Meldow Workspace"
-    static let appName = "Meldow.app"
+    static let hostID = "app.meldow.test"
+    static let uiID = "app.meldow.test.ui"
+    static let agentID = "app.meldow.test.agent"
+    static let subsystem = "app.meldow.test.fileprovider"
+    static let dataDirectory = "Meldow Test"
+    static let logsDirectory = "Meldow Test"
+    static let appName = "Meldow Test.app"
     static let providerBundle = "MeldowFileProvider.appex"
     static let providerExecutable = "MeldowFileProvider"
 }
@@ -53,7 +53,7 @@ func providerIdentityMatches() -> Bool {
 // whole root, so coalescing is safe. FSEvents can omit a just-notified modify
 // under load (see storage_watch.rs); supported commits must publish explicitly.
 func cacheStorageChanged() {
-    let status = notify_post("app.meldow.workspace.cache-usage.changed")
+    let status = notify_post("app.meldow.test.cache-usage.changed")
     if status != NOTIFY_STATUS_OK { anchorLog.error("cache owner notification failed status=\(status)") }
     #if DEBUG
     CacheMutationTestProbe.record()

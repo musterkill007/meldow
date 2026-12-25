@@ -9,9 +9,9 @@ use ::windows::{
     core::PCWSTR,
 };
 
-const RESTART_MARKER: &str = r"SOFTWARE\MeldowWorkspace\MicrophoneRestartRequired";
+const RESTART_MARKER: &str = r"SOFTWARE\MeldowTest\MicrophoneRestartRequired";
 const ARCHIVE: &str = "b950e39f01af1d04ea623c8f6d8eb9b6ea5c477c637295fabf20631c85116bfb";
-const MARKER: &str = r"SOFTWARE\MeldowWorkspace\Microphone";
+const MARKER: &str = r"SOFTWARE\MeldowTest\Microphone";
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }

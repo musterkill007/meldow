@@ -25,7 +25,7 @@ class SetupTests(unittest.TestCase):
             root = Path(tmp)
             config = root / 'packaging/update-trust.json'
             config.parent.mkdir()
-            config.write_text(json.dumps({'schema': 1, 'product': 'app.meldow.workspace', 'repository': None}))
+            config.write_text(json.dumps({'schema': 1, 'product': 'app.meldow.test', 'repository': None}))
             with patch.object(key, 'ROOT', root), patch.object(key.sys, 'platform', 'darwin'), \
                     patch.dict(key.os.environ, {}, clear=True), patch.object(key, 'prepare') as prepare, \
                     patch.object(key, 'private_run') as run:

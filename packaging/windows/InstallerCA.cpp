@@ -446,8 +446,8 @@ extern "C" __declspec(dllexport) UINT __stdcall RemoveLoginEntry(MSIHANDLE) {
 
 // Deferred, as SYSTEM, only when launch at login was chosen on the welcome page.
 // CustomActionData is the installing user's SID. Same marker and descriptor as
-// MeldowInput's own writer (crates/oink-winsvc/src/platform/prelogin.rs): Enabled
-// and Owner under HKLM\SOFTWARE\MeldowWorkspace\Prelogin, readable by users, writable by
+// MeldowTestInput's own writer (crates/oink-winsvc/src/platform/prelogin.rs): Enabled
+// and Owner under HKLM\SOFTWARE\MeldowTest\Prelogin, readable by users, writable by
 // SYSTEM and Administrators only. The owner's backend exports its snapshot later.
 extern "C" __declspec(dllexport) UINT __stdcall EnablePrelogin(MSIHANDLE install) {
     const auto owner = property(install, L"CustomActionData");
