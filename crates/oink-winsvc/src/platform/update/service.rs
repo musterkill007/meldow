@@ -129,23 +129,26 @@ fn transaction_phase(journal: &oink_update::transaction::Journal) -> Phase {
         _ => Phase::Installing,
     }
 }
-fn journal_status(name: &str) -> Result<(Phase, Option<Error>), Error> {
-    let journal = oink_update::transaction::Journal::parse(&protected::read(
-        &protected::maintenance().map_err(|_| Error::Storage)?.join(name),
-        65536,
-    )?)?;
-    Ok((transaction_phase(&journal), journal.failure))
+fn journal_status(journal: Result<Journal, Error>) -> (Phase, Option<Error>) {
+    journal.map_or((Phase::RepairRequired, Some(Error::RepairRequired)), |journal| {
+        (transaction_phase(&journal), journal.failure)
+    })
+}
+fn last_result() -> Result<Journal, Error> {
+    let maintenance = protected::maintenance().map_err(|_| Error::Storage)?;
+    Journal::parse(&protected::read(&maintenance.join("last-result.json"), 65536)?)
 }
 pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, request: Request) -> Reply {
     let mut state = state.lock().unwrap();
     state.expire_verification(Instant::now());
     let wake = !matches!(&request, Request::Poll { .. } | Request::Query)
         || (matches!(&request, Request::Poll { .. }) && state.transaction.is_some() && !state.shutdown);
-    if pending() {
-        let (phase, error) =
-            journal_status("pending.json").unwrap_or((Phase::RepairRequired, Some(Error::RepairRequired)));
-        state.status.phase = phase;
-        state.status.error = error;
+    // One observation answers the whole request: the worker may end the
+    // transaction meanwhile.
+    let journal = journal();
+    let pending = !matches!(journal, Ok(None));
+    if let Some(journal) = journal.clone().transpose() {
+        (state.status.phase, state.status.error) = journal_status(journal);
     }
     let result = (|| {
         // SAFETY: process handle is pinned by authenticated pipe dispatch.
@@ -161,7 +164,7 @@ pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, req
                 // authority. Medium callers cannot manufacture a consent record.
                 if !local_admitted(
                     super::pipe::elevated(process),
-                    pending(),
+                    pending,
                     state.transaction.is_some() || state.local_approval.is_some(),
                     state.status.phase,
                 ) {
@@ -192,16 +195,9 @@ pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, req
             }
             Request::Query => {}
             Request::Startup => {
-                if pending() {
-                    if !super::input_allowed() {
-                        return Err(Error::Busy);
-                    }
-                    let journal = oink_update::transaction::Journal::parse(&protected::read(
-                        &protected::maintenance()
-                            .map_err(|_| Error::Storage)?
-                            .join("pending.json"),
-                        65536,
-                    )?)?;
+                if pending {
+                    let journal = journal.clone().ok().flatten().filter(super::health_authorized);
+                    let journal = journal.ok_or(Error::Busy)?;
                     return Ok(Reply::HealthCheck {
                         transaction: journal.transaction,
                         build: state.status.current_build,
@@ -209,7 +205,7 @@ pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, req
                 }
             }
             Request::UserQuit => {
-                if !known || pending() {
+                if !known || pending {
                     return Err(Error::Busy);
                 }
                 state.policy.policy.next_quit = false;
@@ -255,13 +251,7 @@ pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, req
                         transaction: tx.clone(),
                     });
                 }
-                if pending() {
-                    let journal = oink_update::transaction::Journal::parse(&protected::read(
-                        &protected::maintenance()
-                            .map_err(|_| Error::Storage)?
-                            .join("pending.json"),
-                        65536,
-                    )?)?;
+                if let Some(journal) = journal.clone()? {
                     if matches!(journal.stage, oink_update::transaction::Stage::Recovering) {
                         return if state.registrations[&id].quiesced.as_ref() == Some(&journal.transaction) {
                             Ok(Reply::Shutdown {
@@ -273,7 +263,7 @@ pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, req
                             })
                         };
                     }
-                    if super::input_allowed() {
+                    if super::health_authorized(&journal) {
                         return Ok(Reply::HealthCheck {
                             transaction: journal.transaction,
                             build: state.status.current_build,
@@ -285,7 +275,9 @@ pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, req
                 }
             }
             Request::Quiesced { transaction } => {
-                if !known || !transaction_matches(&state, &transaction) {
+                let current = state.transaction.as_ref() == Some(&transaction)
+                    || matches!(&journal, Ok(Some(journal)) if journal.transaction == transaction);
+                if !known || !current {
                     return Err(Error::Policy);
                 }
                 let registration = state.registrations.get_mut(&id).unwrap();
@@ -314,13 +306,10 @@ pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, req
                     return Err(Error::Policy);
                 }
                 let directory = transaction_dir(&transaction)?;
-                let journal = oink_update::transaction::Journal::parse(&protected::read(
-                    &protected::maintenance()
-                        .map_err(|_| Error::Storage)?
-                        .join("pending.json"),
-                    65536,
-                )?)?;
-                if journal.transaction != transaction {
+                if journal
+                    .clone()?
+                    .is_none_or(|journal| journal.transaction != transaction)
+                {
                     return Err(Error::Policy);
                 }
                 protected::write(
@@ -339,11 +328,7 @@ pub(super) fn dispatch(state: &Arc<Mutex<State>>, id: u32, process: &Handle, req
                 }
                 let preparing =
                     (state.transaction.is_some() || state.status.phase == Phase::Quiescing) && !state.shutdown;
-                if !command_admitted(
-                    &command,
-                    preparing,
-                    preparing || state.transaction.is_some() || pending(),
-                ) {
+                if !command_admitted(&command, preparing, preparing || state.transaction.is_some() || pending) {
                     return Err(Error::Busy);
                 }
                 if !matches!(command, Command::Check) {
@@ -745,7 +730,10 @@ fn engine(state: Arc<Mutex<State>>, wake: Arc<super::super::wake::Event>) {
     let mut observed_input = None;
     while !super::super::broker::STOP.load(Ordering::Acquire) {
         state.lock().unwrap().expire_verification(Instant::now());
-        let is_pending = pending();
+        let journal = super::journal();
+        let is_pending = !matches!(journal, Ok(None));
+        // No event may follow a failed look at the journal.
+        let unreadable = journal.is_err().then(|| Instant::now() + Duration::from_secs(1));
         let input = (is_pending, super::input_allowed());
         if observed_input != Some(input) {
             observed_input = Some(input);
@@ -757,14 +745,13 @@ fn engine(state: Arc<Mutex<State>>, wake: Arc<super::super::wake::Event>) {
             // an idle poll. Preserve the former one-second recovery cadence.
             recovery_retry = Some(Instant::now() + Duration::from_secs(1));
         }
-        if is_pending && recovery_retry.is_none_or(|at| Instant::now() >= at) {
+        // Resuming reads the plan of a worker that may be writing it. One look is
+        // enough: its exit wakes this loop.
+        if is_pending && worker_process.is_none() && recovery_retry.is_none_or(|at| Instant::now() >= at) {
             let watched = (|| {
                 let process =
                     worker::resume_pending().map_err(|_| std::io::Error::other("update worker unavailable"))?;
-                let identity = super::super::wake::Process::identity(&process)?;
-                if worker_process.as_ref().is_none_or(|old| !old.matches(identity)) {
-                    worker_process = Some(super::super::wake::Process::new(process, wake.clone())?);
-                }
+                worker_process = Some(super::super::wake::Process::new(process, wake.clone())?);
                 Ok::<_, std::io::Error>(())
             })();
             recovery_retry = watched.is_err().then(|| Instant::now() + Duration::from_secs(1));
@@ -779,11 +766,8 @@ fn engine(state: Arc<Mutex<State>>, wake: Arc<super::super::wake::Event>) {
             }
             state.transaction = None;
             state.shutdown = false;
-            let (phase, error) =
-                journal_status("last-result.json").unwrap_or((Phase::RepairRequired, Some(Error::RepairRequired)));
-            state.status.phase = phase;
+            (state.status.phase, state.status.error) = journal_status(last_result());
             state.status.candidate = None;
-            state.status.error = error;
             // Preserve the durable install outcome for the relaunched UI;
             // an automatic check must not immediately replace it with Idle.
             state.last_check = Some(Instant::now());
@@ -942,7 +926,12 @@ fn engine(state: Arc<Mutex<State>>, wake: Arc<super::super::wake::Event>) {
                 && !pending()
                 && selected.as_ref().is_none_or(|candidate| candidate.prepared.is_none())
         });
-        let deadline = deadline.into_iter().chain(retry).chain(recovery_retry).min();
+        let deadline = deadline
+            .into_iter()
+            .chain(retry)
+            .chain(recovery_retry)
+            .chain(unreadable)
+            .min();
         match super::super::wake::wait(&[events.stop.raw(), wake.raw(), files.raw()], deadline) {
             Ok(super::super::wake::Woke::Signal(0)) => break,
             Ok(super::super::wake::Woke::Signal(2)) => {
@@ -1081,17 +1070,6 @@ fn handover(state: &Arc<Mutex<State>>) -> Result<(), Error> {
     state.shutdown = true;
     state.status.phase = Phase::Installing;
     Ok(())
-}
-
-fn transaction_matches(state: &State, tx: &str) -> bool {
-    if state.transaction.as_deref() == Some(tx) {
-        return true;
-    }
-    protected::maintenance()
-        .ok()
-        .and_then(|dir| protected::read(&dir.join("pending.json"), 65536).ok())
-        .and_then(|bytes| oink_update::transaction::Journal::parse(&bytes).ok())
-        .is_some_and(|journal| journal.transaction == tx)
 }
 
 #[cfg(test)]

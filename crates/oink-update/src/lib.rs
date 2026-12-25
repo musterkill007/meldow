@@ -6,6 +6,7 @@ pub mod feed;
 pub mod fetch;
 pub mod ipc;
 pub mod local;
+pub mod observer;
 pub mod package;
 pub mod policy;
 pub mod transaction;

@@ -14,10 +14,15 @@ mod worker;
 use oink_update::{
     Error,
     feed::{Release, Watermark},
+    observer::{Observer, listed},
     policy::*,
+    transaction::Journal,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Mutex,
+};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,10 +115,18 @@ fn installed() -> Result<msi::Receipt, Error> {
     }
     Ok(receipt)
 }
+/// The journal of the running transaction, for admission and status only.
+/// Privileged effects read the protected record again under the maintenance lock.
+fn journal() -> Result<Option<Journal>, Error> {
+    static OBSERVER: Mutex<Observer> = Mutex::new(Observer::new());
+    let maintenance = protected::maintenance().map_err(|_| Error::Storage)?;
+    OBSERVER
+        .lock()
+        .unwrap()
+        .journal(&maintenance, |path| protected::read(path, 65536))
+}
 pub(super) fn pending() -> bool {
-    protected::maintenance()
-        .map(|p| p.join("pending.json").exists())
-        .unwrap_or(true)
+    journal().map_or(true, |journal| journal.is_some())
 }
 pub(super) fn maintenance_notifications() -> std::io::Result<super::wake::Directory> {
     super::wake::Directory::new(&protected::maintenance()?)
@@ -128,22 +141,14 @@ pub fn run_worker() -> Result<(), Error> {
     worker::run()
 }
 
+/// Whether the worker lets the backends back in to prove the new build healthy.
+fn health_authorized(journal: &Journal) -> bool {
+    transaction_dir(&journal.transaction)
+        .and_then(|directory| listed(&directory.join("health-authorized.json")))
+        .is_ok_and(|entry| entry.is_some())
+}
 pub(super) fn input_allowed() -> bool {
-    if !pending() {
-        return true;
-    }
-    let check = || -> Result<bool, Error> {
-        let journal = oink_update::transaction::Journal::parse(&protected::read(
-            &protected::maintenance()
-                .map_err(|_| Error::Storage)?
-                .join("pending.json"),
-            65536,
-        )?)?;
-        Ok(transaction_dir(&journal.transaction)?
-            .join("health-authorized.json")
-            .exists())
-    };
-    check().unwrap_or(false)
+    journal().is_ok_and(|journal| journal.as_ref().is_none_or(health_authorized))
 }
 
 fn yes() -> bool {

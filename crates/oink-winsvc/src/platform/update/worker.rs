@@ -1074,7 +1074,7 @@ fn remove_completed_files(
         if path.exists() {
             let verified = open(&path).map_err(|_| Error::Storage)?;
             drop(verified);
-            std::fs::remove_file(path).map_err(|_| Error::Storage)?;
+            protected::remove(&path)?;
         }
     }
     Ok(())
@@ -1544,8 +1544,8 @@ fn product_installed(product: &str) -> bool {
 /// Recovery entry while SCM is still alive handles a crash before task arming.
 /// Once the task exists it independently covers service death and reboot.
 pub(super) fn resume_pending() -> Result<Handle, Error> {
-    let maintenance = protected::maintenance().map_err(|_| Error::Storage)?;
-    let journal = Journal::parse(&protected::read(&maintenance.join("pending.json"), 65536)?)?;
+    // The worker reads the protected record again before it acts.
+    let journal = super::journal()?.ok_or(Error::Transaction)?;
     let directory = transaction_dir(&journal.transaction)?;
     let mut plan: Plan = feed::strict_json(&protected::read(&directory.join("plan.json"), feed::MAX_FEED as u64)?)?;
     if plan.worker_pid != 0 {
