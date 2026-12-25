@@ -23,6 +23,10 @@ static void captureCandidate(uint32_t event,uint64_t build,uint64_t size,uint32_
         candidateNotes=[NSString stringWithUTF8String:notes];
     }
 }
+static uint32_t dismissals;
+static void captureDismissal(uint32_t event,uint64_t build,uint64_t size,uint32_t progress,const char *version,const char *notes) {
+    if (event==9) dismissals++;
+}
 @interface ReplacedUpdateDriver : OinkUpdateDriver
 @end
 @implementation ReplacedUpdateDriver
@@ -256,6 +260,25 @@ int main(void) {
         assert(updater.checks==0); // A result from the active check satisfies the request.
         oink_update_check();
         assert(updater.checks==1); // A later explicit check can immediately start anew.
+
+        // An offer that nobody has taken holds the session open. A new check
+        // gives it back and runs once Sparkle has closed that session, whose
+        // end is not reported: the check is still running.
+        owner=[OinkUpdateDriver new];owner.callback=captureDismissal;
+        updater=[TestUpdater new]; updater.sessionInProgress=YES;
+        owner.updater=(SPUUpdater *)updater; reply=-1;
+        [owner showUpdateFoundWithAppcastItem:item state:(SPUUserUpdateState *)[TestUpdateState new]
+            reply:^(SPUUserUpdateChoice choice) {reply=(int)choice;}];
+        assert(owner.found!=nil);
+        oink_update_check();
+        assert(reply==SPUUserUpdateChoiceDismiss && owner.found==nil && updater.checks==0);
+        [owner dismissUpdateInstallation];
+        assert(dismissals==0);
+        updater.canCheckForUpdates=YES; updater.sessionInProgress=NO;
+        mainQueueTurn();
+        assert(updater.checks==1 && !owner.checkPending);
+        [owner dismissUpdateInstallation];
+        assert(dismissals==1);
 
         owner=[OinkUpdateDriver new]; reply=-1;
         [owner showDownloadDidStartExtractingUpdate];

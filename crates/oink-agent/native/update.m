@@ -104,7 +104,13 @@ static char updateReadinessContext;
 - (void)check {
     // Retain one user intent while Sparkle is busy. Readiness notifications
     // deliver it once; no timer, failed-check retry, or private installer state.
-    if (!_updater.canCheckForUpdates || _updater.sessionInProgress) {_checkPending=YES;return;}
+    if (!_updater.canCheckForUpdates || _updater.sessionInProgress) {
+        _checkPending=YES;
+        // An offer that nobody has taken holds the session open. Give it back,
+        // so that this check can find the version that has replaced it.
+        if (_found) {void (^reply)(SPUUserUpdateChoice)=_found;_found=nil;reply(SPUUserUpdateChoiceDismiss);}
+        return;
+    }
     _checkPending=NO;
     [_updater checkForUpdates];
 }
@@ -202,7 +208,10 @@ static char updateReadinessContext;
 - (void)showInstallingUpdateWithApplicationTerminated:(BOOL)terminated retryTerminatingApplication:(void (^)(void))retry {[self event:6 progress:0];}
 - (void)showUpdateInstalledAndRelaunched:(BOOL)relaunched acknowledgement:(void (^)(void))acknowledgement {[self event:7 progress:100];acknowledgement();}
 - (void)dismissUpdateInstallation {
-    _found=nil;_ready=nil;_cancelDownload=nil;_armed=NO;[self event:9 progress:0];
+    _found=nil;_ready=nil;_cancelDownload=nil;_armed=NO;
+    // A check that waits for this session to end is still running for everyone
+    // else, and reports its own result.
+    if (!_checkPending) [self event:9 progress:0];
 }
 - (void)cancel {
     _checkPending=NO;

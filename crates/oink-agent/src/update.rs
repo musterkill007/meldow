@@ -99,6 +99,8 @@ impl Controller {
             installing: false,
         }
     }
+    /// Joins a running check and leaves a chosen package alone. An offer that
+    /// nobody has taken is looked up again: a newer version may have replaced it.
     #[cfg(not(windows))]
     fn begin_check(&mut self) -> Result<bool, Error> {
         if self.status.error == Some(Error::NotConfigured) {
@@ -106,7 +108,7 @@ impl Controller {
         }
         if matches!(
             self.status.phase,
-            Phase::Checking | Phase::Available | Phase::Downloading | Phase::Verifying | Phase::Ready
+            Phase::Checking | Phase::Downloading | Phase::Verifying | Phase::Ready
         ) {
             return Ok(false);
         }
@@ -799,13 +801,16 @@ mod tests {
         assert_eq!(controller.status.phase, Phase::Checking);
         assert_eq!(controller.status.error, None);
         assert_eq!(controller.begin_check(), Ok(false));
-        for phase in [Phase::Available, Phase::Downloading, Phase::Verifying, Phase::Ready] {
+        for phase in [Phase::Downloading, Phase::Verifying, Phase::Ready] {
             controller.status.phase = phase;
             assert_eq!(controller.begin_check(), Ok(false));
             assert_eq!(controller.status.phase, phase);
         }
-        controller.status.phase = Phase::Idle;
-        assert_eq!(controller.begin_check(), Ok(true));
+        for phase in [Phase::Idle, Phase::Available] {
+            controller.status.phase = phase;
+            assert_eq!(controller.begin_check(), Ok(true));
+            assert_eq!(controller.status.phase, Phase::Checking);
+        }
     }
 
     #[cfg(not(windows))]
