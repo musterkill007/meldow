@@ -3210,6 +3210,7 @@ impl MacDnd {
         }
         tracing::warn!(
             down = down.is_some(),
+            received,
             "the drag did not start: scheduling button cleanup"
         );
         let shared = self.shared.clone();

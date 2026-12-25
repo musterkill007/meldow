@@ -1510,7 +1510,12 @@ pub(in crate::macos) fn promised_drag(spec: &crate::NativeSpec) -> io::Result<(W
     Ok((output, proxies))
 }
 
+/// The type under which `root` is promised. AppKit raises an exception for one
+/// that is neither `public.data` nor `public.directory`. That is what the lookup
+/// returns for an extension unknown to this Mac, unless it has to conform to
+/// `public.data`. The condition also keeps a file from getting a package type.
 fn file_type(root: &FileNode) -> String {
+    const DATA: &str = "public.data";
     if root.kind == NodeKind::Directory {
         return "public.folder".into();
     }
@@ -1527,10 +1532,10 @@ fn file_type(root: &FileNode) -> String {
                 UTTypeCreatePreferredIdentifierForTag(
                     kUTTagClassFilenameExtension,
                     &CFString::from_str(extension),
-                    None,
+                    Some(&CFString::from_str(DATA)),
                 )
             }
         })
         .map(|ty| ty.to_string())
-        .unwrap_or_else(|| "public.data".into())
+        .unwrap_or_else(|| DATA.into())
 }

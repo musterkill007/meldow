@@ -570,3 +570,48 @@ fn a_promised_drag_offers_no_file_url_and_is_fulfilled_from_the_plain_copy() {
         assert_eq!(fs::read(target.join("loose.txt")).unwrap(), b"loose");
     });
 }
+
+/// AppKit raises an exception for a promise whose type is no kind of file, and
+/// the drag never starts. A plain extension lookup returns such a type for every
+/// extension that no application on this Mac has declared.
+#[test]
+fn a_promised_drag_takes_files_of_types_this_mac_does_not_know() {
+    use objc2_app_kit::NSFilePromiseProvider;
+    use objc2_core_foundation::CFString;
+    let is_data = |ty: &str| {
+        // SAFETY: a query of the type registry with two retained strings.
+        #[allow(deprecated)]
+        unsafe {
+            objc2_core_services::UTTypeConformsTo(&CFString::from_str(ty), &CFString::from_str("public.data"))
+        }
+    };
+    objc2::rc::autoreleasepool(|_| {
+        let temp = tempfile::tempdir().unwrap();
+        let names = [
+            "song.ncm",
+            "SONG.NCM",
+            "report.meldow-undeclared",
+            "报告.未知类型",
+            "archive.part 1",
+            "trailing.",
+            "no extension",
+            "slides.key",
+            "notes.txt",
+        ];
+        let nodes = (1..).zip(names).map(|(id, name)| file(id, None, name, name.as_bytes()));
+        let files = source(nodes.collect());
+        let _plain = PlainFiles::bound_in(&temp.path().join("cache"), files.clone());
+        let (writers, _proxies) = crate::macos::dnd::proxy::promised_drag(&spec(files)).unwrap();
+        assert_eq!(writers.len(), names.len());
+        for (writer, name) in writers.iter().zip(names) {
+            let provider = writer.clone().downcast::<NSFilePromiseProvider>().unwrap();
+            let ty = provider.fileType().to_string();
+            assert!(is_data(&ty), "{name} is promised as {ty}");
+            assert!(name != "notes.txt" || ty == "public.plain-text", "a known type is kept");
+            let target = temp.path().join("received");
+            assert!(crate::macos::dnd::proxy::write_promise(writer, &target));
+            assert_eq!(fs::read(&target).unwrap(), name.as_bytes());
+            fs::remove_file(&target).unwrap();
+        }
+    });
+}
