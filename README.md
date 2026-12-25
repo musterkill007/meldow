@@ -1,65 +1,44 @@
 # Meldow
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md) · [Download](https://github.com/musterkill007/meldow/releases/latest) · [Issues](https://github.com/musterkill007/meldow/issues)
+
+> [!TIP]
+> **Opening Meldow on your Mac for the first time**<br>
+> If macOS says it can’t verify Meldow, first check that you downloaded it from this project’s releases page. Then go to **System Settings → Privacy & Security**, click **Open Anyway** under **Security**, and click **Open** to confirm.
+
+**Meldow** is an open-source fork of [Oink](https://github.com/oinkvm/oink) that brings your Mac and Windows PC together so you can work the same way on both.
+
+Your Windows PC can double as a second display for your Mac. You can switch between your extended Mac desktop and your Windows desktop on the same screen at any time.
 
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/workspace.svg#still">
-    <img src=".github/assets/workspace.svg" alt="One keyboard and mouse control both computers. The pointer crosses from Windows to the Mac and drags a Mac window onto the Windows screen." width="860">
+    <img src=".github/assets/workspace.svg" alt="A Mac window moves onto the extended display on the Windows PC to the right." width="860">
   </picture>
 </p>
 
-**Control your Mac and Windows PC with one keyboard and mouse.** Move the pointer across the edge of a screen and your keyboard follows. Copy a link on your Mac and paste it in Windows, drag files between computers, or listen to both through one pair of headphones.
+- **Shared keyboard and mouse** — Keyboard input follows the pointer from one computer to another.
+- **Shared clipboard** — Copy and paste text, images and files between Mac and Windows.
+- **Drag and drop** — Drag files directly into apps on another computer.
+- **Shared audio** — Listen to multiple computers through one pair of headphones or speakers.
+- **Saved layouts** — Switch between separate screen arrangements for home and work.
 
-**Use your Windows PC as a second display for your Mac.** Drag a Mac window onto the Windows screen and keep working in it with the PC’s keyboard and mouse.
+## System requirements
 
-## Install
+- **Mac** · Apple silicon, macOS 14.2 or later
+- **Windows** · x64, Windows 10 22H2 or Windows 11
 
-Download the latest version from the [releases page](https://github.com/musterkill007/meldow/releases/latest). Meldow runs on Apple silicon Macs with macOS 14.2 or later and on x64 PCs with Windows 10 22H2 (build 19045) or later, including Windows 11. Install the same version on every computer of a group.
+Both computers need to be on the same local network and run the same version of Meldow.
 
-- **Mac.** Download the file whose name ends in `macos-arm64.zip`, unzip it and drag `Meldow.app` into the Applications folder in Finder. Meldow is signed with the project's own certificate and Apple has not notarized it, so macOS refuses the first start. Open the app once and close the message. Then open System Settings, go to Privacy & Security and choose **Open Anyway** in the Security section.
-- **Windows.** Download the file whose name ends in `windows-x64.msi` and open it. The installer carries no publisher signature. In the SmartScreen window, choose **More info** and then **Run anyway**.
-- **Updates.** Meldow checks GitHub for new versions and tells you when one is available. It downloads and installs an update only when you choose to.
+[Download the latest release](https://github.com/musterkill007/meldow/releases/latest) · [Privacy](PRIVACY.md) · [Security](https://github.com/musterkill007/meldow/security/policy) · [Contributing](https://github.com/musterkill007/meldow/blob/main/CONTRIBUTING.md)
 
-## Set up a workspace
+## License
 
-1. **Create a device group.** Find a computer on the local network or enter its IP address. Check the device and its group, then enter the six-digit pairing code when prompted. Repeat for each trusted computer. Group members can control this computer. Connections are authenticated and encrypted.
-2. **Choose what to share.** Choose which devices share their keyboard, mouse and clipboard. On macOS, Meldow leads you through the permissions it needs, including keyboard and mouse control, system audio recording and screen recording. See the [privacy notice](PRIVACY.md).
-3. **Arrange displays.** Drag displays to match your desk. Check the edge guides, then move the pointer across a shared edge to switch computers. Changes are saved to the active layout. Create separate layouts for different desks. If the emergency shortcut is enabled, hold Esc for five seconds to pause sharing across the group.
-4. **Move content and audio.** Copy or drag text, images and files into supported apps. Choose a group audio output and send audio from several devices to it. Select the audio quality and configure microphone sharing separately.
+Meldow is licensed under [GPL-3.0-only](LICENSE) with [additional terms](LICENSE-ADDITIONAL-TERMS.md).
 
-A second tool that syncs the clipboard between the same computers, such as the cross-device copy and paste of an input method, hands every copy back to Meldow on the other computer. From version 0.4.3 on, Meldow recognises text and pictures that come back this way and does not send them again. It does not recognise other files, such as a screen recording, so a paste can then give an older file. When that happens, turn the feature off on one of the computers.
+<details>
+<summary>Notices and third-party licenses</summary>
 
-## Extend a Mac desktop to Windows
+[Notices](NOTICE) · [Third-party licenses](THIRD_PARTY_LICENSES.md) · [Component inventory](third-party-licenses.json)
 
-- **Start from the Mac.** In the device list, find an online Windows PC and select **Open extended display**.
-- **Start from Windows.** On the Mac, open the PC’s device menu and select **Allow display requests and input from this device**. Then select **Show the extended desktop from [Mac name]** in the Windows device list.
-
-Drag one or more Mac windows onto the new virtual display. Meldow captures only that display, encodes it in H.264 and streams it to the Windows viewer over WebRTC. The viewer sends keyboard and mouse input back to the Mac.
-
-- **Follow window** uses the viewer’s physical pixel dimensions. **Fixed 1080p** keeps the resolution steady. In full screen, move to the bottom edge for the toolbar.
-- The encoder scales the picture proportionally to fit a 3840 × 2160 pixel budget, with a 4096-pixel limit per side. Its target rate follows the monitor and resolution, up to 240 fps. Actual performance depends on the hardware and network.
-- Each device can participate in one extended display session at a time. Closing an individual Mac window leaves the session active. Choose **Stop extended display** to end it. Remaining windows may move back to the main display in different positions.
-
-## Build from source
-
-Use Node.js 24.14.1, npm 11.11.0, Rust 1.99.0 and CMake with Xcode on macOS or MSVC and the Windows SDK on Windows. From the repository root, build the frontend and native binaries and run the tests.
-
-```sh
-npm ci
-npm run -w apps/oink build
-cargo build --workspace --locked
-npm test -w apps/oink
-cargo test --workspace --locked
-npm run licenses:test
-```
-
-These commands leave installation and signing separate. See the [CI workflow](.github/workflows/ci.yml), [packaging entry point](build-support/package.py) and [Mac virtual microphone build](apps/audio-plugin/README.md). The virtual microphone driver requires a signed app with a configured team.
-
-## Origin and license
-
-Meldow is developed and maintained by [musterkill007](https://github.com/musterkill007). Report problems and request features in the [issue tracker](https://github.com/musterkill007/meldow/issues). Report security problems privately as described in the [security policy](https://github.com/musterkill007/meldow/security/policy).
-
-Meldow is a modified version of [Oink](https://github.com/oinkvm/oink), © 2026 Hachiwii and contributors, and preserves its history. It is based on upstream commit `4101114` and has been developed independently since 2026-11-06. Changes include the extended display, the Meldow identity, interface, artwork and packaging, and fixes to input routing, the clipboard and file transfer. Modifications © 2026 musterkill007.
-
-[GPL-3.0-only](LICENSE) and the [additional terms](LICENSE-ADDITIONAL-TERMS.md) apply. When distributing binaries, provide the complete corresponding source, retain the original attribution and notices, and identify modifications and dates. The upstream name may not be used for promotion or endorsement. See [NOTICE](NOTICE), [third-party licenses](THIRD_PARTY_LICENSES.md) and the [component inventory](third-party-licenses.json).
+</details>

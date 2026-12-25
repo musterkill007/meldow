@@ -10,7 +10,17 @@ Meldow is developed and maintained by [musterkill007](https://github.com/musterk
 
 ## Build and test
 
-Set up the tools listed under [Build from source](README.md#build-from-source). Before opening a pull request, run the checks that cover your change from the repository root. On Windows, use `python` in place of `python3`.
+Use Node.js 24.14.1, npm 11.11.0, Rust 1.99.0 and CMake. You’ll also need Xcode on macOS or MSVC and the Windows SDK on Windows. Build from the repository root.
+
+```sh
+npm ci
+npm run -w apps/oink build
+cargo build --workspace --locked
+```
+
+See the [packaging script](build-support/package.py) and [Mac virtual microphone build instructions](apps/audio-plugin/README.md) for platform-specific builds.
+
+Before opening a pull request, run the checks that cover your change from the repository root. On Windows, use `python` in place of `python3`.
 
 ```sh
 npm run -w apps/oink typecheck
