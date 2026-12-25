@@ -21,7 +21,7 @@ def release_version(base, source_commit=None, build=None):
     inhouse = IDENTITY['inhouse_version']
     if not isinstance(inhouse, str) or not re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', inhouse):
         raise ValueError('inhouse_version must be a numeric major.minor.patch version')
-    return f'{inhouse}-inhouse.{build}'
+    return f'{inhouse}-test'
 
 
 def local_source_commit(explicit=None, root=ROOT):

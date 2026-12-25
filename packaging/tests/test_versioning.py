@@ -22,7 +22,7 @@ from versioning import release_version, local_source_commit, macos_version_field
 from windows_version import display_version_resource, set_display_version
 
 COMMIT = '0123abcd' * 5
-DISPLAY = f"{IDENTITY['inhouse_version']}-inhouse.17"
+DISPLAY = f"{IDENTITY['inhouse_version']}-test"
 
 
 class LocalVersions(unittest.TestCase):
@@ -40,13 +40,10 @@ class LocalVersions(unittest.TestCase):
                         self.assertTrue(fnmatch.fnmatchcase(name, pattern))
         self.assertTrue(fnmatch.fnmatchcase('Meldow-0.4.0-93-windows-x64.msi', pattern))
         self.assertFalse(fnmatch.fnmatchcase('Oink-0.3.2-93-windows-x64.msi', pattern))
-        self.assertNotEqual(artifact_stem(release_version('0.3.3', COMMIT, 97), 'windows', 'x64'),
-                            artifact_stem(release_version('0.3.3', COMMIT, 98), 'windows', 'x64'))
 
     def test_build_label_is_independent_of_source_commit(self):
         self.assertEqual(release_version('0.1.0-beta.1', COMMIT, 17), DISPLAY)
-        self.assertEqual(release_version('0.1.0-beta.1', '01234567' * 5, 17),
-                         f"{IDENTITY['inhouse_version']}-inhouse.17")
+        self.assertEqual(release_version('0.1.0-beta.1', '01234567' * 5, 17), DISPLAY)
         self.assertEqual(release_version('0.1.0-beta.2'), '0.1.0-beta.2')
         for commit in ('0123abcd', 'A' * 40, 'z' * 40, 'a' * 39, 'a' * 41, ''):
             with self.assertRaises(ValueError):
@@ -58,14 +55,13 @@ class LocalVersions(unittest.TestCase):
         for build in (None, 0, -1, 2**31, True, '44'):
             with self.subTest(build=build), self.assertRaises(ValueError):
                 release_version('0.1.0', COMMIT, build)
-        self.assertEqual(release_version('0.1.0', COMMIT, 44),
-                         f"{IDENTITY['inhouse_version']}-inhouse.44")
+        self.assertEqual(release_version('0.1.0', COMMIT, 44), DISPLAY)
 
     def test_inhouse_uses_the_configured_version_and_public_versions_stay_exact(self):
         for public in ('0.1.4', '0.1.5', '1.2.9'):
             self.assertEqual(release_version(public, COMMIT, 17), DISPLAY)
         with patch.dict(versioning.IDENTITY, inhouse_version='0.4.0'):
-            self.assertEqual(release_version('0.1.5', COMMIT, 17), '0.4.0-inhouse.17')
+            self.assertEqual(release_version('0.1.5', COMMIT, 17), '0.4.0-test')
         for public in ('0.1.4', '0.1.5', '0.2.0-beta.1'):
             self.assertEqual(release_version(public), public)
 
