@@ -1,13 +1,12 @@
-# Meldow 0.4.5
+# Meldow 0.4.6
 
 Meldow puts the displays of several computers on one canvas, to be used with one keyboard and mouse. A Windows PC can also serve as an extended display of a Mac.
 
-## Changes since 0.4.4
+## Changes since 0.4.5
 
-- Settings has a new section at the end of the sidebar, About. It holds the current version, the update check and the About window, which were the last group of General.
-- Mac: Settings no longer shows Uninstall Meldow, because it could not run in the packages from this page. To remove Meldow, quit it and drag it from the Applications folder to the Trash. Its settings, logs and permissions stay on the Mac.
+- Mac: a file dragged over from Windows no longer gets stuck when the Mac does not know its type, for example `.mkv`, `.srt`, `.apk`, `.msi`, `.bat` or `.ncm`. Such a drag did nothing on the Mac before. Which types were affected depends on the apps installed on the Mac. Pictures, PDF and Office files were not affected.
 
-Meldow 0.4.0 to 0.4.4 offer this version as an update. Install the same version on every computer of a group.
+Meldow 0.4.0 to 0.4.5 offer this version as an update. Install the same version on every computer of a group.
 
 On Windows, 0.4.0 and 0.4.1 still download an update without the proxy and show 0% until it has arrived. When that download does not finish, install the MSI from this page over the installed version.
 

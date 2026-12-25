@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "设置的侧边栏里新增「关于」一栏，当前版本、检查更新和关于 Meldow 都在这里。\nMac：设置里不再显示「卸载 Meldow」，因为它在已发布的安装包里用不了。要移除 Meldow，先退出它，再从「应用程序」拖到废纸篓。",
-    "en": "Settings has a new About section in the sidebar with the current version, the update check and the About window.\nMac: Settings no longer shows Uninstall Meldow, because it could not run in the released packages. To remove Meldow, quit it and drag it from the Applications folder to the Trash."
+    "zh-Hans": "Mac：从 Windows 拖文件过来时，Mac 不认识的文件类型（例如 mkv、srt、apk、ncm）现在也能拖了，以前拖过来没有反应。",
+    "en": "Mac: files of a type the Mac does not know, such as mkv, srt, apk and ncm, can now be dragged over from Windows. Nothing happened before."
   }
 }
