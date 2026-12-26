@@ -502,7 +502,7 @@ fn spawn(target: crate::prelogin_route::Target) -> io::Result<Child> {
             &event_sa,
             1,
             0,
-            wide(&format!(r"Global\Meldow.Input.Stop.{id}")).as_ptr(),
+            wide(&format!(r"Global\MeldowTest.Input.Stop.{id}")).as_ptr(),
         )
     })?;
     // SAFETY: immediately after CreateEvent; fail closed on pre-existing name rather than trust it.

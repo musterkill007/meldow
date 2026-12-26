@@ -38,7 +38,7 @@ inline const wchar_t* failure(int code) {
     case 4: case 5: return L"Meldow's installation has unsafe permissions or redirected files. Repair the protected installation before continuing.";
     case 6: return L"A Meldow installation or update is already in progress, or the package could not be verified. Let it finish, then run Setup again.";
     case 8: return L"Meldow is running. Quit Meldow in every signed-in user session, then run Setup again. Setup could not complete the normal shutdown. No process was force-closed.";
-    case 9: case 10: return L"Meldow Setup could not verify the MeldowInput Windows service. Check the service configuration and try again.";
+    case 9: case 10: return L"Meldow Setup could not verify the MeldowTestInput Windows service. Check the service configuration and try again.";
     case 11: case 12: return L"Meldow Setup could not finish its protected maintenance transaction. Close other installers and try again.";
     default: return L"Meldow Setup could not verify the installation. See the installer log for details.";
     }

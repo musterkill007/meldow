@@ -215,9 +215,9 @@ impl Api {
     }
 }
 static CURRENT: Mutex<Weak<Service>> = Mutex::new(Weak::new());
-// UUIDv5 (DNS, app.meldow.workspace.cloudfiles). Keep the provider identity
+// UUIDv5 (DNS, app.meldow.test.cloudfiles). Keep the provider identity
 // stable across releases and independent of the Explorer display name.
-const PROVIDER_ID: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x77d9f81a_972e_5507_a89e_c420efb319ca);
+const PROVIDER_ID: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0xdbf7d0d6_43a1_583c_8474_8800a0e7405b);
 
 // First launch may precede creation of the cache. Resolve junctions in the
 // existing prefix without creating a directory or opening any user content.
@@ -1578,7 +1578,7 @@ mod tests {
         std::fs::create_dir_all(&workspace.data).unwrap();
         assert_eq!(
             sync_root(&workspace.cache, &profiles).unwrap(),
-            profiles[0].join(r"Meldow Workspace\Cache\CloudFiles")
+            profiles[0].join(r"Meldow Test\Cache\CloudFiles")
         );
         for profile in &profiles {
             for old in [

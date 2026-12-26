@@ -104,8 +104,8 @@ std::shared_ptr<aspl::Driver> createDriver() {
         aspl::DeviceParameters params;
         params.Name = input ? "Meldow Microphone" : "Meldow Microphone Feed";
         params.Manufacturer = "Meldow";
-        params.DeviceUID = input ? "app.meldow.workspace.microphone.input.v1" : "app.meldow.workspace.microphone.feed.v1";
-        params.ModelUID = "app.meldow.workspace.microphone.v1";
+        params.DeviceUID = input ? "app.meldow.test.microphone.input.v1" : "app.meldow.test.microphone.feed.v1";
+        params.ModelUID = "app.meldow.test.microphone.v1";
         params.FirmwareVersion = "v1:" OINK_PLUGIN_VERSION ":" OINK_PLUGIN_GIT_SHA;
         params.SampleRate = Rate;
         params.ChannelCount = 1;
@@ -132,7 +132,7 @@ std::shared_ptr<aspl::Driver> createDriver() {
 }
 }
 extern "C" __attribute__((visibility("default")))
-void* MeldowWorkspaceMicrophoneFactory(CFAllocatorRef, CFUUIDRef type) {
+void* MeldowTestMicrophoneFactory(CFAllocatorRef, CFUUIDRef type) {
     if (!type || !CFEqual(type, kAudioServerPlugInTypeUUID)) return nullptr;
     static auto driver = createDriver();
     return driver->GetReference();

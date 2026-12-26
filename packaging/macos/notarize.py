@@ -25,7 +25,7 @@ def main():
     p.add_argument('--profile', default=os.environ.get('NOTARY_PROFILE'), required=not bool(os.environ.get('NOTARY_PROFILE')))
     p.add_argument('--keychain', type=Path)
     p.add_argument('--timeout', type=int, default=300)
-    p.add_argument('--tool-cache', type=Path, default=Path.home() / '.cache/meldow-workspace-build')
+    p.add_argument('--tool-cache', type=Path, default=Path.home() / '.cache/meldow-test-build')
     args = p.parse_args()
     directory = args.directory.resolve()
     record = json.loads((directory / 'release.json').read_text())

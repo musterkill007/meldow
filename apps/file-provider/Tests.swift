@@ -604,7 +604,7 @@ struct Tests {
             precondition(ProviderRemovalAction(rawValue: other) == nil)
         }
         let current = NSFileProviderDomain(identifier: .init(providerDomain), displayName: "Meldow")
-        precondition(providerDomain == "meldow-workspace-files", "upgrade must preserve the existing domain identity")
+        precondition(providerDomain == "meldow-test-files", "upgrade must preserve the existing domain identity")
         let previousID = providerDomain + "-links"
         let previous = NSFileProviderDomain(identifier: .init(previousID), displayName: "Oink")
         let unrelated = NSFileProviderDomain(identifier: .init("unrelated-domain"), displayName: "Oink")

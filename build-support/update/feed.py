@@ -20,7 +20,7 @@ import unicodedata
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-PRODUCT = 'app.meldow.workspace'
+PRODUCT = 'app.meldow.test'
 MAX_FEED = 1024 * 1024
 MAX_PACKAGE = 512 * 1024 * 1024
 MAX_NOTES = 16 * 1024

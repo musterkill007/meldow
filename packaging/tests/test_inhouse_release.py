@@ -31,7 +31,7 @@ class InhouseRelease(unittest.TestCase):
         self.windows = self.root / 'windows' / TREE / 'windows-x64'
         self.mac.mkdir()
         self.windows.mkdir(parents=True)
-        self.common = dict(product='Meldow', version=VERSION, build=BUILD, source_commit=COMMIT,
+        self.common = dict(product='Meldow Test', version=VERSION, build=BUILD, source_commit=COMMIT,
                            source_tree_sha256=TREE)
         self.write_mac()
         self.write_windows()
@@ -136,7 +136,7 @@ class InhouseRelease(unittest.TestCase):
         sums = (output / 'SHA256SUMS').read_text(encoding='ascii').splitlines()
         self.assertEqual(sorted(sums), sorted(f'{digest(output / name)}  {name}' for name in names))
         text = (output / 'notes.md').read_text(encoding='utf-8')
-        self.assertTrue(text.startswith(f'# Meldow {VERSION}\n'))
+        self.assertTrue(text.startswith(f'# Meldow Test {VERSION}\n'))
         self.assertTrue(text.endswith('## English\n\nInstructions.\n'))
         for expected in (COMMIT, CERTIFICATE, *names, *(line[:64] for line in sums)):
             self.assertIn(expected, text)
@@ -191,7 +191,7 @@ class InhouseRelease(unittest.TestCase):
         instructions = (ROOT / '.github/inhouse-release-notes.txt').read_text(encoding='utf-8')
         for heading in ('## English', '## 简体中文'):
             self.assertIn(heading, instructions)
-        self.assertEqual(instructions.count('xattr -dr com.apple.quarantine /Applications/Meldow.app'), 2)
+        self.assertEqual(instructions.count('xattr -dr com.apple.quarantine "/Applications/Meldow Test.app"'), 2)
 
 
 if __name__ == '__main__':

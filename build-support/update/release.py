@@ -39,7 +39,7 @@ def sign_package(config, folder, output):
     # Published preparation binds this exact artifact to its tag/source tree.
     # Optional native verification runs before this signing environment.
     record = feed.loads((folder / 'release.json').read_bytes().removeprefix(b'\xef\xbb\xbf'))
-    feed.require(record['schema'] == 1 and record['product'] == 'Meldow' and
+    feed.require(record['schema'] == 1 and record['product'] == 'Meldow Test' and
                  record['source_tree_sha256'] == source and record['architecture'] == 'x64' and
                  record['signing'] in ('unsigned', 'signpath-approved-authenticode-verified') and
                  not record.get('update_test_feed') and

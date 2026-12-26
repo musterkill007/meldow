@@ -276,7 +276,7 @@ pub struct AppVersion {
 impl AppVersion {
     pub fn release(self) -> String {
         format!(
-            "app.meldow.workspace@{}.{}.{}+{}",
+            "app.meldow.test@{}.{}.{}+{}",
             self.major, self.minor, self.patch, self.build
         )
     }

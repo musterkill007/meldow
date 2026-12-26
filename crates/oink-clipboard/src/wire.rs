@@ -1102,7 +1102,7 @@ mod tests {
         for (platform, local, previous) in [
             (
                 ClipPlatform::Mac,
-                "app.meldow.workspace.private",
+                "app.meldow.test.private",
                 "com.hachiwii.oink.private",
             ),
             (ClipPlatform::Windows, "Meldow.Native", "oINk.Native"),

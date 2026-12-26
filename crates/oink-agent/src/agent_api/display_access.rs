@@ -9,7 +9,7 @@ use crate::{
 use oink_foundation::{DeviceId, GroupId};
 
 fn scope(group: GroupId, source: &MemberInfo, viewer: &MemberInfo) -> String {
-    let mut hash = blake3::Hasher::new_derive_key("app.meldow.workspace/display-request/1");
+    let mut hash = blake3::Hasher::new_derive_key("app.meldow.test/display-request/1");
     hash.update(&group.0);
     for member in [source, viewer] {
         hash.update(&member.device.0);

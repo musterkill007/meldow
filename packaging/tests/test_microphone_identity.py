@@ -16,16 +16,16 @@ SPEC = importlib.util.spec_from_file_location('mic_content', ROOT / 'packaging/m
 CONTENT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CONTENT)
 TEAM = 'ABCDE12345'
-DRIVER = 'MeldowWorkspaceMicrophone.driver'
-IDENTIFIER = 'app.meldow.workspace.microphone.driver'
-OTHERS = ['AcrossMicrophone.driver', 'OinkMicrophone.driver', 'MeldowMicrophone.driver', 'OtherVendor.driver']
+DRIVER = 'MeldowTestMicrophone.driver'
+IDENTIFIER = 'app.meldow.test.microphone.driver'
+OTHERS = ['AcrossMicrophone.driver', 'OinkMicrophone.driver', 'MeldowWorkspaceMicrophone.driver', 'OtherVendor.driver']
 
 
 @patch.dict(os.environ, {'MELDOW_APPLE_TEAM_ID': TEAM})
 class MicrophoneIdentity(unittest.TestCase):
     def test_package_requires_meldow_identity_and_provenance(self):
         with tempfile.TemporaryDirectory() as directory:
-            app = Path(directory) / 'Meldow.app'
+            app = Path(directory) / 'Meldow Test.app'
             payload = app / 'Contents/Resources/AudioPlugin'
             plugin = payload / DRIVER
             (plugin / 'Contents').mkdir(parents=True)
@@ -87,8 +87,8 @@ class MicrophoneIdentity(unittest.TestCase):
         self.assertIn(guard, text)
         text = text.replace(guard, ': # No privilege is used in this fixture.')
         text = text.replace('export PATH=/usr/bin:/bin:/usr/sbin:/sbin', 'export PATH="'+str(commands)+':/usr/bin:/bin"')
-        text = text.replace('/Library/Audio/Plug-Ins/HAL', str(hal)).replace('/Library/Application Support/Meldow Workspace/AudioPluginBackups', str(backups))
-        text = text.replace('/private/var/run/meldow-workspace-microphone-progress', str(root / 'progress'))
+        text = text.replace('/Library/Audio/Plug-Ins/HAL', str(hal)).replace('/Library/Application Support/Meldow Test/AudioPluginBackups', str(backups))
+        text = text.replace('/private/var/run/meldow-test-microphone-progress', str(root / 'progress'))
         self.assertNotIn('/Library/', text)
         self.assertNotIn('/private/var/run/', text)
         self.assertIn(f'export PATH="{commands}:/usr/bin:/bin"', text)

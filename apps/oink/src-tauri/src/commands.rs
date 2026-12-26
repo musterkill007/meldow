@@ -33,7 +33,7 @@ pub async fn read_attribution(app: AppHandle, path: String) -> Result<String, Sh
     #[cfg(target_os = "macos")]
     let root = {
         let exe = std::env::current_exe().map_err(|_| ShellError::AttributionUnavailable)?;
-        // The UI is Contents/Helpers/Meldow.app/Contents/MacOS/meldow.
+        // The UI is Contents/Helpers/Meldow Test.app/Contents/MacOS/meldow.
         // Attribution is shared once in the outer application's Resources.
         exe.ancestors()
             .nth(5)

@@ -11,7 +11,7 @@ SPEC.loader.exec_module(B)
 
 def tables(extra=''):
     result = {
-        'Directory': [['INSTALLFOLDER', 'ProgramFiles64Folder', 'Meldow Workspace'],
+        'Directory': [['INSTALLFOLDER', 'ProgramFiles64Folder', 'Meldow Test'],
                       ['Audio', 'INSTALLFOLDER', 'AUDIO~1|AudioPlugin'],
                       ['Licenses', 'INSTALLFOLDER', 'licenses'],
                       ['Text', 'Licenses', 'texts']],

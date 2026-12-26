@@ -101,7 +101,7 @@ class FeedTests(unittest.TestCase):
         self.state = Path(self.temp.name)
 
     def payload(self, sequence=1, channel='stable'):
-        return {'schema': 1, 'product': 'app.meldow.workspace', 'keyEpoch': EPOCH['epoch'],
+        return {'schema': 1, 'product': 'app.meldow.test', 'keyEpoch': EPOCH['epoch'],
                 'channel': channel, 'sequence': sequence, 'generatedAt': feed.iso(NOW),
                 'expiresAt': feed.iso(NOW + 30*86400), 'releases': []}
 
@@ -218,7 +218,7 @@ class PublicationTests(FeedTests):
         folder.mkdir()
         raw = b'ONLY A TEST MSI PAYLOAD; NOT EXECUTABLE'
         artifact = {'name': 'Meldow-1.0.0-windows-x64.msi', 'size': len(raw), 'sha256': feed.digest(raw)}
-        record = {'schema': 1, 'product': 'Meldow', 'source_tree_sha256': 'a'*64, 'architecture': 'x64',
+        record = {'schema': 1, 'product': 'Meldow Test', 'source_tree_sha256': 'a'*64, 'architecture': 'x64',
                   'signing': 'signpath-approved-authenticode-verified', 'updater_included': True,
                   'collector_included': True, 'build': 2, 'protocol_baseline': 1, 'artifacts': [artifact],
                   'version': '1.0.0', 'minimumWindowsBuild': 19045}

@@ -87,7 +87,7 @@ class PublicRelease(unittest.TestCase):
         name = 'Meldow-0.1.0-' + ('macos-arm64.zip' if platform == 'macos' else 'windows-x64.msi')
         f = path / name; f.write_bytes(platform.encode())
         file = dict(name=name,size=f.stat().st_size,sha256=digest(f))
-        record = dict(product='Meldow', version='0.1.0', build=28, source_commit=None, source_tree_sha256=TREE)
+        record = dict(product='Meldow Test', version='0.1.0', build=28, source_commit=None, source_tree_sha256=TREE)
         if platform == 'macos':
             record.update(distribution='public', signing='self-signed', notarized=False, archive=file,
                           signing_certificate_sha1=R.IDENTITY['macos']['signing_certificate_sha1'])

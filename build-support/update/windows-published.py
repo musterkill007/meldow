@@ -34,7 +34,7 @@ def prepare(config, output):
         return raw
     combined = feed.loads(asset('release.json', feed.MAX_FEED))
     record = combined['platforms']['windows']
-    feed.require(combined['schema'] == 1 and combined['product'] == 'Meldow' and
+    feed.require(combined['schema'] == 1 and combined['product'] == 'Meldow Test' and
                  record.get('product') == combined['product'] and not record.get('update_test_feed') and
                  tag == 'v' + combined['version'] and
                  all(record[k] == combined[k] for k in ('build', 'version', 'built_commit', 'source_tree_sha256')) and

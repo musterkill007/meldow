@@ -67,15 +67,15 @@ def cleanup_identity(identity):
     # These constants are the roots of elevated recursive deletion. Keep the
     # approved namespaces fixed even if a future merge restores upstream paths.
     win = identity['windows']
-    if (identity['data_directory'] != 'Meldow Workspace' or win['install_directory'] != 'Meldow Workspace' or
-            win['registry_key'] != r'Software\MeldowWorkspace'):
+    if (identity['data_directory'] != 'Meldow Test' or win['install_directory'] != 'Meldow Test' or
+            win['registry_key'] != r'Software\MeldowTest'):
         raise ValueError('Unexpected Meldow cleanup namespace')
     return {'DATA_DIRECTORY': identity['data_directory'], 'INSTALL_DIR': win['install_directory'],
             'REGISTRY_LEAF': win['registry_key'].split('\\')[1]}
 
 
 def write_license_rtf(path):
-    text = ('Meldow is an independently modified version of Oink (https://github.com/oinkvm/oink).\n'
+    text = ('Meldow Test is an independently modified version of Oink (https://github.com/oinkvm/oink).\n'
             'Original work copyright (c) 2026 Hachiwii. Modifications copyright (c) 2026 musterkill007. '
             'Changes since 2026-11-06 include the extended display, product identity, installer and '
             'multi-device workspace. See NOTICE for attribution.\n\n'

@@ -400,7 +400,7 @@ pub fn run_service() -> u8 {
             {
                 Ok(_) => 0,
                 Err(error) => {
-                    tracing::error!(%error, "MeldowInput UIAccess backend launch failed");
+                    tracing::error!(%error, "MeldowTestInput UIAccess backend launch failed");
                     1
                 }
             };

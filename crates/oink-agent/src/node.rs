@@ -36,7 +36,7 @@ pub enum Profile {
     #[default]
     User,
     /// Windows before anyone signs in (SYSTEM on the logon desktop, started by
-    /// MeldowInput): network, routing, displays, input capture and injection only.
+    /// MeldowTestInput): network, routing, displays, input capture and injection only.
     /// No clipboard, drag and drop, Cloud Files, audio, local IPC, tray, reports,
     /// native surfaces or pairing; it uses only an identity exported by its owner.
     Prelogin,
@@ -109,7 +109,7 @@ impl NodeOptions {
         #[cfg(windows)]
         anyhow::ensure!(
             oink_winsvc::backend::uiaccess()?,
-            "Windows 后台需要 MeldowInput 系统服务提供 UIAccess；请通过已安装的 Meldow 打开"
+            "Windows 后台需要 MeldowTestInput 系统服务提供 UIAccess；请通过已安装的 Meldow 打开"
         );
         let input = oink_input::platform_backend().map_err(|e| anyhow::anyhow!("输入 backend：{e}"))?;
         let display = oink_display::platform_backend().map_err(|e| anyhow::anyhow!("显示器 backend：{e}"))?;

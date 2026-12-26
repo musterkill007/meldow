@@ -23,11 +23,11 @@ function FakeRegistry($store, $prefix = '', $options = [Microsoft.Win32.Registry
     return $root
 }
 $store=@{}
-$path='SOFTWARE\MeldowWorkspace\MicrophoneRestartRequired'
+$path='SOFTWARE\MeldowTest\MicrophoneRestartRequired'
 $first=FakeRegistry $store
 MarkRestartRequired 'install' $first
 if (!$first.Disposed -or $store[$path].Options -ne [Microsoft.Win32.RegistryOptions]::Volatile -or $store[$path].Values.Required -ne 1) { throw 'Marker must be volatile and handles disposed' }
-if ($store['SOFTWARE\MeldowWorkspace'].Options -ne [Microsoft.Win32.RegistryOptions]::None) { throw 'Parent must be durable' }
+if ($store['SOFTWARE\MeldowTest'].Options -ne [Microsoft.Win32.RegistryOptions]::None) { throw 'Parent must be durable' }
 if ($store[$path].Values.LastOperation -ne 'install') { throw 'Successful install was not recorded' }
 # A new application process does not erase machine state.
 $second=FakeRegistry $store
@@ -47,4 +47,4 @@ $afterBoot=FakeRegistry $store
 if ($afterBoot.Store.ContainsKey($path)) { throw 'Last operation survived simulated Windows restart' }
 Write-Output 'volatile marker and last-operation fake-registry lifecycle passed'
 
-if (!$store.ContainsKey('SOFTWARE\MeldowWorkspace')) { throw 'Windows restart must retain durable parent' }
+if (!$store.ContainsKey('SOFTWARE\MeldowTest')) { throw 'Windows restart must retain durable parent' }

@@ -231,7 +231,7 @@ fn deliver_ui(event: ApiEvent) -> std::io::Result<()> {
         .parent()
         .and_then(std::path::Path::parent)
         .ok_or_else(|| std::io::Error::other("application Contents unavailable"))?;
-    let helper = contents.join("Helpers/Meldow.app");
+    let helper = contents.join("Helpers/Meldow Test.app");
     if running {
         if opens_window(&event) {
             // A resident helper needs a LaunchServices activation request as
@@ -444,7 +444,7 @@ mod startup_tests {
     #[test]
     fn only_panel_launches_suppress_launchservices_activation() {
         let dir = tempfile::tempdir().unwrap();
-        let helper = dir.path().join("Meldow.app");
+        let helper = dir.path().join("Meldow Test.app");
         for foreground in [false, true] {
             let command = ui_launch_command(&helper, dir.path(), foreground, true);
             assert_eq!(command.get_program(), "/usr/bin/open");
@@ -461,7 +461,7 @@ mod startup_tests {
     #[test]
     fn reopening_a_resident_helper_uses_launchservices_without_creating_another_instance() {
         let dir = tempfile::tempdir().unwrap();
-        let helper = dir.path().join("Meldow.app");
+        let helper = dir.path().join("Meldow Test.app");
         let command = ui_launch_command(&helper, dir.path(), true, false);
         let args: Vec<_> = command.get_args().collect();
         assert!(args.contains(&helper.as_os_str()));

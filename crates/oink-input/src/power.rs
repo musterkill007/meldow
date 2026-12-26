@@ -91,12 +91,12 @@ mod tests {
     #[test]
     fn power_ownership_includes_the_meldow_backend_and_session_roles() {
         for path in [
-            "/Applications/Meldow.app/Contents/MacOS/meldow-backend",
-            "/Applications/Meldow.app/Contents/MacOS/meldow",
+            "/Applications/Meldow Test.app/Contents/MacOS/meldow-backend",
+            "/Applications/Meldow Test.app/Contents/MacOS/meldow",
             "/app/meldow-agent",
-            r"C:\Program Files\Meldow Workspace\MELDOW.EXE",
-            r"C:\Program Files\Meldow Workspace\meldow-service.exe",
-            r"C:\Program Files\Meldow Workspace\meldow-agent.exe",
+            r"C:\Program Files\Meldow Test\MELDOW.EXE",
+            r"C:\Program Files\Meldow Test\meldow-service.exe",
+            r"C:\Program Files\Meldow Test\meldow-agent.exe",
         ] {
             assert!(oink_image(path), "{path}");
         }
@@ -116,7 +116,7 @@ mod tests {
             |pid| {
                 Some(
                     match pid {
-                        1 | 2 => "/app/Meldow.app/Contents/MacOS/meldow-backend",
+                        1 | 2 => "/app/Meldow Test.app/Contents/MacOS/meldow-backend",
                         3 => "/system/WindowServer",
                         4 => "/system/coreaudiod",
                         _ => "/app/Player",

@@ -15,7 +15,7 @@ mod dnssd;
 
 mod advert;
 pub use advert::{Advert, ProtocolOffer};
-pub(crate) const SERVICE_TYPE: &str = "_meldow._udp";
+pub(crate) const SERVICE_TYPE: &str = "_meldow-test._udp";
 use oink_protocol::v1::{
     self, Message, RawValue, dto,
     schema::{WireDto, WireValue},

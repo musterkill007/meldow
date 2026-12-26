@@ -117,7 +117,7 @@ def main():
         archive = package / record['archive']['name']
         with tempfile.TemporaryDirectory(suffix='.noindex') as tmp:
             subprocess.run(['ditto', '-x', '-k', str(archive), tmp], check=True)
-            app = Path(tmp) / 'Meldow.app'
+            app = Path(tmp) / 'Meldow Test.app'
             mac_status(app, configured)
             cli = app / 'Contents/MacOS/meldow-agent'
             with tempfile.TemporaryDirectory() as home:

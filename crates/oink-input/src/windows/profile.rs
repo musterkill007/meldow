@@ -1,7 +1,7 @@
 //! Which desktop this Windows backend captures on, and what it may create there.
 //!
 //! The user backend (UIAccess, interactive user) captures on `Default`. The
-//! pre-login backend (SYSTEM, started by MeldowInput on `winsta0\Winlogon`) captures
+//! pre-login backend (SYSTEM, started by MeldowTestInput on `winsta0\Winlogon`) captures
 //! on the logon desktop. It creates no visible window there (only message-only
 //! and never-shown windows), so the cursor is parked visibly instead of covered,
 //! and the foreground-capture windows are not used. It also

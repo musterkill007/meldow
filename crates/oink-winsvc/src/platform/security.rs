@@ -23,7 +23,7 @@ pub(super) fn install_dir() -> io::Result<PathBuf> {
         }
         let path = PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(raw, n)));
         CoTaskMemFree(raw.cast());
-        Ok(path.join("Meldow Workspace"))
+        Ok(path.join("Meldow Test"))
     }
 }
 pub(super) fn sid_bytes(token: HANDLE) -> io::Result<Vec<u8>> {
@@ -503,7 +503,7 @@ mod installation_tests {
 
     #[test]
     fn ordinary_installations_skip_protected_verification() {
-        let dir = Path::new(r"C:\Program Files\Meldow Workspace");
+        let dir = Path::new(r"C:\Program Files\Meldow Test");
         for path in [
             r"C:\Users\tester\Meldow\Meldow.exe",
             r"C:\build\meldow-agent.exe",
@@ -518,10 +518,10 @@ mod installation_tests {
 
     #[test]
     fn protected_location_requires_verification_even_with_different_case() {
-        let dir = Path::new(r"C:\Program Files\Meldow Workspace");
+        let dir = Path::new(r"C:\Program Files\Meldow Test");
         for path in [
-            r"C:\Program Files\Meldow Workspace\meldow.exe",
-            r"c:\program files\meldow workspace\MELDOW-AGENT.EXE",
+            r"C:\Program Files\Meldow Test\meldow.exe",
+            r"c:\program files\meldow test\MELDOW-AGENT.EXE",
         ] {
             assert!(client_installation_at(Path::new(path), dir, |_| Ok(())).unwrap());
             assert_eq!(

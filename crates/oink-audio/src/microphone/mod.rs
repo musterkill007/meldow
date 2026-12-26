@@ -47,8 +47,8 @@ pub use windows::{DemandMonitor, WorkerApartment};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const FRAMES_PER_BLOCK: usize = 240;
-pub const MAC_INPUT_UID: &str = "app.meldow.workspace.microphone.input.v1";
-pub const MAC_FEED_UID: &str = "app.meldow.workspace.microphone.feed.v1";
+pub const MAC_INPUT_UID: &str = "app.meldow.test.microphone.input.v1";
+pub const MAC_FEED_UID: &str = "app.meldow.test.microphone.feed.v1";
 
 // Reject known forwarding sources to prevent feedback, but never take over
 // another product's device or change a default pointing at it.

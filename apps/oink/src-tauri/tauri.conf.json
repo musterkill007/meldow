@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Meldow",
+  "productName": "Meldow Test",
   "version": "0.4.8",
-  "identifier": "app.meldow.workspace.ui",
+  "identifier": "app.meldow.test.ui",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1440",

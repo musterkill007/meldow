@@ -12,7 +12,7 @@ void oink_request_local_network(void) {
     dispatch_async(queue, ^{
         const uint64_t requested = ++generation;
         if (browser) nw_browser_cancel(browser);
-        nw_browse_descriptor_t descriptor = nw_browse_descriptor_create_bonjour_service("_meldow._udp", "local.");
+        nw_browse_descriptor_t descriptor = nw_browse_descriptor_create_bonjour_service("_meldow-test._udp", "local.");
         browser = nw_browser_create(descriptor, nw_parameters_create_secure_udp(NW_PARAMETERS_DISABLE_PROTOCOL, NW_PARAMETERS_DEFAULT_CONFIGURATION));
         nw_browser_set_queue(browser, queue);
         nw_browser_set_state_changed_handler(browser, ^(nw_browser_state_t state, nw_error_t error) {

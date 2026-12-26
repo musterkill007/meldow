@@ -741,7 +741,7 @@ fn run(
                 return;
             }
         };
-        let class = w!("MeldowInputWindow");
+        let class = w!("MeldowTestInputWindow");
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(wnd_proc),

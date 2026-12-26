@@ -35,10 +35,10 @@ class LocalVersions(unittest.TestCase):
             for platform, arch, extensions in [('windows', 'x64', ['msi']), ('macos', 'arm64', ['dmg', 'zip'])]:
                 for ext in extensions:
                     name = f'{artifact_stem(version, platform, arch)}.{ext}'
-                    self.assertEqual(name, f'Meldow-{version}-{platform}-{arch}.{ext}')
+                    self.assertEqual(name, f'Meldow-Test-{version}-{platform}-{arch}.{ext}')
                     if platform == 'windows':
                         self.assertTrue(fnmatch.fnmatchcase(name, pattern))
-        self.assertTrue(fnmatch.fnmatchcase('Meldow-0.4.0-93-windows-x64.msi', pattern))
+        self.assertTrue(fnmatch.fnmatchcase('Meldow-Test-0.4.0-93-windows-x64.msi', pattern))
         self.assertFalse(fnmatch.fnmatchcase('Oink-0.3.2-93-windows-x64.msi', pattern))
 
     def test_build_label_is_independent_of_source_commit(self):

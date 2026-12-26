@@ -61,10 +61,10 @@ fn prepare<E>(mut run: impl FnMut(Step) -> Result<(), E>) -> Result<(), E> {
 
 fn installed_bundle(exe: &Path) -> Option<PathBuf> {
     // The earlier Electron app has the same outer bundle name.
-    let bundle = Path::new("/Applications/Meldow.app");
+    let bundle = Path::new("/Applications/Meldow Test.app");
     matches!(
         exe.strip_prefix(bundle).ok()?.to_str()?,
-        "Contents/Helpers/Meldow.app/Contents/MacOS/meldow" | "Contents/MacOS/meldow-backend"
+        "Contents/Helpers/Meldow Test.app/Contents/MacOS/meldow" | "Contents/MacOS/meldow-backend"
     )
     .then(|| bundle.into())
 }
@@ -363,12 +363,12 @@ mod tests {
     #[test]
     fn only_the_running_installed_outer_bundle_is_eligible() {
         for path in [
-            "/Applications/Meldow.app/Contents/Helpers/Meldow.app/Contents/MacOS/meldow",
-            "/Applications/Meldow.app/Contents/MacOS/meldow-backend",
+            "/Applications/Meldow Test.app/Contents/Helpers/Meldow Test.app/Contents/MacOS/meldow",
+            "/Applications/Meldow Test.app/Contents/MacOS/meldow-backend",
         ] {
             assert_eq!(
                 installed_bundle(Path::new(path)),
-                Some(PathBuf::from("/Applications/Meldow.app")),
+                Some(PathBuf::from("/Applications/Meldow Test.app")),
                 "{path}"
             );
         }
@@ -376,13 +376,13 @@ mod tests {
             "/Applications/Oink.app/Contents/Helpers/Oink.app/Contents/MacOS/oink",
             "/Applications/Oink.app/Contents/MacOS/oink-backend",
             "/Applications/Across.app/Contents/MacOS/oink",
-            "/Applications/Meldow.app/Contents/MacOS/Meldow",
-            "/Applications/Meldow.app/Contents/MacOS/meldow",
-            "/Applications/Meldow.app/Contents/MacOS/meldow-file-provider",
-            "/Applications/Meldow.app/Contents/Helpers/Oink.app/Contents/MacOS/meldow",
-            "/Applications/Meldow.app/Contents/Helpers/Meldow.app/Contents/MacOS/other",
-            "/Applications/Meldow.app/Contents/Helpers/../MacOS/meldow-backend",
-            "/tmp/Meldow.app/Contents/MacOS/meldow-backend",
+            "/Applications/Meldow Test.app/Contents/MacOS/Meldow",
+            "/Applications/Meldow Test.app/Contents/MacOS/meldow",
+            "/Applications/Meldow Test.app/Contents/MacOS/meldow-file-provider",
+            "/Applications/Meldow Test.app/Contents/Helpers/Oink.app/Contents/MacOS/meldow",
+            "/Applications/Meldow Test.app/Contents/Helpers/Meldow Test.app/Contents/MacOS/other",
+            "/Applications/Meldow Test.app/Contents/Helpers/../MacOS/meldow-backend",
+            "/tmp/Meldow Test.app/Contents/MacOS/meldow-backend",
             "/tmp/target/debug/meldow",
         ] {
             assert!(installed_bundle(Path::new(path)).is_none(), "{path}");
@@ -395,10 +395,10 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().canonicalize().unwrap();
         let support = home.join("Library/Application Support");
-        for name in ["Meldow Workspace", "Meldow", "Oink", "sandbox.noindex"] {
+        for name in ["Meldow Test", "Meldow", "Oink", "sandbox.noindex"] {
             let data = support.join(name);
             std::fs::create_dir_all(&data).unwrap();
-            assert_eq!(installed_data_root(&home, &data), name == "Meldow Workspace", "{name}");
+            assert_eq!(installed_data_root(&home, &data), name == "Meldow Test", "{name}");
         }
     }
 
@@ -413,7 +413,7 @@ mod tests {
         std::fs::create_dir(&original).unwrap();
         let helper = original.join("helper");
         std::fs::write(&helper, []).unwrap();
-        let redirected = root.join("Meldow Workspace");
+        let redirected = root.join("Meldow Test");
         symlink(&original, &redirected).unwrap();
         symlink(&helper, root.join("meldow-file-provider")).unwrap();
         assert!(is_direct_path(&helper));

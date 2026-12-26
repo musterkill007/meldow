@@ -2,7 +2,7 @@
 //! login and its identity snapshot export, and the SYSTEM pre-login entry.
 //!
 //! - Launch at login has two layers ([`oink_autostart::set_enabled`]). The machine
-//!   layer here talks to `MeldowInput` over this session's launch pipe; claiming
+//!   layer here talks to `MeldowTestInput` over this session's launch pipe; claiming
 //!   the identity runs the installed CLI through UAC.
 //! - While this user owns the machine identity, the backend exports `device.key`,
 //!   the group state and the routing records to the service after group changes,

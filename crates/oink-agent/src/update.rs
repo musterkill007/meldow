@@ -844,7 +844,7 @@ mod tests {
             }
         }
         let directory = tempfile::tempdir().unwrap();
-        let parent = directory.path().join("Meldow.app/Contents/MacOS");
+        let parent = directory.path().join("Meldow Test.app/Contents/MacOS");
         std::fs::create_dir_all(&parent).unwrap();
         let parent = parent.canonicalize().unwrap();
         let image = parent.join("meldow-agent");

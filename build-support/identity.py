@@ -20,7 +20,7 @@ def macos_team_id():
 
 def artifact_stem(version, platform, arch):
     """Public URLs use display versions; numeric builds stay in package metadata."""
-    return f"{IDENTITY['name']}-{version}-{platform}-{arch}"
+    return f"{IDENTITY['name'].replace(' ', '-')}-{version}-{platform}-{arch}"
 
 
 def windows_product_version(build):
@@ -37,7 +37,7 @@ def signpath_configuration():
         return ET.SubElement(parent, '{' + ns + '}' + tag, attrs)
     root = ET.Element('{' + ns + '}artifact-configuration')
     archive = child(root, 'zip-file')
-    installer = child(archive, 'msi-file', path=f"{IDENTITY['name']}-*-windows-x64.msi")
+    installer = child(archive, 'msi-file', path=f"{IDENTITY['name'].replace(' ', '-')}-*-windows-x64.msi")
     directory = child(installer, 'directory', path=f"application/{IDENTITY['windows']['install_directory']}")
     for role in ['ui', 'agent', 'service', 'update_worker', 'crash_collector']:
         child(child(directory, 'pe-file', path=IDENTITY['binaries'][role] + '.exe'), 'authenticode-sign')

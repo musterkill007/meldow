@@ -8,14 +8,14 @@ umask 022
 [[ "${OINK_MIC_INSTALL_VERIFIED:-}" == 1 ]] || { echo 'Run through privileged-bootstrap.sh.' >&2; exit 2; }
 team='@MELDOW_APPLE_TEAM_ID@'
 [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || exit 2
-identifier=app.meldow.workspace.microphone.driver
-destination=/Library/Audio/Plug-Ins/HAL/MeldowWorkspaceMicrophone.driver
-backup_root='/Library/Application Support/Meldow Workspace/AudioPluginBackups'
+identifier=app.meldow.test.microphone.driver
+destination=/Library/Audio/Plug-Ins/HAL/MeldowTestMicrophone.driver
+backup_root='/Library/Application Support/Meldow Test/AudioPluginBackups'
 # Display-only progress: fixed root-owned directory, random token, atomic receipt.
 progress() {
   case "$1" in verify|copy_plugin|remove_plugin|restart_audio|finish) ;; *) return 2 ;; esac
   [[ "${OINK_MIC_OPERATION_TOKEN:-}" =~ ^[a-f0-9]{32}$ ]] || return 0
-  local directory=/private/var/run/meldow-workspace-microphone-progress
+  local directory=/private/var/run/meldow-test-microphone-progress
   [[ ! -L "$directory" ]] || return 2
   if [[ ! -d "$directory" ]]; then /bin/mkdir -m 755 "$directory"; fi
   [[ "$(/usr/bin/stat -f '%u:%Lp' "$directory")" == 0:755 ]] || return 2
@@ -37,7 +37,7 @@ mode="${1:-}"
 progress verify
 case "$mode" in
   install)
-    source_bundle="${2:?Specify the built MeldowWorkspaceMicrophone.driver}"
+    source_bundle="${2:?Specify the built MeldowTestMicrophone.driver}"
     verify_driver "$source_bundle"
     ;;
   uninstall) ;;
@@ -55,17 +55,17 @@ elif [[ "$mode" == uninstall ]]; then
 fi
 if [[ "$mode" == install ]]; then
   progress copy_plugin
-  staging="$(mktemp -d /Library/Audio/Plug-Ins/HAL/.meldow-workspace-mic-XXXXXX)"
+  staging="$(mktemp -d /Library/Audio/Plug-Ins/HAL/.meldow-test-mic-XXXXXX)"
   trap 'rm -rf "$staging"' EXIT
-  ditto "$source_bundle" "$staging/MeldowWorkspaceMicrophone.driver"
-  chown -R root:wheel "$staging/MeldowWorkspaceMicrophone.driver"
+  ditto "$source_bundle" "$staging/MeldowTestMicrophone.driver"
+  chown -R root:wheel "$staging/MeldowTestMicrophone.driver"
   # coreaudiod reads the plugin as _coreaudiod. Set the modes explicitly: the
   # bootstrap clones its snapshot with cp under umask 077, so the copied
   # directories are 0700 and ditto would carry that into the HAL folder.
-  chmod -R u=rwX,go=rX "$staging/MeldowWorkspaceMicrophone.driver"
-  verify_driver "$staging/MeldowWorkspaceMicrophone.driver"
+  chmod -R u=rwX,go=rX "$staging/MeldowTestMicrophone.driver"
+  verify_driver "$staging/MeldowTestMicrophone.driver"
   rm -rf "$destination"
-  mv "$staging/MeldowWorkspaceMicrophone.driver" "$destination"
+  mv "$staging/MeldowTestMicrophone.driver" "$destination"
 else
   progress remove_plugin
   rm -rf "$destination"

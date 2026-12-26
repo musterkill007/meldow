@@ -9,7 +9,7 @@ use windows_sys::Win32::{
 };
 
 fn name(id: u32) -> Vec<u16> {
-    wide(&format!(r"\\.\pipe\Meldow.Backend.v1.{id}"))
+    wide(&format!(r"\\.\pipe\MeldowTest.Backend.v1.{id}"))
 }
 
 pub fn uiaccess() -> io::Result<bool> {
@@ -132,7 +132,7 @@ fn request(data_dir: &Path, directory: &Path, reopen: bool) -> io::Result<Starte
             // SAFETY: the verified SYSTEM broker duplicated this owned handle
             // into the requesting process before replying on this exact pipe.
             let process = Handle::new(process_handle as usize as HANDLE)?;
-            tracing::info!(pid, reopen, "MeldowInput backend entry created");
+            tracing::info!(pid, reopen, "MeldowTestInput backend entry created");
             Ok(StartedProcess { process, pid })
         }
         BackendLaunch::Failed { error } => Err(io::Error::other(error)),
@@ -140,7 +140,7 @@ fn request(data_dir: &Path, directory: &Path, reopen: bool) -> io::Result<Starte
     }
 }
 /// One request/reply on this session's launch pipe, after verifying the
-/// installed MeldowInput service as its server. Never replayed.
+/// installed MeldowTestInput service as its server. Never replayed.
 pub(super) fn exchange(message: BackendLaunch) -> io::Result<BackendLaunch> {
     if !security::client_installation()? {
         return Err(denied());
@@ -167,14 +167,14 @@ pub(super) fn exchange(message: BackendLaunch) -> io::Result<BackendLaunch> {
             Err(error) if matches!(error.raw_os_error(), Some(2 | 231)) && std::time::Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err(error) => return Err(context("MeldowInput UIAccess backend launch unavailable", error)),
+            Err(error) => return Err(context("MeldowTestInput UIAccess backend launch unavailable", error)),
         }
     };
     let mode = PIPE_READMODE_MESSAGE | PIPE_WAIT;
     // SAFETY: owned connected pipe and valid mode.
     check(unsafe { SetNamedPipeHandleState(pipe.0, &mode, ptr::null(), ptr::null()) })?;
     super::service_peer::verify(pipe.0)?;
-    tracing::info!(session = id, "MeldowInput launch server verified");
+    tracing::info!(session = id, "MeldowTestInput launch server verified");
     send(&pipe, message)?;
     receive(&pipe)
 }
@@ -310,7 +310,7 @@ fn serve_session(id: u32) -> io::Result<()> {
             Err(error) => {
                 eprintln!("Meldow UIAccess backend start failed: {error}");
                 BackendLaunch::Failed {
-                    error: format!("MeldowInput 无法启动 UIAccess 后台：{error}")
+                    error: format!("MeldowTestInput 无法启动 UIAccess 后台：{error}")
                         .chars()
                         .take(256)
                         .collect(),

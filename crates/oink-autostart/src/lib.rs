@@ -9,7 +9,7 @@
 //! - **两层**：用户级登记（上面两种系统登录项）之外，[`set_enabled`] 还负责机器级的
 //!   「登录前可用」（Windows 的登录前后台，见 `docs/design/winsvc.md`）。机器级只有一份身份，
 //!   属于最近一次打开开机自启的用户；具体操作由调用方通过 [`MachineLayer`] 提供（Windows 上经
-//!   `MeldowInput` 服务），本 crate 只决定两层的先后与状态合成。macOS 目前没有机器级（[`NoMachineLayer`]）。
+//!   `MeldowTestInput` 服务），本 crate 只决定两层的先后与状态合成。macOS 目前没有机器级（[`NoMachineLayer`]）。
 
 use std::process::ExitCode;
 
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn login_respawn_has_no_arguments_and_carries_the_hidden_start_marker() {
-        let exe = std::path::Path::new("installed/Meldow Workspace/meldow.exe");
+        let exe = std::path::Path::new("installed/Meldow Test/meldow.exe");
         let command = login_command(exe);
         assert_eq!(command.get_program(), exe);
         assert_eq!(command.get_args().count(), 0);

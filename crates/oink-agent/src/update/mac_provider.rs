@@ -36,7 +36,7 @@ impl Suspension {
             .map_err(|_| Error::Transaction)?;
         result.prepared = domains
             .iter()
-            .any(|d| d.id == "meldow-workspace-files" && d.hidden && d.enabled && !d.disconnected);
+            .any(|d| d.id == "meldow-test-files" && d.hidden && d.enabled && !d.disconnected);
         if !result.prepared {
             return Ok(result);
         }
@@ -95,7 +95,7 @@ mod tests {
         let path = directory.join("manager");
         // Fake manager only: no system provider, app, permissions or IPC.
         let disconnected = response == "inactive";
-        std::fs::write(&path, format!("#!/bin/sh\necho \"$1\" >> \"$0.calls\"\ncase \"$1\" in\ninspect) echo '[{{\"id\":\"meldow-workspace-files\",\"hidden\":true,\"userEnabled\":true,\"disconnected\":{disconnected}}}]';;\nprepare-update) if [ '{response}' = failed ]; then exit 1; fi; echo '{response}';;\nfinish-update) echo connected;;\nesac\n")).unwrap();
+        std::fs::write(&path, format!("#!/bin/sh\necho \"$1\" >> \"$0.calls\"\ncase \"$1\" in\ninspect) echo '[{{\"id\":\"meldow-test-files\",\"hidden\":true,\"userEnabled\":true,\"disconnected\":{disconnected}}}]';;\nprepare-update) if [ '{response}' = failed ]; then exit 1; fi; echo '{response}';;\nfinish-update) echo connected;;\nesac\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
         path
     }

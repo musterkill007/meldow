@@ -217,7 +217,7 @@ mod tests {
     fn internal_names_are_never_opaque_or_restored_on_the_same_platform() {
         for (platform, name) in [
             (ClipPlatform::Mac, "com.hachiwii.oink.local"),
-            (ClipPlatform::Mac, "app.meldow.workspace.local"),
+            (ClipPlatform::Mac, "app.meldow.test.local"),
             (ClipPlatform::Mac, "app.meldow.desktop.local"),
             (ClipPlatform::Windows, "oInK.Native"),
             (ClipPlatform::Windows, "MELDOW.Clipboard"),

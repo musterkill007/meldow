@@ -24,13 +24,13 @@ def microphone_installer(team_id):
 
 
 def verify_microphone(app, source_tree_sha256, team_id):
-    plugin = app / 'Contents/Resources/AudioPlugin/MeldowWorkspaceMicrophone.driver'
+    plugin = app / 'Contents/Resources/AudioPlugin/MeldowTestMicrophone.driver'
     plugin_info = plistlib.loads((plugin / 'Contents/Info.plist').read_bytes())
-    factory = '1D36436F-320D-5B64-9ABB-59AEED7D0462'
-    if (plugin_info.get('CFBundleIdentifier') != 'app.meldow.workspace.microphone.driver'
-            or plugin_info.get('CFBundleExecutable') != 'MeldowWorkspaceMicrophone'
+    factory = 'CE5947FF-BC60-55E9-9B43-057A3A2D32F4'
+    if (plugin_info.get('CFBundleIdentifier') != 'app.meldow.test.microphone.driver'
+            or plugin_info.get('CFBundleExecutable') != 'MeldowTestMicrophone'
             or plugin_info.get('CFBundleName') != 'Meldow Microphone'
-            or plugin_info.get('CFPlugInFactories') != {factory: 'MeldowWorkspaceMicrophoneFactory'}
+            or plugin_info.get('CFPlugInFactories') != {factory: 'MeldowTestMicrophoneFactory'}
             or plugin_info.get('CFPlugInTypes') != {'443ABAB8-E7B3-491A-B985-BEB9187030DB': [factory]}
             or plugin_info.get('OinkGitSHA') != source_tree_sha256
             or not re.fullmatch(r'[a-f0-9]{64}', plugin_info.get('OinkPluginVersion', ''))):

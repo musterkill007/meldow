@@ -336,7 +336,7 @@ mod tests {
         let local = std::path::Path::new(r"C:\Users\tester\AppData\Local");
         let roots = StoragePaths::windows(local);
         let path = marker_path(&roots, 17);
-        assert_eq!(path, local.join(r"Meldow Workspace\mouse-keys-session-17.bin"));
+        assert_eq!(path, local.join(r"Meldow Test\mouse-keys-session-17.bin"));
         assert_ne!(path, marker_path(&roots, 18));
         let isolated = StoragePaths::isolated(local.join("isolated"));
         assert_eq!(

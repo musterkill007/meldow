@@ -30,7 +30,7 @@ class LocalMacApp(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(suffix='.noindex')
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        self.app = self.root / 'Meldow.app'
+        self.app = self.root / 'Meldow Test.app'
         target = self.root / 'target'
         env = patch.dict(os.environ, {'CARGO_TARGET_DIR': str(target)})
         env.start()
@@ -89,7 +89,7 @@ class LocalMacApp(unittest.TestCase):
         file.write_text('fixture')
         inventory = self.root / 'source-inventory.json'
         tree = source_tree_sha256(source)
-        manifest = dict(schema=1, product='Meldow', version=local.I['version'], built_commit=COMMIT,
+        manifest = dict(schema=1, product='Meldow Test', version=local.I['version'], built_commit=COMMIT,
                         source_tree_sha256=tree, files=source_inventory(source))
         with self.assertRaisesRegex(ValueError, 'adjacent'):
             local.verify_source(COMMIT, tree, None, source)
@@ -109,7 +109,7 @@ class LocalMacApp(unittest.TestCase):
     def test_existing_outputs_and_install_paths_are_never_used(self):
         previous = self.root / 'previous'
         previous.mkdir()
-        sentinel = previous / 'Meldow.app'
+        sentinel = previous / 'Meldow Test.app'
         sentinel.write_text('untouched')
         link = self.root / 'redirect'
         link.symlink_to(self.root / 'new', target_is_directory=True)
@@ -124,9 +124,9 @@ class LocalMacApp(unittest.TestCase):
 
     def test_common_payload_preserves_ids_notices_and_localization(self):
         helper, host_info, ui_info = local.assemble_base(self.app, self.binaries, VERSION, BUILD)
-        self.assertEqual(helper, self.app / 'Contents/Helpers/Meldow.app')
-        self.assertEqual(host_info['CFBundleIdentifier'], 'app.meldow.workspace')
-        self.assertEqual(ui_info['CFBundleIdentifier'], 'app.meldow.workspace.ui')
+        self.assertEqual(helper, self.app / 'Contents/Helpers/Meldow Test.app')
+        self.assertEqual(host_info['CFBundleIdentifier'], 'app.meldow.test')
+        self.assertEqual(ui_info['CFBundleIdentifier'], 'app.meldow.test.ui')
         windows = json.loads((ROOT / 'apps/oink/src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['bundle']
         self.assertEqual(windows['publisher'], local.I['publisher'])
         self.assertEqual(windows['copyright'], f"© 2026 {local.I['publisher']}. Based on Oink © 2026 Hachiwii.")
@@ -144,7 +144,7 @@ class LocalMacApp(unittest.TestCase):
 
     def test_only_the_host_of_an_enabled_channel_names_the_feed(self):
         feed, key = 'https://updates.example/mac/v1/1/stable/appcast.xml', 'A' * 43 + '='
-        public = self.root / 'public/Meldow.app'
+        public = self.root / 'public/Meldow Test.app'
         public.parent.mkdir()
         local.stage_app(public, self.binaries, local.I['version'], BUILD, (feed, key), public=True)
         host = plistlib.loads((public / 'Contents/Info.plist').read_bytes())
@@ -153,7 +153,7 @@ class LocalMacApp(unittest.TestCase):
             self.assertIs(host[name], True)
         self.assertIs(host['SUAutomaticallyUpdate'], False)
         self.assertEqual(host['CFBundleShortVersionString'], local.I['version'])
-        helper = plistlib.loads((public / 'Contents/Helpers/Meldow.app/Contents/Info.plist').read_bytes())
+        helper = plistlib.loads((public / 'Contents/Helpers/Meldow Test.app/Contents/Info.plist').read_bytes())
         self.assertIs(helper['SUEnableAutomaticChecks'], False)
         for info in (host, helper):
             # The marker would keep a released package from opening at login.
@@ -166,7 +166,7 @@ class LocalMacApp(unittest.TestCase):
 
     def test_only_verified_executable_copies_can_proceed_to_signing(self):
         local.stage_app(self.app, self.binaries, VERSION, BUILD)
-        for bundle in [self.app, self.app / 'Contents/Helpers/Meldow.app']:
+        for bundle in [self.app, self.app / 'Contents/Helpers/Meldow Test.app']:
             info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
             self.assertIs(info['MeldowLocalBuild'], True)
             self.assertIs(info['SUEnableAutomaticChecks'], False)
@@ -232,8 +232,8 @@ class LocalMacApp(unittest.TestCase):
                         self.assertRaises(SystemExit):
                     local.main()
             package.assert_not_called()
-        self.assertEqual(local.archive_name('1.2.3', public=True), 'Meldow-1.2.3-macos-arm64.zip')
-        self.assertEqual(local.archive_name(VERSION), f'Meldow-{VERSION}-macos-arm64-local.zip')
+        self.assertEqual(local.archive_name('1.2.3', public=True), 'Meldow-Test-1.2.3-macos-arm64.zip')
+        self.assertEqual(local.archive_name(VERSION), f'Meldow-Test-{VERSION}-macos-arm64-local.zip')
         channel = ('https://updates.example/appcast.xml', 'A' * 43 + '=')
         test = local.local_metadata(COMMIT, TREE, VERSION, BUILD, 'AB' * 20, channel)
         public = local.local_metadata(None, TREE, local.I['version'], BUILD, 'AB' * 20, channel)
@@ -318,7 +318,7 @@ class LocalMacApp(unittest.TestCase):
             for name in ('first', 'second'):
                 scratch = self.root / name
                 scratch.mkdir()
-                app = scratch / 'Meldow.app'
+                app = scratch / 'Meldow Test.app'
                 local.stage_app(app, self.binaries, VERSION, BUILD)
                 local.strip_verified_copies(app, files)
                 # Different content gives each build its own code hash.
@@ -355,7 +355,7 @@ class LocalMacApp(unittest.TestCase):
                 with self.subTest(kind=kind):
                     scratch = self.root / kind
                     scratch.mkdir()
-                    app = scratch / 'Meldow.app'
+                    app = scratch / 'Meldow Test.app'
                     local.stage_app(app, self.binaries, version, BUILD, **package)
                     if cache := os.environ.get('MELDOW_TEST_SPARKLE_CACHE'):
                         distribution = local.offline_sparkle(Path(cache), scratch)

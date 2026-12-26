@@ -20,8 +20,8 @@ import Foundation
         }
         let home = URL(fileURLWithPath: "/synthetic-home")
         let paths = uninstallLocations(home: home)
-        precondition(paths.contains(home.appendingPathComponent("Library/Application Support/Meldow Workspace")))
-        precondition(paths.contains(home.appendingPathComponent("Library/WebKit/app.meldow.workspace.ui")))
+        precondition(paths.contains(home.appendingPathComponent("Library/Application Support/Meldow Test")))
+        precondition(paths.contains(home.appendingPathComponent("Library/WebKit/app.meldow.test.ui")))
         precondition(paths.allSatisfy { $0.path.hasPrefix(home.path + "/Library/") && !$0.path.contains("Across") })
         precondition(!paths.contains { $0.path.contains("CloudStorage") })
         precondition(!paths.contains { $0.path.contains("/Containers/") })
@@ -70,18 +70,18 @@ import Foundation
             "Library/Logs/DiagnosticReports/Meldow-Unknown.ips",
             "Library/Logs/DiagnosticReports/Oink-original.ips",
             "Library/Logs/DiagnosticReports/meldow-agent-foreign.ips",
-            "Library/Preferences/app.meldow.workspace.agent.plist",
-            "Library/Preferences/app.meldow.workspace.crash-collector.plist"
+            "Library/Preferences/app.meldow.test.agent.plist",
+            "Library/Preferences/app.meldow.test.crash-collector.plist"
         ].map { testHome.appendingPathComponent($0) }
         for url in untouched { try write(url) }
         try Data("{\"bundleID\":\"app.meldow.desktop\"}\n{}".utf8).write(to: untouched[6])
-        try Data("{\"bundleID\":\"app.meldow.workspace.agent.other\"}\n{}".utf8).write(to: untouched[9])
+        try Data("{\"bundleID\":\"app.meldow.test.agent.other\"}\n{}".utf8).write(to: untouched[9])
         let own = try [
-            ("meldow-backend", "app.meldow.workspace"),
-            ("meldow", "app.meldow.workspace.ui"),
-            ("MeldowFileProvider", "app.meldow.workspace.fileprovider"),
-            ("meldow-agent", "app.meldow.workspace.agent"),
-            ("meldow-crash-collector", "app.meldow.workspace.crash-collector")
+            ("meldow-backend", "app.meldow.test"),
+            ("meldow", "app.meldow.test.ui"),
+            ("MeldowFileProvider", "app.meldow.test.fileprovider"),
+            ("meldow-agent", "app.meldow.test.agent"),
+            ("meldow-crash-collector", "app.meldow.test.crash-collector")
         ].map { name, id in
             let report = testHome.appendingPathComponent("Library/Logs/DiagnosticReports/\(name)-owned.ips")
             try Data("{\"bundleID\":\"\(id)\"}\n{}".utf8).write(to: report)
@@ -127,7 +127,7 @@ import Foundation
         let globalPreferences = ownHome.appendingPathComponent("Library/Preferences/.GlobalPreferences.plist")
         try write(systemPreferences)
         try write(globalPreferences)
-        let productPreferences = ownHome.appendingPathComponent("Library/Preferences/app.meldow.workspace.fileprovider.plist")
+        let productPreferences = ownHome.appendingPathComponent("Library/Preferences/app.meldow.test.fileprovider.plist")
         try write(productPreferences)
         try clearSandboxContents(at: ownHome)
         precondition(fm.fileExists(atPath: systemPreferences.path) && fm.fileExists(atPath: globalPreferences.path))

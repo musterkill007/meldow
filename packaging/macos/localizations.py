@@ -4,15 +4,15 @@ import plistlib
 DECLARATIONS = {'CFBundleDevelopmentRegion': 'en', 'CFBundleLocalizations': ['en', 'zh-Hans']}
 STRINGS = {
     'en': {
-        'CFBundleName': 'Meldow',
-        'CFBundleDisplayName': 'Meldow',
+        'CFBundleName': 'Meldow Test',
+        'CFBundleDisplayName': 'Meldow Test',
         'NSAudioCaptureUsageDescription': 'Meldow shares system audio with your selected devices.',
         'NSMicrophoneUsageDescription': 'Meldow uses this microphone only when sharing is enabled and paired devices request audio.',
         'NSLocalNetworkUsageDescription': 'Meldow discovers and connects your devices on the local network.',
     },
     'zh-Hans': {
-        'CFBundleName': 'Meldow',
-        'CFBundleDisplayName': 'Meldow',
+        'CFBundleName': 'Meldow Test',
+        'CFBundleDisplayName': 'Meldow Test',
         'NSAudioCaptureUsageDescription': 'Meldow 与你选择的设备共享系统音频。',
         'NSMicrophoneUsageDescription': '在你开启麦克风共享后，Meldow 仅在已配对设备使用时采集声音。',
         'NSLocalNetworkUsageDescription': 'Meldow 在局域网中发现并连接你的设备。',

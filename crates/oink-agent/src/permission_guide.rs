@@ -237,7 +237,7 @@ fn text(kind: PermissionKind, step: Step, macos: (i64, i64), language: UiLanguag
     }
 }
 
-/// `Meldow.app` for its own backend. A bare development binary is in no bundle.
+/// `Meldow Test.app` for its own backend. A bare development binary is in no bundle.
 fn app_bundle(executable: &Path) -> Option<PathBuf> {
     let app = executable.ancestors().nth(3)?;
     app.extension().is_some_and(|e| e == "app").then(|| app.to_path_buf())
@@ -602,8 +602,8 @@ mod tests {
     #[test]
     fn only_a_bundled_backend_can_be_added_to_a_list() {
         assert_eq!(
-            app_bundle(Path::new("/Applications/Meldow.app/Contents/MacOS/meldow-backend")),
-            Some("/Applications/Meldow.app".into())
+            app_bundle(Path::new("/Applications/Meldow Test.app/Contents/MacOS/meldow-backend")),
+            Some("/Applications/Meldow Test.app".into())
         );
         assert_eq!(app_bundle(Path::new("/work/target/release/meldow-backend")), None);
         assert_eq!(app_bundle(Path::new("/meldow-backend")), None);

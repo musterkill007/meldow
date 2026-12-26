@@ -19,8 +19,8 @@ use windows_sys::Win32::{
     Security::*,
     System::{RemoteDesktop::ProcessIdToSessionId, Threading::*},
 };
-const SERVICE_NAME: &str = "MeldowInput";
-const PRELOGIN_KEY: &str = r"SOFTWARE\MeldowWorkspace\Prelogin";
+const SERVICE_NAME: &str = "MeldowTestInput";
+const PRELOGIN_KEY: &str = r"SOFTWARE\MeldowTest\Prelogin";
 
 #[derive(Debug)]
 struct Handle(HANDLE);
@@ -91,10 +91,10 @@ fn session() -> io::Result<u32> {
     Ok(id)
 }
 fn pipe_name(id: u32) -> Vec<u16> {
-    wide(&format!(r"\\.\pipe\Meldow.Input.v1.{id}"))
+    wide(&format!(r"\\.\pipe\MeldowTest.Input.v1.{id}"))
 }
 fn prelogin_pipe_name(id: u32) -> Vec<u16> {
-    wide(&format!(r"\\.\pipe\Meldow.Prelogin.Input.v1.{id}"))
+    wide(&format!(r"\\.\pipe\MeldowTest.Prelogin.Input.v1.{id}"))
 }
 pub fn run() -> io::Result<()> {
     security::verify_self()?;

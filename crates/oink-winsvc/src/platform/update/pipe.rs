@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     System::{Pipes::*, RemoteDesktop::*, Threading::*},
 };
 fn name(id: u32) -> Vec<u16> {
-    wide(&format!(r"\\.\pipe\Meldow.Update.v1.{id}"))
+    wide(&format!(r"\\.\pipe\MeldowTest.Update.v1.{id}"))
 }
 fn send(pipe: &Handle, value: &impl serde::Serialize) -> io::Result<()> {
     let bytes = ipc::encode(value).map_err(io::Error::other)?;
@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn back_to_back_connections_wait_for_the_previous_pipe_instance() {
         let name = wide(&format!(
-            r"\\.\pipe\Meldow.Update.Test.{}.{}",
+            r"\\.\pipe\MeldowTest.Update.Test.{}.{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

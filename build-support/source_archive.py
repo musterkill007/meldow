@@ -78,7 +78,7 @@ def validate_inputs(entries, identity, dependencies, version):
     files = {item['path']: item['sha256'] for item in entries}
     if not REQUIRED.issubset(files):
         raise ValueError('missing required source, build or notice files')
-    if identity['name'] != 'Meldow' or identity['version'] != version or dependencies['product'] != 'Meldow':
+    if identity['name'] != 'Meldow Test' or identity['version'] != version or dependencies['product'] != 'Meldow':
         raise ValueError('wrong source identity')
     if not dependencies['components']:
         raise ValueError('missing dependency source map')
@@ -136,7 +136,7 @@ def verify(path, commit, version=None, tree=None, sha256=None):
     with tarfile.open(path, mode='r|gz') as archive:
         members = iter(archive)
         manifest = json.loads(read_member(archive, next(members, None), prefix + '/source-inventory.json'))
-        if (manifest['schema'] != 1 or manifest['product'] != 'Meldow' or manifest['built_commit'] != commit
+        if (manifest['schema'] != 1 or manifest['product'] != 'Meldow Test' or manifest['built_commit'] != commit
                 or (version is not None and manifest['version'] != version)
                 or prefix != stem(manifest['version'], commit)):
             raise ValueError('source version or commit mismatch')
@@ -179,7 +179,7 @@ def export(output, commit, *, root=ROOT, version=None, tree=None):
     identity = json.loads((root / 'packaging/identity.json').read_bytes())
     version = identity['version'] if version is None else version
     validate_inputs(files, identity, json.loads((root / 'third-party-licenses.json').read_bytes()), version)
-    manifest = dict(schema=1, product='Meldow', version=version, built_commit=commit,
+    manifest = dict(schema=1, product='Meldow Test', version=version, built_commit=commit,
                     source_tree_sha256=current, files=files)
     archive = output / (stem(version, commit) + '.tar.gz')
     checksums = output / 'SHA256SUMS'

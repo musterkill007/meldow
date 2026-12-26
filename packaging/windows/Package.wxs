@@ -24,7 +24,7 @@
                       Name="$(var.RunValue)" Type="raw" />
     </Property>
     <SetProperty Id="OinkLogin" Action="DefaultLoginChoice" Value="1" Before="OinkWelcomeDlg" Sequence="ui"
-                 Condition="UILevel = 5 AND NOT Installed AND (NOT WIX_UPGRADE_DETECTED OR OINK_SAVED_LOGIN)" />
+                 Condition="UILevel = 5 AND NOT Installed AND OINK_SAVED_LOGIN" />
     <Property Id="OINK_SAVED_DESKTOP">
       <RegistrySearch Id="SavedDesktopChoice" Root="HKLM" Key="$(var.RegistryKey)"
                       Name="DesktopShortcut" Type="raw" Bitness="always64" />

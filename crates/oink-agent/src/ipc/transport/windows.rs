@@ -121,10 +121,7 @@ pub(crate) struct Listener {
 impl Listener {
     pub(crate) fn bind(data_dir: &Path, role: &str) -> io::Result<Self> {
         let owner = OwnerLock::acquire(data_dir, role)?;
-        let path = format!(
-            r"\\.\pipe\MeldowWorkspace.IPC.{}.{}",
-            owner.owner.pid, owner.owner.nonce
-        );
+        let path = format!(r"\\.\pipe\MeldowTest.IPC.{}.{}", owner.owner.pid, owner.owner.nonce);
         // Create every first instance before publishing; partial failure drops
         // all handles and cannot leave a partly usable endpoint.
         let pipes = (0..SLOTS)
@@ -563,7 +560,7 @@ mod tests {
     #[tokio::test]
     async fn pipe_acl_allows_only_user_and_forbids_competing_instances() {
         let name = format!(
-            r"\\.\pipe\MeldowWorkspace.Unit.IPC.{}.{}",
+            r"\\.\pipe\MeldowTest.Unit.IPC.{}.{}",
             std::process::id(),
             sid().unwrap()
         );
@@ -609,7 +606,7 @@ mod tests {
     }
     #[tokio::test]
     async fn foreign_sid_pipe_is_not_openable_and_server_pid_is_checked() {
-        let name = format!(r"\\.\pipe\MeldowWorkspace.Unit.Foreign.{}", std::process::id());
+        let name = format!(r"\\.\pipe\MeldowTest.Unit.Foreign.{}", std::process::id());
         let pipe = create_for_sid(&name, "S-1-5-21-1-2-3-1001").unwrap();
         let name = wide(&name);
         // SAFETY: terminated local test name and existing object only.
