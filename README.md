@@ -41,19 +41,22 @@ Drag one or more Mac windows onto the new virtual display. Meldow captures only 
 - The encoder scales the picture proportionally to fit a 3840 × 2160 pixel budget, with a 4096-pixel limit per side. Its target rate follows the monitor and resolution, up to 240 fps. Actual performance depends on the hardware and network.
 - Each device can participate in one extended display session at a time. Closing an individual Mac window leaves the session active. Choose **Stop extended display** to end it. Remaining windows may move back to the main display in different positions.
 
-## Let an AI program operate Windows
+## Let an AI program operate another computer
 
-Claude Code or another AI program on your Mac can see the screen of a Windows PC in the group and use its mouse and keyboard.
+Claude Code or another AI program on one computer of the group can see the screen of another one, a Windows PC or a Mac, and use its mouse and keyboard.
 
-1. On the PC, open Settings, go to **Input** and turn on **Let AI operate this computer**. It turns off again after a lock, a restart or a Meldow update.
-2. On the Mac, add Meldow to Claude Code once. Other programs that support MCP start the same `meldow-agent mcp` command.
+1. On the computer to be operated, open Settings, go to **Input** and turn on **Let AI operate this computer**. It turns off again after a lock, a restart or a Meldow update. A Mac also needs the permissions for keyboard and mouse control and for Screen Recording. If one of them is missing, turning the switch on opens it in System Settings. Both are also listed under **Permissions** in the settings.
+2. On the computer with the AI program, add Meldow to Claude Code once. Other programs that support MCP start the same `meldow-agent mcp` command.
    ```sh
+   # On a Mac
    claude mcp add --scope user meldow -- /Applications/Meldow.app/Contents/MacOS/meldow-agent mcp
+   # On Windows
+   claude mcp add --scope user meldow -- "C:\Program Files\Meldow Workspace\meldow-agent.exe" mcp
    ```
-   After Meldow is updated on the Mac, start a new Claude Code session or reconnect Meldow with `/mcp`.
+   After Meldow is updated, start a new Claude Code session or reconnect Meldow with `/mcp`. On Windows, open Meldow before the AI program, and reconnect whenever Meldow was reopened.
 3. Tell Claude what to do, for example “Open Notepad on my Windows PC and write a shopping list”.
 
-While this is on, any program on the group’s other computers can use it. The AI program sends pictures of the screen and the list of your devices to its provider. Only you can operate the lock screen. The same goes for Windows security prompts in their default setting, which dims the desktop.
+While this is on, any program on the group’s other computers can use it. The AI program sends pictures of the screen and the list of your devices to its provider. Only you can operate the lock screen. The same goes for Windows security prompts in their default setting, which dims the desktop. Before it types text, a Mac switches its keyboard to a Latin layout and leaves it there.
 
 ## Build from source
 

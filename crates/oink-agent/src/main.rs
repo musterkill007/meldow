@@ -79,9 +79,7 @@ enum Cmd {
     Call { method: String, params: Option<String> },
     /// 订阅后台事件，每行输出一条 JSON，后台退出后结束。
     Events,
-    /// MCP server on stdin and stdout: an AI program sees and operates the group's Windows computers.
-    // Not on Windows: the updater there waits until every `meldow-agent.exe` has ended.
-    #[cfg(not(windows))]
+    /// MCP server on stdin and stdout: an AI program sees and operates the group's other computers.
     Mcp,
     /// 退出全部应用进程后重新打开后台和界面。
     Reopen,
@@ -445,8 +443,18 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             params.as_deref(),
         )?)?,
         Cmd::Events => cli_output::with_stdout(|out| oink_agent::backend::cli::events(&cfg.data_dir, out))?,
-        #[cfg(not(windows))]
         Cmd::Mcp => {
+            // Setup and the updater of Windows wait until every `meldow-agent.exe` has ended and
+            // never end one themselves, so this server lives only as long as the backend does.
+            #[cfg(windows)]
+            std::thread::spawn({
+                let dir = cfg.data_dir.clone();
+                move || {
+                    oink_agent::backend::cli::backend_gone(&dir);
+                    let _ = cli_output::stderr(format_args!("Meldow is not running"));
+                    std::process::exit(0);
+                }
+            });
             cli_output::with_stdout(|out| oink_agent::backend::mcp::serve(&cfg.data_dir, std::io::stdin().lock(), out))?
         }
         Cmd::Reopen => oink_agent::backend::cli::reopen(&cfg.data_dir)?,

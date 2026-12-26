@@ -5,7 +5,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use crate::api::{ApiEvent, Request};
+use crate::api::{ApiEvent, LiveViews, Request};
 use crate::ipc::{Client, Endpoint, Envelope};
 
 /// `meldow-agent call <method> [json-params]`: call any API method by name. `method` and
@@ -23,26 +23,8 @@ pub fn call(data_dir: &Path, method: &str, params: Option<&str>) -> anyhow::Resu
 /// `meldow-agent events`: subscribe and print every `ApiEvent` as one JSON line until the
 /// backend goes away or the process is interrupted.
 pub fn events(data_dir: &Path, out: &mut dyn std::io::Write) -> anyhow::Result<()> {
-    let endpoint = Endpoint::read(data_dir)?;
-    let mut stream = endpoint.address.connect(Duration::from_secs(2))?;
-    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-    serde_json::to_writer(
-        &mut stream,
-        &Envelope {
-            token: endpoint.token,
-            build: Some(crate::ipc::BuildIdentity::current()),
-            subscribe: true,
-            ..Envelope::default()
-        },
-    )?;
-    stream.write_all(b"\n")?;
-    let mut reader = std::io::BufReader::new(stream);
+    let mut reader = subscribe(data_dir, None)?;
     let mut line = String::new();
-    anyhow::ensure!(reader.read_line(&mut line)? != 0, "后台未确认订阅");
-    let reply: serde_json::Value = serde_json::from_str(&line)?;
-    anyhow::ensure!(reply.get("ok").is_some(), "后台拒绝订阅：{reply}");
-    reader.get_ref().set_read_timeout(None)?;
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 {
@@ -59,6 +41,40 @@ pub fn events(data_dir: &Path, out: &mut dyn std::io::Write) -> anyhow::Result<(
             return Ok(());
         }
     }
+}
+
+/// Returns once the backend has gone away, and at once when none is running.
+pub fn backend_gone(data_dir: &Path) {
+    if let Ok(mut events) = subscribe(data_dir, Some(LiveViews::default())) {
+        let _ = std::io::copy(&mut events, &mut std::io::sink());
+    }
+}
+
+/// The backend's events, one JSON line each, until it goes away. Without `live_views` the
+/// backend also sends every live measurement.
+fn subscribe(data_dir: &Path, live_views: Option<LiveViews>) -> anyhow::Result<impl BufRead> {
+    let endpoint = Endpoint::read(data_dir)?;
+    let mut stream = endpoint.address.connect(Duration::from_secs(2))?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    serde_json::to_writer(
+        &mut stream,
+        &Envelope {
+            token: endpoint.token,
+            build: Some(crate::ipc::BuildIdentity::current()),
+            subscribe: true,
+            live_views,
+            ..Envelope::default()
+        },
+    )?;
+    stream.write_all(b"\n")?;
+    let mut reader = std::io::BufReader::new(stream);
+    let mut line = String::new();
+    anyhow::ensure!(reader.read_line(&mut line)? != 0, "后台未确认订阅");
+    let reply: serde_json::Value = serde_json::from_str(&line)?;
+    anyhow::ensure!(reply.get("ok").is_some(), "后台拒绝订阅：{reply}");
+    reader.get_ref().set_read_timeout(None)?;
+    Ok(reader)
 }
 
 /// `meldow-agent reopen`: does not use `AgentApi::reopen_oink`. Ask the backend to stop,
@@ -122,6 +138,18 @@ pub(super) mod tests {
             }
         });
         (dir, task)
+    }
+
+    #[test]
+    fn the_end_of_a_reached_backend_is_noticed() {
+        // Nothing to wait for without a backend.
+        backend_gone(tempfile::tempdir().unwrap().path());
+        let (dir, backend) = server(|request, stream| {
+            assert!(request.subscribe && request.live_views == Some(LiveViews::default()));
+            stream.write_all(b"{\"ok\":null}\n{\"event\":1}\n").unwrap();
+        });
+        backend_gone(dir.path());
+        backend.join().unwrap();
     }
 
     #[test]

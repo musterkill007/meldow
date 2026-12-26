@@ -144,7 +144,7 @@ export const SECTIONS: SectionMeta[] = [
             },
             { id: 'takeForegroundOnLeave', only: 'win', get label() { return tr('指针离开时接管前台'); }, get desc() { return tr('指针切换到其他设备时，让 Meldow 进入前台，避免本机应用同时响应按键。若应用表现异常，可关闭此项。'); }, get keywords() { return tr('前台 窗口 游戏 捕获 点击 按键 全屏'); } },
             { id: 'forwardInjectedInput', only: 'win', get label() { return tr('转发程序注入的输入'); }, get desc() { return tr('关闭后，本机其他程序模拟的按键和鼠标操作不会发送到受控设备。'); }, get keywords() { return tr('程序 注入 输入 转发 模拟 自动化 宏 辅助功能 SendInput computer use'); } },
-            { id: 'computerUse', only: 'win', get label() { return tr('允许 AI 操作这台电脑'); }, get desc() { return tr('组内其他电脑上的 AI 程序（如 Claude Code）可以查看并操作这台电脑的屏幕。锁屏、重启或更新 Meldow 后自动关闭。'); }, get keywords() { return tr('AI Claude 智能体 自动化 截图 远程 computer use mcp'); } },
+            { id: 'computerUse', get label() { return tr('允许 AI 操作这台电脑'); }, get desc() { return tr('组内其他电脑上的 AI 程序（如 Claude Code）可以查看并操作这台电脑的屏幕。锁屏、重启或更新 Meldow 后自动关闭。'); }, get keywords() { return tr('AI Claude 智能体 自动化 截图 远程 computer use mcp'); } },
             { id: 'pollLimit', get label() {
                     return tr('指针事件频率上限');
                 }, get desc() {

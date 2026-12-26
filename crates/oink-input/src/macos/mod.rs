@@ -14,6 +14,7 @@
 
 mod activity;
 pub mod capslock;
+pub mod computer_use;
 mod contacts;
 mod cursor;
 pub(crate) fn owns_cursor_hide() -> bool {
@@ -275,6 +276,9 @@ impl InputBackend for MacInput {
 
     fn inject(&self, event: &InjectEvent) -> Result<(), InputError> {
         self.injector.inject(event)
+    }
+    fn type_text(&self, text: &str) -> Result<(), InputError> {
+        self.injector.type_text(text)
     }
     fn rebase_pointer_motion(&self) -> Result<Point, InputError> {
         self.injector.rebase_pointer_motion()

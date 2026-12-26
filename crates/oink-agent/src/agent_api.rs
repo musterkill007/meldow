@@ -1457,6 +1457,17 @@ impl AgentApi for Node {
     }
 
     fn set_input_settings(&self, patch: PreferencePatch<InputSettings>) -> ApiResult<()> {
+        // A Mac lets nobody operate it without these two permissions. Turning the switch on
+        // asks for the missing one, as the permission page of the settings does.
+        #[cfg(target_os = "macos")]
+        if patch.value().get("computer_use") == Some(&serde_json::Value::Bool(true)) {
+            let missing = [PermissionKind::Accessibility, PermissionKind::ScreenRecording]
+                .into_iter()
+                .find(|kind| permission_state(self, *kind) != PermissionState::Granted);
+            if let Some(kind) = missing {
+                let _ = self.request_permission(kind);
+            }
+        }
         let _gate = self.owner_gate();
         let s = patch.apply(&input_settings(self))?;
         let edits_contacts = patch.value().get("accept_contacts").is_some();

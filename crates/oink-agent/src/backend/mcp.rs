@@ -1,4 +1,4 @@
-//! `meldow-agent mcp`: lets an AI program such as Claude Code see and operate the Windows
+//! `meldow-agent mcp`: lets an AI program such as Claude Code see and operate the other
 //! computers of the group. It speaks the Model Context Protocol, one JSON message per line,
 //! and hands every tool call to the running backend.
 
@@ -20,7 +20,7 @@ pub fn serve(data_dir: &Path, input: impl BufRead, out: &mut dyn Write) -> anyho
                 "protocolVersion": "2025-06-18",
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "meldow", "version": env!("OINK_RELEASE_VERSION")},
-                "instructions": "Use `computer` to see and operate the screen of a Windows computer in the user's Meldow group, and `devices` to list the group's computers and screens.",
+                "instructions": "Use `computer` to see and operate the screen of another computer in the user's Meldow group, a Windows PC or a Mac, and `devices` to list the group's computers and screens.",
             }),
             Some("ping") => json!({}),
             Some("tools/list") => json!({"tools": tools()}),
@@ -62,14 +62,14 @@ fn tools() -> Value {
     json!([
         {
             "name": "devices",
-            "description": "Lists the computers of the user's Meldow group (`group.members`) and all their screens with size and arrangement (`layout.geometry.screens`).",
+            "description": "Lists the computers of the user's Meldow group with their system (`group.members`) and all their screens with size and arrangement (`layout.geometry.screens`).",
             "inputSchema": {"type": "object"},
         },
         {
             "name": "computer",
             // Without it Claude Code first has to search for the tool in every session.
             "_meta": {"anthropic/alwaysLoad": true},
-            "description": "Carries out actions on the screen of a Windows computer in the user's Meldow group, one after the other, and returns a picture of that screen taken after the last one. Every call costs you a round trip, so send all steps you can foresee together, for example `key` win+r, `type` notepad and `key` Enter to open a program, or a click into a field, its text and Enter. After each action Meldow waits by itself until the screen has come to rest. Apart from the Run dialog, look at the picture before you act on something that was not there yet. When a program is slow to open, take another `screenshot`. After an error the remaining actions are left out. Coordinates are pixels of the full picture, even after `zoom`.",
+            "description": "Carries out actions on the screen of another computer in the user's Meldow group, a Windows PC or a Mac, one after the other, and returns a picture of that screen taken after the last one. Every call costs you a round trip, so send all steps you can foresee together, for example a click into a field, its text and Enter, or the steps that open a program: `key` win+r, `type` notepad and `key` Enter on Windows, `key` cmd+space, `type` TextEdit and `key` Enter on a Mac. After each action Meldow waits by itself until the screen has come to rest. Apart from the Run dialog and Spotlight, look at the picture before you act on something that was not there yet. When a program is slow to open, take another `screenshot`. After an error the remaining actions are left out. Coordinates are pixels of the full picture, even after `zoom`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -88,7 +88,7 @@ fn tools() -> Value {
                             },
                             "text": {
                                 "type": "string",
-                                "description": "`type`: the text to type, at most 500 characters at a time; a line break presses Enter. `key`: a key or combination such as Enter, ctrl+s, alt+F4, win+r or ArrowDown. Clicks and `scroll`: keys held down meanwhile, such as ctrl",
+                                "description": "`type`: the text to type, at most 500 characters at a time; a line break presses Enter. `key`: a key or combination such as Enter, ctrl+s, alt+F4, win+r, cmd+space or ArrowDown. Clicks and `scroll`: keys held down meanwhile, such as ctrl",
                             },
                             "scroll_direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
                             "scroll_amount": {"type": "integer", "minimum": 1, "description": "Steps of the mouse wheel"},
@@ -97,7 +97,7 @@ fn tools() -> Value {
                     }},
                     "device": {
                         "type": "string",
-                        "description": "`device.id` from `devices`. Needed only when several Windows computers are reachable",
+                        "description": "`device.id` from `devices`. Needed only when several other computers are reachable",
                     },
                     "screen": {
                         "type": "string",
@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(answers[0]["result"]["serverInfo"]["name"], "meldow");
         assert_eq!(answers[1]["result"]["tools"][1]["name"], "computer");
         assert_eq!(answers[2]["error"]["code"], -32601);
-        // No backend is running here. The AI program reads why instead of losing the server.
+        // No backend is running here: a failed call is an answer with the reason, not the end of `serve`.
         assert_eq!(answers[3]["result"]["isError"], true);
     }
 

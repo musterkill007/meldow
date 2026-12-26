@@ -26,14 +26,14 @@ unsafe extern "C" {
     fn CFArrayGetValueAtIndex(a: *const CFType, i: isize) -> *const CFType;
     fn CFRelease(value: *const c_void);
 }
-struct Owned(*const c_void);
+pub(super) struct Owned(pub(super) *const c_void);
 impl Drop for Owned {
     fn drop(&mut self) {
         // SAFETY: Owned is only constructed from a non-null Create/Copy result.
         unsafe { CFRelease(self.0) }
     }
 }
-fn attr(el: *const c_void, name: &str) -> Option<Owned> {
+pub(super) fn attr(el: *const c_void, name: &str) -> Option<Owned> {
     let key = CFString::from_str(name);
     let mut out = std::ptr::null();
     // SAFETY: el is a live AX element and key/out remain valid throughout this call.

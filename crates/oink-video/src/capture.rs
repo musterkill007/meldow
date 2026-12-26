@@ -196,6 +196,13 @@ mod platform {
         fn oink_video_keyframe(handle: *mut c_void);
         fn oink_video_counters(handle: *mut c_void, out: *mut CaptureCounters);
         fn oink_video_stop(handle: *mut c_void);
+        fn oink_video_screenshot(
+            area: NativeRect,
+            width: u32,
+            height: u32,
+            rgb: *mut u8,
+            error: *mut *mut c_char,
+        ) -> bool;
         fn oink_video_free(value: *mut c_char);
     }
 
@@ -459,6 +466,26 @@ mod platform {
                 }));
             }
             Some(())
+        }
+    }
+
+    /// One picture of the part `area` of the desktop, in points, for an AI program on a paired
+    /// computer: `width` × `height` pixels of RGB, top row first. Never on the main thread.
+    pub fn screenshot(area: oink_foundation::Rect, width: u32, height: u32) -> Result<Vec<u8>> {
+        let mut rgb = vec![0; width as usize * height as usize * 3];
+        let mut error = std::ptr::null_mut();
+        let area = NativeRect {
+            x: area.x,
+            y: area.y,
+            width: area.w,
+            height: area.h,
+        };
+        // SAFETY: `rgb` holds three bytes for each of the pixels, and the error is an owned C string.
+        let taken = unsafe { oink_video_screenshot(area, width, height, rgb.as_mut_ptr(), &mut error) };
+        // SAFETY: Matching ownership contract described above.
+        match unsafe { take_string(error) } {
+            None if taken => Ok(rgb),
+            problem => bail!(problem.unwrap_or_else(|| "the screen gave no picture".into())),
         }
     }
 
@@ -811,7 +838,8 @@ mod platform {
 pub(crate) use platform::CursorSampler;
 #[cfg(target_os = "macos")]
 pub use platform::{
-    CaptureSession, VirtualDisplay, is_extended_display, move_window_to_display, restore_window, start_display, windows,
+    CaptureSession, VirtualDisplay, is_extended_display, move_window_to_display, restore_window, screenshot,
+    start_display, windows,
 };
 
 /// What happened to the windows on an extended display as it closed.

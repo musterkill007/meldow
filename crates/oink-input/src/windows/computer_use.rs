@@ -25,14 +25,15 @@ use windows::core::w;
 
 use super::dpi::ThreadDpiGuard;
 use super::{inject, warp};
-use crate::InputError;
+use crate::{InputBackend, InputError};
 
 /// Pause after every mouse event: programs miss parts of a click or drag without it.
 const PAUSE: Duration = Duration::from_millis(50);
 /// Tells the hook to leave the pointer where it is, although the local mouse moves.
 pub(super) static OPERATING: AtomicBool = AtomicBool::new(false);
 
-pub fn operate(events: &[InjectEvent]) -> Result<(), InputError> {
+/// Not through `InputBackend`, see above.
+pub fn operate(_: &dyn InputBackend, events: &[InjectEvent]) -> Result<(), InputError> {
     let _dpi = ThreadDpiGuard::per_monitor_v2();
     let inputs: Option<Vec<INPUT>> = events.iter().map(native).collect();
     let inputs = inputs.ok_or(InputError::Unsupported)?;
@@ -61,7 +62,7 @@ pub fn front() -> usize {
 }
 
 /// Types `text` into the focused field, whatever the keyboard layout and input method.
-pub fn type_text(text: &str) -> Result<(), InputError> {
+pub fn type_text(_: &dyn InputBackend, text: &str) -> Result<(), InputError> {
     let text = text.replace("\r\n", "\n");
     if insert_into_notepad(&text) {
         return Ok(());

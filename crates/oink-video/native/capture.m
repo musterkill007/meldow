@@ -1801,3 +1801,67 @@ void oink_video_stop(void *handle) {
     }
 }
 void oink_video_free(char *value) { free(value); }
+
+// The screen that `area` lies on. Asking for the screens takes longer than a picture, so the
+// answer is kept until a picture of it fails.
+static SCDisplay *screenshot_display(CGRect area, BOOL again, char **error) {
+    static SCDisplay *kept;
+    CGPoint middle = CGPointMake(CGRectGetMidX(area), CGRectGetMidY(area));
+    @synchronized ([SCDisplay class]) {
+        if (again || !kept || !CGRectContainsPoint(kept.frame, middle)) {
+            kept = nil;
+            for (SCDisplay *display in get_content(error).displays)
+                if (CGRectContainsPoint(display.frame, middle)) kept = display;
+            if (!kept && error && !*error) set_error(error, @"that screen is not available for a picture");
+        }
+        return kept;
+    }
+}
+
+// One picture of the part `area` of the desktop, in global points, for an AI program on a
+// paired computer: `width` x `height` pixels of RGB, top row first. Never on the main thread.
+bool oink_video_screenshot(OinkRect area, uint32_t width, uint32_t height, uint8_t *rgb, char **error) {
+    @autoreleasepool {
+        // The permission may have been given in System Settings since the last look.
+        if (!oink_video_recording_allowed()) oink_video_refresh_recording_allowed();
+        CGRect wanted = CGRectMake(area.x, area.y, area.width, area.height);
+        NSString *problem = @"the screen gave no picture";
+        for (int attempt = 0; attempt < 2; attempt++) {
+            SCDisplay *display = screenshot_display(wanted, attempt > 0, error);
+            if (!display) return false;
+            SCStreamConfiguration *configuration = [SCStreamConfiguration new];
+            configuration.sourceRect = CGRectOffset(wanted, -display.frame.origin.x, -display.frame.origin.y);
+            configuration.width = width; configuration.height = height;
+            configuration.scalesToFit = YES; configuration.preservesAspectRatio = NO;
+            configuration.showsCursor = NO;
+            configuration.colorSpaceName = kCGColorSpaceSRGB;
+            SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
+            // Holds the picture or the error. Only the handler touches it after a timeout.
+            NSMutableArray *result = [NSMutableArray new];
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            [SCScreenshotManager captureImageWithFilter:filter configuration:configuration
+                completionHandler:^(CGImageRef picture, NSError *failure) {
+                    if (picture) [result addObject:(__bridge id)picture];
+                    else if (failure) [result addObject:failure];
+                    dispatch_semaphore_signal(done);
+                }];
+            if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) break;
+            id answer = result.firstObject;
+            if ([answer isKindOfClass:[NSError class]]) { problem = [answer localizedDescription]; continue; }
+            if (!answer) continue;
+            CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            NSMutableData *pixels = [NSMutableData dataWithLength:(NSUInteger)width * height * 4];
+            CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, (size_t)width * 4,
+                space, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+            CGColorSpaceRelease(space);
+            if (!context) break;
+            CGContextDrawImage(context, CGRectMake(0, 0, width, height), (__bridge CGImageRef)answer);
+            CGContextRelease(context);
+            const uint8_t *from = pixels.bytes;
+            for (size_t n = 0; n < (size_t)width * height; n++) memcpy(rgb + n * 3, from + n * 4, 3);
+            return true;
+        }
+        if (error && !*error) set_error(error, problem);
+        return false;
+    }
+}

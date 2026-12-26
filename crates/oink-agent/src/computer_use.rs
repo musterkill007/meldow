@@ -9,14 +9,14 @@ use oink_foundation::display::DisplayInfo;
 use oink_foundation::input::{InjectEvent, KeyCode, MouseButton, ScrollPhase, ScrollUnit};
 use oink_foundation::transfer::LowOptions;
 use oink_foundation::{Point, Rect};
-use oink_input::{InputError, computer_use as native};
+use oink_input::{InputBackend, InputError, PermissionState, computer_use as native};
 use oink_network::link::{InboundLow, LinkState, LowError, ModuleEvent, ModulePort};
 use oink_protocol::frame::{StreamCode, StreamKind};
 use oink_protocol::v1::{Message, RawValue as V, dto, schema::WireDto};
 use oink_routing::hotkey::single_key;
 use serde::{Deserialize, Serialize};
 
-use crate::api::{AgentApi, ApiError, ApiResult, DeviceKey, Os};
+use crate::api::{AgentApi, ApiError, ApiResult, DeviceKey};
 use crate::node::Node;
 
 pub(crate) const CAPABILITY: &str = "meldow.computer-use/1";
@@ -46,7 +46,7 @@ type Position = [f64; 2];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Operation {
-    /// May be left out while only one Windows computer is reachable.
+    /// May be left out while only one other computer is reachable.
     pub device: Option<DeviceKey>,
     /// `DisplayInfo::key`; the primary screen when left out.
     pub screen: Option<String>,
@@ -115,12 +115,10 @@ pub(crate) async fn request(node: Node, operation: Operation) -> ApiResult<Strin
     let members = node.group()?.members;
     let mut found = members.iter().filter(|m| {
         let chosen = operation.device.is_none_or(|device| device == m.device.id);
-        chosen && !m.is_self && m.reachable && m.device.os == Os::Windows
+        chosen && !m.is_self && m.reachable
     });
     let (Some(peer), None) = (found.next(), found.next()) else {
-        return Err(failed(
-            "`device` must name one reachable Windows computer from `devices`",
-        ));
+        return Err(failed("`device` must name one reachable computer from `devices`"));
     };
     send(&node, peer.device.id, &operation)
         .await
@@ -197,10 +195,16 @@ async fn answer(node: &Node, inbound: &InboundLow) -> Result<Vec<u8>, String> {
         }
     };
     allowed()?;
+    let input = node.input_backend().clone();
+    // A Mac drops the input of a program without this permission, and says nothing.
+    let permission = input.permissions().accessibility;
+    if !matches!(permission, PermissionState::Granted | PermissionState::NotApplicable) {
+        return Err("the user has to give Meldow there the permission for keyboard and mouse control".into());
+    }
     let action = request.action().map_err(|error| error.to_string())?;
     let operation: Operation = serde_json::from_slice(&action.0).map_err(|error| error.to_string())?;
     let displays = node.current_displays().map_err(|error| error.to_string())?;
-    tokio::task::spawn_blocking(move || perform(&operation, &displays, &allowed))
+    tokio::task::spawn_blocking(move || perform(&operation, &displays, &*input, &allowed))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -209,22 +213,25 @@ async fn answer(node: &Node, inbound: &InboundLow) -> Result<Vec<u8>, String> {
 fn perform(
     Operation { screen, actions, .. }: &Operation,
     displays: &[DisplayInfo],
+    input: &dyn InputBackend,
     allowed: &dyn Fn() -> Result<(), String>,
 ) -> Result<Vec<u8>, String> {
-    let screen = displays
+    let display = displays
         .iter()
         .find(|display| screen.as_ref().map_or(display.is_primary, |key| *key == display.key))
-        .ok_or("`screen` must be a key from `devices`")?
-        .bounds;
-    let area = match actions.last() {
+        .ok_or("`screen` must be a key from `devices`")?;
+    let screen = display.bounds;
+    // A zoom is made from the pixels of the screen, and a Mac has more of them than its desktop has units.
+    let (area, sharper) = match actions.last() {
         Some(Action::Zoom {
             region: [left, top, right, bottom],
         }) => {
             let from = on_desktop(screen, [*left, *top]);
             let to = on_desktop(screen, [*right, *bottom]);
-            Rect::new(from.x, from.y, to.x - from.x, to.y - from.y)
+            let area = Rect::new(from.x, from.y, to.x - from.x, to.y - from.y);
+            (area, display.pixels_per_unit())
         }
-        _ => screen,
+        _ => (screen, 1.),
     };
     if area.w < 1. || area.h < 1. {
         return Err("`region` must be [left, top, right, bottom]".into());
@@ -244,17 +251,20 @@ fn perform(
             Ok(()) if matches!(action, Action::Type { .. }) && before == Some(native::front()) => {
                 Err("no window opened for this text, take a `screenshot` before you try again".into())
             }
+            Ok(()) if dragging(input, &events[n]) => {
+                Err("someone holds a mouse button of that computer down, try again in a moment".into())
+            }
             Ok(()) => {
                 before = opens_menu(&events[n]).then(native::front);
-                act(action, &events[n], screen, before).map_err(|error| error.to_string())
+                act(action, &events[n], screen, input, before).map_err(|error| error.to_string())
             }
             refused => refused,
         };
         done.map_err(|error| format!("stopped at action {} of {}: {error}", n + 1, actions.len()))?;
     }
     allowed()?;
-    let (width, height) = picture_size(area);
-    let rgb = native::capture(area, width, height).map_err(|error| error.to_string())?;
+    let (width, height) = picture_size(Rect::new(0., 0., area.w * sharper, area.h * sharper));
+    let rgb = capture(area, width, height).map_err(|error| error.to_string())?;
     let mut picture = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut picture, 85)
         .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
@@ -262,14 +272,30 @@ fn perform(
     Ok(picture)
 }
 
+/// Whether someone is dragging with this computer's own mouse, perhaps on another computer. A
+/// second pointer would pull that drag along. Only a Mac reports it.
+fn dragging(input: &dyn InputBackend, events: &[InjectEvent]) -> bool {
+    let held = |button| input.system_button_state(button) == Some(true);
+    events.iter().any(|event| !matches!(event, InjectEvent::Key { .. }))
+        && [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
+            .into_iter()
+            .any(held)
+}
+
 /// Carries out one action and waits until the screen has come to rest and another window than
 /// `before` is in front, so that the next action or the picture meets its effect.
-fn act(action: &Action, events: &[InjectEvent], screen: Rect, before: Option<usize>) -> Result<(), InputError> {
+fn act(
+    action: &Action,
+    events: &[InjectEvent],
+    screen: Rect,
+    input: &dyn InputBackend,
+    before: Option<usize>,
+) -> Result<(), InputError> {
     if matches!(action, Action::Screenshot | Action::Zoom { .. }) {
         return Ok(());
     }
     let (width, height) = picture_size(screen);
-    let look = || native::capture(screen, width, height);
+    let look = || capture(screen, width, height);
     let mut last = look()?;
     let (mut rest, mut restless) = (REACTION, RESTLESS);
     let calm = match action {
@@ -278,12 +304,12 @@ fn act(action: &Action, events: &[InjectEvent], screen: Rect, before: Option<usi
         _ => CALM,
     };
     if let Action::Type { text } = action {
-        native::type_text(text)?;
+        native::type_text(input, text)?;
         // Without the text in the picture, the AI program would type it again.
         restless += PER_CHARACTER * text.chars().count() as u32;
         rest = restless;
     } else {
-        native::operate(events)?;
+        native::operate(input, events)?;
     }
     let acted = Instant::now();
     let mut changed = acted;
@@ -298,6 +324,14 @@ fn act(action: &Action, events: &[InjectEvent], screen: Rect, before: Option<usi
     }
     Ok(())
 }
+
+/// The part `area` of the desktop scaled to `width` × `height`: RGB, top row first.
+#[cfg(target_os = "macos")]
+fn capture(area: Rect, width: u32, height: u32) -> Result<Vec<u8>, InputError> {
+    oink_video::capture::screenshot(area, width, height).map_err(|error| InputError::Platform(error.to_string()))
+}
+#[cfg(not(target_os = "macos"))]
+use native::capture;
 
 /// A larger picture would be scaled down on its way to the model, and its clicks would miss.
 fn picture_size(area: Rect) -> (u32, u32) {
@@ -352,7 +386,9 @@ impl Action {
                 scroll_amount,
                 text,
             } => {
-                let amount = f64::from((*scroll_amount).min(100)); // Windows counts in 16 bits.
+                // Windows counts in 16 bits, and a step of its wheel moves three lines.
+                let lines = if cfg!(target_os = "macos") { 3. } else { 1. };
+                let amount = f64::from((*scroll_amount).min(100)) * lines;
                 let (dx, dy) = match scroll_direction {
                     Direction::Up => (0., amount),
                     Direction::Down => (0., -amount),
@@ -388,10 +424,16 @@ fn holding(text: &str, events: Vec<InjectEvent>) -> Result<Vec<InjectEvent>, Str
     Ok(keys.iter().map(press(true)).chain(events).chain(released).collect())
 }
 
-/// Whether these keys open the Start menu, its search or the Run dialog, which take typed text.
+/// Whether these keys open something that takes typed text: the Start menu, its search or the
+/// Run dialog on Windows, Spotlight on a Mac.
 fn opens_menu(events: &[InjectEvent]) -> bool {
-    let presses = |keys| holding(keys, Vec::new()).is_ok_and(|keys| keys == events);
-    ["win", "win+s", "win+r"].into_iter().any(presses)
+    let presses = |keys: &&str| holding(keys, Vec::new()).is_ok_and(|keys| keys == events);
+    let menus: &[&str] = if cfg!(windows) {
+        &["win", "win+s", "win+r"]
+    } else {
+        &["cmd+space"]
+    };
+    menus.iter().any(presses)
 }
 
 /// Meldow's own key names, also with a small first letter, and the ones Claude is used to.
@@ -401,7 +443,8 @@ fn key(name: &str) -> Result<KeyCode, String> {
     let name: String = first.chain(letters).collect();
     let own = match name.as_str() {
         "Control" => "Ctrl",
-        "Super" | "Win" | "Cmd" => "Meta",
+        "Super" | "Win" | "Cmd" | "Command" => "Meta",
+        "Option" => "Alt",
         "Return" => "Enter",
         "Esc" => "Escape",
         "BackSpace" => "Backspace",
@@ -462,7 +505,17 @@ mod tests {
         assert!(error(serde_json::json!({"action": "wait"})).contains("wait"));
         assert!(error(serde_json::json!({"action": "key", "text": "ctrl+你好"})).contains("你好"));
         assert!(error(serde_json::json!({"action": "key", "text": "ctrl++"})).contains("unknown key"));
-        for name in ["Return", "super", "Page_Down", "Left", "f5", "a", "Delete", "space"] {
+        for name in [
+            "Return",
+            "super",
+            "Page_Down",
+            "Left",
+            "f5",
+            "a",
+            "Delete",
+            "space",
+            "option",
+        ] {
             assert!(key(name).is_ok(), "{name}");
         }
     }
@@ -470,7 +523,12 @@ mod tests {
     #[test]
     fn only_a_menu_that_takes_text_has_to_open_before_typing() {
         let opens = |keys| opens_menu(&holding(keys, Vec::new()).unwrap());
-        assert!(["win", "Super+R", "cmd+s"].into_iter().all(opens));
-        assert!(!["", "win+Up", "ctrl+s"].into_iter().any(opens));
+        let (menus, others) = if cfg!(windows) {
+            (["win", "Super+R", "cmd+s"], ["", "win+Up", "ctrl+s"])
+        } else {
+            (["cmd+space", "Command+Space", "win+space"], ["", "cmd", "cmd+s"])
+        };
+        assert!(menus.into_iter().all(opens));
+        assert!(!others.into_iter().any(opens));
     }
 }

@@ -42,19 +42,22 @@
 - 视频按比例缩放，总像素上限为 3840 × 2160，单边最长 4096 像素。目标帧率随显示器刷新率和分辨率调整，最高 240 fps。实际表现取决于硬件与网络。
 - 每台设备同一时间只能参与一个扩展屏会话。关闭某个 Mac 窗口后仍可使用扩展屏。选择**停止扩展屏**结束会话，留在扩展屏上的窗口会尽量移回主屏，位置可能变化。
 
-## 让 AI 操作 Windows
+## 让 AI 操作另一台电脑
 
-Mac 上的 Claude Code 等 AI 程序可以看到组内 Windows 电脑的屏幕，并使用它的鼠标和键盘。
+组内一台电脑上的 Claude Code 等 AI 程序，可以看到另一台电脑的屏幕，并使用它的鼠标和键盘。Windows 电脑和 Mac 都可以被操作。
 
-1. 在 Windows 电脑上打开设置，进入**键鼠**，打开**允许 AI 操作这台电脑**。锁屏、重启或更新 Meldow 后会自动关闭。
-2. 在 Mac 上把 Meldow 添加到 Claude Code，只需一次。其他支持 MCP 的程序同样启动 `meldow-agent mcp`。
+1. 在要被操作的电脑上打开设置，进入**键鼠**，打开**允许 AI 操作这台电脑**。锁屏、重启或更新 Meldow 后会自动关闭。Mac 还需要键鼠控制和屏幕录制两项授权。缺少其中一项时，打开开关会带你去系统设置授予。两项也都列在设置的**权限**页里。
+2. 在运行 AI 程序的电脑上把 Meldow 添加到 Claude Code，只需一次。其他支持 MCP 的程序同样启动 `meldow-agent mcp`。
    ```sh
+   # 在 Mac 上
    claude mcp add --scope user meldow -- /Applications/Meldow.app/Contents/MacOS/meldow-agent mcp
+   # 在 Windows 上
+   claude mcp add --scope user meldow -- "C:\Program Files\Meldow Workspace\meldow-agent.exe" mcp
    ```
-   Mac 上的 Meldow 更新后，请新开一个 Claude Code 会话，或用 `/mcp` 重新连接 Meldow。
+   Meldow 更新后，请新开一个 Claude Code 会话，或用 `/mcp` 重新连接 Meldow。在 Windows 上要先打开 Meldow 再启动 AI 程序，Meldow 每次重新打开后也要重新连接。
 3. 直接告诉 Claude 要做什么，例如「在我的 Windows 电脑上打开记事本，写一份购物清单」。
 
-开关打开期间，组内其他电脑上的任何程序都能使用它。AI 程序会把屏幕画面和设备列表发送给它的服务商。锁屏界面只能由你操作。Windows 的安全确认窗口在默认设置下（弹出时桌面变暗）也是如此。
+开关打开期间，组内其他电脑上的任何程序都能使用它。AI 程序会把屏幕画面和设备列表发送给它的服务商。锁屏界面只能由你操作。Windows 的安全确认窗口在默认设置下（弹出时桌面变暗）也是如此。Mac 在输入文字前会把键盘切换到英文布局，之后不会切回。
 
 ## 从源码构建
 

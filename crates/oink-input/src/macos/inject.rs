@@ -52,6 +52,25 @@ use crate::InputError;
 /// 写在自己注入的事件的 `kCGEventSourceUserData` 字段里（"OINK" 的 ASCII）。
 pub(crate) const MAGIC: i64 = 0x4F49_4E4B;
 
+thread_local! {
+    static OWN_KEYS_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `act` so that the events it injects on this thread carry only the modifier keys it
+/// presses itself. The ones held on this Mac's own keyboard may be meant for another computer.
+/// Its keys, wheel and text also leave the system's record of that keyboard as it is.
+pub(super) fn own_keys_only<T>(act: impl FnOnce() -> T) -> T {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OWN_KEYS_ONLY.set(false);
+        }
+    }
+    let _reset = Reset;
+    OWN_KEYS_ONLY.set(true);
+    act()
+}
+
 fn capture_keyboard_serial() -> u32 {
     CGEventSource::counter_for_event_type(CGEventSourceStateID::CombinedSessionState, CGEventType::KeyDown)
 }
@@ -614,6 +633,36 @@ impl Injector {
         result
     }
 
+    /// Types `text` whatever the keyboard layout: every character is the text of a key press
+    /// of its own. A line break presses Return and a tab the Tab key.
+    pub(crate) fn type_text(&self, text: &str) -> Result<(), InputError> {
+        for character in text.chars() {
+            let key = match character {
+                '\n' => Some(KeyCode::keyboard(0x28)),
+                '\t' => Some(KeyCode::keyboard(0x2B)),
+                _ => None,
+            };
+            for pressed in [true, false] {
+                if let Some(code) = key {
+                    self.inject(&InjectEvent::Key { code, pressed })?;
+                    continue;
+                }
+                self.check_session(!pressed)?;
+                self.activity.request();
+                let event = CGEvent::new_keyboard_event(self.src(), 0, pressed)
+                    .ok_or_else(|| InputError::Platform("CGEventCreateKeyboardEvent 失败".into()))?;
+                let mut units = [0; 2];
+                let units = character.encode_utf16(&mut units);
+                // SAFETY: the event copies the units during the call.
+                unsafe { CGEvent::keyboard_set_unicode_string(Some(&event), units.len() as _, units.as_ptr()) };
+                // Without the Shift or Command key that someone holds down on this Mac.
+                CGEvent::set_flags(Some(&event), CGEventFlags(0));
+                self.post(&event)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn refresh_capture_visibility(
         &self,
         sample: crate::pointer_capture::CaptureSample,
@@ -763,8 +812,12 @@ impl Injector {
     /// 开启时，本机真实的 Caps Lock 短按会让后者停留在 AlphaShift（实测锁定状态为关、flags 状态仍为
     /// `0x2001_0100`），注入的字母因而全部变成大写。
     fn flags(&self, st: &State) -> CGEventFlags {
-        let hw = CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState);
-        compose_flags(&st.mods, hw.0, capslock::hid::caps_lock() == Some(true))
+        let hw = if OWN_KEYS_ONLY.get() {
+            0
+        } else {
+            CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState).0
+        };
+        compose_flags(&st.mods, hw, capslock::hid::caps_lock() == Some(true))
     }
 
     fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, State>, InputError> {
@@ -780,7 +833,16 @@ impl Injector {
     }
 
     fn post(&self, ev: &CGEvent) -> Result<(), InputError> {
-        self.motion.post_cg(ev, CGEventTapLocation::HIDEventTap)
+        // At the HID tap, an event without a modifier key that the HID state counts as held takes
+        // that key out of the state, and the capture side would report a key held on this Mac's
+        // own keyboard as released. Measured on macOS 15.8.3 and 26.7.3 with a Shift that a
+        // program had posted: the state keeps it when the event enters one tap later.
+        let tap = if OWN_KEYS_ONLY.get() {
+            CGEventTapLocation::SessionEventTap
+        } else {
+            CGEventTapLocation::HIDEventTap
+        };
+        self.motion.post_cg(ev, tap)
     }
 
     /// 移到 `pos`。`delta` 为 `None` 时位移取与上次注入位置之差。
