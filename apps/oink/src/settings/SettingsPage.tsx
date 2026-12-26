@@ -261,7 +261,8 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
             case 'showInMenuBar':
             case 'confirmQuit':
             case 'escStop':
-            case 'scrollInvert':
+            case 'scrollInvertMac':
+            case 'scrollInvertWin':
             case 'forwardWheelByLines':
             case 'forwardInjectedInput':
             case 'takeForegroundOnLeave':

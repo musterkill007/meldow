@@ -317,12 +317,13 @@ it.each([['zh-Hans','释放磁盘空间。仍在原设备上的文件可以再�
  expect(container.querySelector('[data-item="receivedCleanup"]')?.textContent).toContain(copy);
 });
 
-it.each(['mac','win'] as const)('places the enabled wheel-lines switch directly below reverse-wheel on %s', platform => {
+it.each(['mac','win'] as const)('places the enabled wheel-lines switch directly below the two reverse-wheel switches on %s', platform => {
   setLanguage('zh-Hans');
   const {container}=render(view(platform));
   const input=container.querySelector<HTMLElement>('[data-section="input"]')!;
   const ids=Array.from(input.querySelectorAll<HTMLElement>('[data-item]'),n=>n.dataset.item);
-  expect(ids[ids.indexOf('scrollInvert')+1]).toBe('forwardWheelByLines');
+  const reverse=ids.indexOf('scrollInvertMac');
+  expect(ids.slice(reverse,reverse+3)).toEqual(['scrollInvertMac','scrollInvertWin','forwardWheelByLines']);
   const row=input.querySelector<HTMLElement>('[data-item="forwardWheelByLines"]')!;
   expect(row.querySelector('.ok-row__desc')?.textContent).toBe('开启时，被控机一次滚动的行数与本机一致；关闭时，受被控机自身滚动设置影响。如部分应用滚动出现异常，请关闭此开关。');
   const toggle=within(row).getByRole('switch',{name:'按行转发滚轮事件'}) as HTMLInputElement;
@@ -389,4 +390,10 @@ it('uses the backend recovery chord directly', () => {
   const row=container.querySelector('[data-item="sc-keyboardRelease"]')!;
   expect([...row.querySelectorAll('kbd')].map(key=>key.textContent)).toEqual(['⌃','⇧','F8']);
   agent.adopt('input',null);
+});
+
+it.each([['zh-Hans', '鼠标滚轮反转'], ['en', 'reverse mouse wheel']] as const)('finds both wheel directions by the old name in %s', (language, query) => {
+  setLanguage(language);
+  const found = searchSections('win', query).get('input');
+  expect(found === 'all' || (found?.has('scrollInvertMac') && found.has('scrollInvertWin'))).toBe(true);
 });

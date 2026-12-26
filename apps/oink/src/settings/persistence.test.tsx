@@ -48,6 +48,24 @@ it.each(['macos','windows'])('persists a separate custom map through preset chan
   if(mac)expect(stored[target].keyboard.table).toContainEqual({from:0xff0003,to:0});
   expect(localStorage.getItem('meldow:prefs')).toBeNull();
 });
+it.each(['macos','windows'])('shows and saves the wheel direction separately for Mac and Windows on %s',async platform=>{
+  const keyboard:InputTransform['windows']['keyboard']={preset:'none',table:[]};
+  let stored:InputTransform={macos:{reverse_wheel:true,keyboard},windows:{reverse_wheel:false,keyboard},overrides:[]};
+  mocks.state={...mocks.state,boot:{platform},overview:{this_device:{id:'self'}}};
+  mocks.group.mockImplementation(async()=>({members:[{is_self:true,input_transform:JSON.parse(JSON.stringify(stored))}]}));
+  mocks.transform.mockImplementation(async(_device,value)=>{stored=JSON.parse(JSON.stringify(value));});
+  const {result}=renderHook(usePreferences);
+  expect(result.current.canEdit('scrollInvertMac')).toBe(false);
+  expect(result.current.canEdit('scrollInvertWin')).toBe(false);
+  await waitFor(()=>expect(result.current.canEdit('scrollInvertWin')).toBe(true));
+  // One switch used to show only the value of this computer's own system.
+  expect(result.current.prefs).toMatchObject({scrollInvertMac:true,scrollInvertWin:false});
+  await act(async()=>result.current.set('scrollInvertMac',false));
+  expect([stored.macos.reverse_wheel,stored.windows.reverse_wheel]).toEqual([false,false]);
+  await act(async()=>result.current.set('scrollInvertWin',true));
+  expect([stored.macos.reverse_wheel,stored.windows.reverse_wheel]).toEqual([false,true]);
+  expect(result.current.prefs).toMatchObject({scrollInvertMac:false,scrollInvertWin:true});
+});
 it('keeps the stored touchpad preference while injection is temporarily unavailable', async()=>{
   mocks.state.input={...(mocks.state.input as object),accept_contacts:false,touchpad_injection_enabled:true,contacts_injection_available:false};
   const {result}=renderHook(usePreferences);

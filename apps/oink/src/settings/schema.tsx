@@ -149,11 +149,16 @@ export const SECTIONS: SectionMeta[] = [
                 }, get desc() {
                     return tr('限制发给其他设备的指针移动事件频率，降低网络和 CPU 占用');
                 }, get keywords() { return tr('鼠标 回报率 hz 频率'); } },
-            { id: 'scrollInvert', get label() {
-                    return tr('鼠标滚轮反转');
+            { id: 'scrollInvertMac', get label() {
+                    return tr('在 Mac 上反转鼠标滚轮');
                 }, get desc() {
-                    return tr('在使用本机鼠标时，反转滚轮滚动方向');
-                }, get keywords() { return tr('滚动 方向 自然滚动'); } },
+                    return tr('用连接到本机的鼠标操作 Mac 时，反转滚动方向');
+                }, get keywords() { return tr('滚动 方向 自然滚动 鼠标滚轮反转'); } },
+            { id: 'scrollInvertWin', get label() {
+                    return tr('在 Windows 上反转鼠标滚轮');
+                }, get desc() {
+                    return tr('用连接到本机的鼠标操作 Windows 时，反转滚动方向');
+                }, get keywords() { return tr('滚动 方向 自然滚动 鼠标滚轮反转'); } },
             { id: 'forwardWheelByLines', get label() { return tr('按行转发滚轮事件'); }, get desc() { return tr('开启时，被控机一次滚动的行数与本机一致；关闭时，受被控机自身滚动设置影响。如部分应用滚动出现异常，请关闭此开关。'); }, get keywords() { return tr('滚动 方向 自然滚动'); } },
             { id: 'touchpadInject', get label() {
                     return tr('注入原生触摸板事件');

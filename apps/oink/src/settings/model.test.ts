@@ -5,7 +5,7 @@ import type { InputTransform } from '../api/types';
 describe('target-specific key mapping edits',()=>{
   it('retains hidden target OS values, full-table entries and per-device overrides',()=>{
     const current:InputTransform={macos:{reverse_wheel:true,keyboard:{preset:'custom',table:[{from:10,to:20}]}},windows:{reverse_wheel:false,keyboard:{preset:'custom',table:[{from:40,to:41},{from:0x700e0,to:0x700e3}]}},overrides:[{target:'target',reverse_wheel:true,keyboard:null}]};
-    const result=editTransform(current,'mac',{...DEFAULT_PREFS,scrollInvert:true,keyPreset:'custom'});
+    const result=editTransform(current,'mac',{...DEFAULT_PREFS,scrollInvertMac:false,scrollInvertWin:true,keyPreset:'custom'});
     expect(result.macos).toBe(current.macos);expect(result.overrides).toBe(current.overrides);
     expect(result.windows.reverse_wheel).toBe(false);expect(result.windows.keyboard.table).toContainEqual({from:40,to:41});
   });
@@ -18,13 +18,13 @@ describe('target-specific key mapping edits',()=>{
 });
 
 describe('source mouse wheel direction',()=>{
-  it.each(['mac','win'] as const)('uses one local switch for every target from %s',platform=>{
+  it.each(['mac','win'] as const)('keeps one value per target system from %s and drops hidden device overrides',platform=>{
     const keyboard={preset:'none' as const,table:[]};
     const current:InputTransform={macos:{reverse_wheel:false,keyboard},windows:{reverse_wheel:false,keyboard},overrides:[{target:'same-os',reverse_wheel:false,keyboard},{target:'other-os',reverse_wheel:true,keyboard:null}]};
-    for(const invert of [true,false]){
-      const result=editTransform(current,platform,{...DEFAULT_PREFS,scrollInvert:invert},invert);
-      expect(result.macos.reverse_wheel).toBe(invert);
-      expect(result.windows.reverse_wheel).toBe(invert);
+    for(const [macos,windows] of [[true,false],[false,true],[true,true],[false,false]]){
+      const result=editTransform(current,platform,DEFAULT_PREFS,{macos,windows});
+      expect(result.macos.reverse_wheel).toBe(macos);
+      expect(result.windows.reverse_wheel).toBe(windows);
       expect(result.overrides.every(o=>o.reverse_wheel===null)).toBe(true);
       expect(result.overrides[0].keyboard).toBe(keyboard);
       expect(result.overrides).toHaveLength(1);

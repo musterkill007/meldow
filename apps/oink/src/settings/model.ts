@@ -26,7 +26,7 @@ function readPresentation(): PresentationPreferences {
   try { const stored = JSON.parse(localStorage.getItem(presentationKey) ?? '{}'); return { motion: ['auto','reduced','full'].includes(stored.motion) ? stored.motion : 'auto', hide_sponsor: stored.hide_sponsor === true, compact_layout: stored.compact_layout !== false }; }
   catch { return {motion:'auto',hide_sponsor:false,compact_layout:true}; }
 }
-export function editTransform(current: InputTransform, platform: 'mac'|'win', prefs: Prefs, reverseWheel?: boolean): InputTransform {
+export function editTransform(current: InputTransform, platform: 'mac'|'win', prefs: Prefs, reverseWheel?: { macos: boolean; windows: boolean }): InputTransform {
   const target = platform === 'mac' ? 'windows' : 'macos';
   const previous=current[target].keyboard, map=prefs.keyCustom[platform];
   const entries=Object.entries(map.keys);
@@ -48,11 +48,12 @@ export function editTransform(current: InputTransform, platform: 'mac'|'win', pr
     caps_tap_hold:prefs.keyPreset==='custom'&&prefs.capsSplit&&map.capsLong!==undefined?{tap:keyCode(map.keys.caps??'caps'),hold:keyCode(map.capsLong)}:null};
   if(keyboard.caps_tap_hold)keyboard.table=table.filter(m=>m.from!==usage.caps);
   const result = {...current,[target]:{...current[target],keyboard}};
-  // Wheel direction belongs to this source mouse, regardless of its target.
-  // Keyboard tables and per-device keyboard overrides remain independent.
+  // Wheel direction belongs to this source mouse and has one value per target
+  // system. An edit drops the wheel part of older per-device overrides, which
+  // the interface cannot show. Keyboard tables and overrides stay independent.
   if (reverseWheel !== undefined) {
-    result.macos = {...result.macos,reverse_wheel:reverseWheel};
-    result.windows = {...result.windows,reverse_wheel:reverseWheel};
+    result.macos = {...result.macos,reverse_wheel:reverseWheel.macos};
+    result.windows = {...result.windows,reverse_wheel:reverseWheel.windows};
     result.overrides = result.overrides.filter(o=>o.keyboard!==null).map(o=>({...o,reverse_wheel:null}));
   }
   return result;
@@ -110,7 +111,7 @@ export function usePreferences(): PrefsApi {
     if(!transform||busy.current)return;
     const target=platform==='mac'?'windows':'macos',keyboard=transform[target].keyboard;
     const decoded=readKeyboardMapping(keyboard,platform);
-    setPrefs(p=>{const next={...p,keyPreset:decoded.keyPreset,scrollInvert:transform[platform==='mac'?'macos':'windows'].reverse_wheel,capsSplit:decoded.capsSplit,allowFnMapping:decoded.allowFnMapping,
+    setPrefs(p=>{const next={...p,keyPreset:decoded.keyPreset,scrollInvertMac:transform.macos.reverse_wheel,scrollInvertWin:transform.windows.reverse_wheel,capsSplit:decoded.capsSplit,allowFnMapping:decoded.allowFnMapping,
       keyCustom:{...p.keyCustom,[platform]:decoded.map},keyCustomTouched:{...p.keyCustomTouched,[platform]:decoded.hasCustom}};
       committed.current=next;return next;});
   },[transform,platform,pending]);
@@ -153,9 +154,9 @@ export function usePreferences(): PrefsApi {
         if(!appliedLocal)throw new Error('unavailable');
         await agent.query('localPreferences',()=>call<LocalPreferences>('set_ui_preferences',{settings:{...(changed('notificationLevel')?{notification_level:next.notificationLevel}:{}),...(changed('showInMenuBar')?{show_status_icon:next.showInMenuBar}:{}),...(changed('confirmQuit')?{confirm_quit:next.confirmQuit}:{}),...(changed('language')?{ui_language:next.language}:{}),...(changed('logLevel')?{log_level:next.logLevel}:{}),...(changed('logMaxMb')?{log_max_mb:Number(next.logMaxMb)}:{})}}));
       }
-      if((['scrollInvert','keyPreset','keyCustom','capsSplit','allowFnMapping'] as const).some(changed)){
+      if((['scrollInvertMac','scrollInvertWin','keyPreset','keyCustom','capsSplit','allowFnMapping'] as const).some(changed)){
         if(!transform||!current.overview)throw new Error('unavailable');
-        const edited=editTransform(transform,platform,next,changed('scrollInvert')?next.scrollInvert:undefined);await api.setInputTransform(current.overview.this_device.id,edited);setTransform(edited);
+        const edited=editTransform(transform,platform,next,changed('scrollInvertMac')||changed('scrollInvertWin')?{macos:next.scrollInvertMac,windows:next.scrollInvertWin}:undefined);await api.setInputTransform(current.overview.this_device.id,edited);setTransform(edited);
       }
       if(changed('crashReports')){
         if(!report)throw new Error('unavailable');
@@ -168,7 +169,7 @@ export function usePreferences(): PrefsApi {
   };
   return{prefs,pending,launchStatus:state.launch,canEdit: key => {
       if(['language','showInMenuBar','confirmQuit','notificationLevel','logLevel','logMaxMb','theme','accent'].includes(key))return local!==null;
-      if(['keymap','scrollInvert'].includes(key))return transform!==null;
+      if(['keymap','scrollInvertMac','scrollInvertWin'].includes(key))return transform!==null;
       if(['pollLimit','pointerGain','keepAwake','pointerTrail','touchpadInject','nativeMultifinger','macScrollFeel','forwardWheelByLines','forwardInjectedInput','takeForegroundOnLeave','escStop'].includes(key)||key.startsWith('sc-'))return state.input!==null;
       if(key.startsWith('clip')||key==='removeDsStore')return state.clipboard!==null;
       if(['audioEncodingQuality','audioDevice','keepLocalPlayback'].includes(key))return state.audio!==null;

@@ -46,7 +46,9 @@ export interface Prefs {
     capsSplit: boolean;
     allowFnMapping: boolean;
     pollLimit: '125' | 'none';
-    scrollInvert: boolean;
+    /** Wheel direction of the mouse connected to this computer, by the system it scrolls on. */
+    scrollInvertMac: boolean;
+    scrollInvertWin: boolean;
     forwardWheelByLines: boolean;
     pointerGain: number;
     keepAwake: boolean;
@@ -82,7 +84,8 @@ export const DEFAULT_PREFS: Prefs = {
     capsSplit: false,
     allowFnMapping: false,
     pollLimit: '125',
-    scrollInvert: false,
+    scrollInvertMac: false,
+    scrollInvertWin: false,
     forwardWheelByLines: true,
     pointerGain: 1,
     keepAwake: true,
