@@ -2,8 +2,12 @@
 //! recording permission prompt. Group members trust each other, so an enabled
 //! group route is enough to start; only the system permission gates capture.
 //!
-//! The private Core Audio tap excludes this process and remains unmuted. Source
-//! silence uses a durable hardware-mute lease, upstream-independent of tap PCM.
+//! The private Core Audio tap excludes this process. When this Mac is to be
+//! silent, the tap keeps the sound from the output while it is read. The mute
+//! switch of the output is left alone, because macOS plays no notification or
+//! alert sound on a muted output and there would be none to forward. macOS 14
+//! can leave new programs audible that way. There a durable hardware-mute lease
+//! silences the output, downstream of the PCM that the tap delivers.
 //! No default-device selection or volume is written. A requested physical
 //! IO-buffer lease is device-global and conditionally restored on stop.
 
@@ -109,6 +113,59 @@ impl Drop for SourceMute {
     }
 }
 
+/// What keeps this Mac silent while its sound is forwarded.
+enum Silence {
+    /// The capture's own tap. It ends with the capture, also when this process
+    /// is killed, so nothing has to be recorded or restored.
+    Tap(crate::macos_mute::DefaultOutput),
+    /// The hardware mute of the output, on macOS 14.
+    Output(SourceMute),
+}
+impl Silence {
+    fn start(
+        recovery_dir: &std::path::Path,
+        uid: &str,
+        owned: &Arc<AtomicBool>,
+        cleanup: &Arc<Mutex<Option<String>>>,
+    ) -> Result<Self, String> {
+        // SAFETY: compares only the version of the running system.
+        if unsafe { oink_audio_capture_tap_silences() } {
+            // An earlier version may have ended without giving back the hardware
+            // mute. macOS would go on suppressing its own sounds.
+            crate::macos_mute::recover(recovery_dir)?;
+            return crate::macos_mute::DefaultOutput::watch(uid).map(Self::Tap);
+        }
+        Ok(Self::Output(SourceMute {
+            lease: crate::macos_mute::MuteLease::start(recovery_dir, uid)?,
+            owned: owned.clone(),
+            cleanup: cleanup.clone(),
+        }))
+    }
+    fn in_tap(&self) -> bool {
+        matches!(self, Self::Tap(_))
+    }
+    /// The person took the sound back with the controls of the shared output.
+    /// Beside a silencing tap those controls remain the person's own.
+    fn controls_changed(&mut self) -> Result<bool, String> {
+        match self {
+            Self::Tap(_) => Ok(false),
+            Self::Output(mute) => mute.lease.check_ownership(),
+        }
+    }
+    fn default_changed(&self) -> bool {
+        match self {
+            Self::Tap(output) => output.changed(),
+            Self::Output(mute) => mute.lease.default_changed(),
+        }
+    }
+    fn finish(&mut self) -> Result<(), String> {
+        match self {
+            Self::Tap(_) => Ok(()),
+            Self::Output(mute) => mute.lease.finish(),
+        }
+    }
+}
+
 unsafe extern "C" {
     fn oink_audio_capture_omitted_silent_frames(capture: *mut c_void) -> u64;
     fn oink_audio_capture_events(
@@ -127,6 +184,7 @@ unsafe extern "C" {
         priority: *mut i32,
         error: *mut i32,
     );
+    fn oink_audio_capture_tap_silences() -> bool;
     fn oink_audio_capture_start(
         mute: bool,
         requested_frames: u32,
@@ -288,34 +346,34 @@ impl Capture {
         let worker = thread::Builder::new()
             .name("oink-audio-tap".into())
             .spawn(move || {
-                // Establish the write-ahead endpoint lease BEFORE native tap
-                // start. New app clients inherit hardware mute without tap
+                // A hardware mute needs its write-ahead lease BEFORE the native
+                // tap starts. New app clients inherit that mute without tap
                 // rebuilding. Already-muted outputs remain the user's mute.
-                let lease_uid = if mute {
+                let silenced_uid = if mute {
                     match selected_uid.as_ref().map(|uid| uid.to_string_lossy().into_owned())
                         .map(Ok).unwrap_or_else(Self::current_default_output_id) {
                         Ok(uid) => Some(uid),
                         Err(error) => { let _ = ready_tx.send(Err(error)); return; }
                     }
                 } else { None };
-                let mut mute_lease = match (recovery_dir.as_deref(), lease_uid.as_deref()) {
-                    (Some(dir), Some(uid)) => match crate::macos_mute::MuteLease::start(dir, uid) {
-                        Ok(lease) => Some(SourceMute { lease, owned: worker_muted.clone(), cleanup: worker_cleanup.clone() }),
+                let mut silence = match (recovery_dir.as_deref(), silenced_uid.as_deref()) {
+                    (Some(dir), Some(uid)) => match Silence::start(dir, uid, &worker_muted, &worker_cleanup) {
+                        Ok(silence) => Some(silence),
                         Err(error) => { let _ = ready_tx.send(Err(error)); return; }
                     },
                     _ => None,
                 };
-                worker_muted.store(mute_lease.is_some(), Ordering::Release);
-                // Bind the tap to the exact output we muted, closing a default
-                // switch between lease acquisition and tap construction.
-                let binding = lease_uid.as_deref().map(|uid| CString::new(uid).expect("validated endpoint UID"));
+                let muting_tap = silence.as_ref().is_some_and(Silence::in_tap);
+                // Bind the tap to the exact output to be silent, closing a
+                // default switch between the watch on it and tap construction.
+                let binding = silenced_uid.as_deref().map(|uid| CString::new(uid).expect("validated endpoint UID"));
                 let mut rate = 0.0;
                 let mut error = [0 as c_char; 1024];
                 // SAFETY: Both output pointers are valid for their declared
                 // lengths. The returned handle is used only by this worker.
                 let raw = unsafe {
                     oink_audio_capture_start(
-                        false,
+                        muting_tap,
                         requested.unwrap_or(u32::MAX),
                         capture_mode,
                         binding.as_ref().or(selected_uid.as_ref()).map_or(std::ptr::null(), |uid| uid.as_ptr()),
@@ -337,6 +395,7 @@ impl Capture {
                 }
                 // An RAII guard also stops the tap if worker code unwinds.
                 let mut native = NativeCapture::new(raw, worker_omitted);
+                worker_muted.store(silence.is_some(), Ordering::Release);
                 let mut native_info = NativeInfo::default();
                 // SAFETY: NativeInfo matches the bridge's C layout; handle is live.
                 unsafe { oink_audio_capture_info(native.0, &mut native_info) };
@@ -367,16 +426,16 @@ impl Capture {
                     return;
                 }
                 let clock = HostClock::new();
-                let mut events = events::Events::new(mute, &clock);
+                let mut events = events::Events::new(mute, muting_tap, &clock);
                 let mut last_check = Instant::now();
                 while !stopping.load(Ordering::Acquire) {
-                    if let Some(lease) = &mut mute_lease {
-                        match lease.lease.check_ownership() {
+                    if let Some(silence) = &mut silence {
+                        match silence.controls_changed() {
                             Ok(true) => { worker_controls.store(true, Ordering::Release); break; }
                             Err(error) => { *worker_error.lock().unwrap() = Some(error); break; }
                             Ok(false) => {}
                         }
-                        if lease.lease.default_changed() {
+                        if silence.default_changed() {
                             worker_default.store(true, Ordering::Release);
                             break;
                         }
@@ -400,7 +459,7 @@ impl Capture {
                             // Restart requires successful cleanup, not merely
                             // invoking Drop. A failed HAL teardown is terminal.
                             realtime.stop();
-                            let default_changed = mute && Self::current_default_output_id().ok().as_ref() != lease_uid.as_ref();
+                            let default_changed = mute && Self::current_default_output_id().ok().as_ref() != silenced_uid.as_ref();
                             if default_changed { worker_default.store(true, Ordering::Release); }
                             let exit_health = if default_changed { 1 } else { health };
                             let cleanup = native.finish();
@@ -435,8 +494,8 @@ impl Capture {
                     *state = Some(error);
                 }
                 worker_muted.store(false, Ordering::Release);
-                if let Some(lease) = &mut mute_lease
-                    && let Err(error) = lease.lease.finish()
+                if let Some(silence) = &mut silence
+                    && let Err(error) = silence.finish()
                 {
                     *worker_cleanup.lock().unwrap() = Some(error.clone());
                     *worker_error.lock().unwrap() = Some(error);

@@ -36,10 +36,11 @@ pub(super) struct Events {
     pub health: Histogram,
 }
 impl Events {
-    pub fn new(muted: bool, clock: &HostClock) -> Self {
+    pub fn new(muted: bool, muting_tap: bool, clock: &HostClock) -> Self {
         log_thread_scheduling(std::ptr::null_mut(), "capture delivery");
         tracing::info!(
             source_muted = muted,
+            muting_tap,
             host_anchor_ns = clock.host_ns,
             monotonic_anchor_us = monotonic_us(clock.instant),
             anchor_bracket_us = clock.bracket_us,

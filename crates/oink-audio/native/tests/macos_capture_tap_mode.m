@@ -31,6 +31,7 @@ static OSStatus fake_destroy(AudioObjectID);
 #define AudioHardwareDestroyAggregateDevice fake_destroy
 #include "../macos.m"
 static unsigned taps,starts;
+static CATapMuteBehavior expected;
 static AudioStreamBasicDescription format(void){return (AudioStreamBasicDescription){.mSampleRate=48000,.mFormatID=kAudioFormatLinearPCM,.mFormatFlags=kAudioFormatFlagIsFloat,.mBitsPerChannel=32,.mChannelsPerFrame=2};}
 static OSStatus fake_size(AudioObjectID o,const AudioObjectPropertyAddress *a,UInt32 qs,const void *q,UInt32 *n){
  (void)qs;(void)q;
@@ -61,7 +62,7 @@ static OSStatus fake_set(AudioObjectID o,const AudioObjectPropertyAddress *a,UIn
  assert(a->mSelector==kAudioDevicePropertyIOProcStreamUsage);return noErr;
 }
 static OSStatus fake_listener(AudioObjectID o,const AudioObjectPropertyAddress *a,AudioObjectPropertyListenerProc p,void *c){(void)o;(void)a;(void)p;(void)c;return noErr;}
-static OSStatus fake_tap(CATapDescription *d,AudioObjectID *o){assert(d.muteBehavior==CATapUnmuted);*o=200;taps++;return noErr;}
+static OSStatus fake_tap(CATapDescription *d,AudioObjectID *o){assert(d.muteBehavior==expected);*o=200;taps++;return noErr;}
 static OSStatus fake_aggregate(CFDictionaryRef d,AudioObjectID *o){(void)d;*o=300;return noErr;}
 static OSStatus fake_io(AudioObjectID d,AudioDeviceIOProc f,void *c,AudioDeviceIOProcID *o){(void)d;(void)c;*o=(AudioDeviceIOProcID)f;return noErr;}
 static OSStatus fake_start(AudioObjectID d,AudioDeviceIOProcID i){(void)d;(void)i;starts++;return noErr;}
@@ -70,9 +71,10 @@ static OSStatus fake_unregister(AudioObjectID d,AudioDeviceIOProcID i){(void)d;(
 static OSStatus fake_destroy(AudioObjectID d){(void)d;return noErr;}
 static void scenario(bool mute,uint32_t mode){
  char error[1024]={0};double rate=0;
+ expected=mute?CATapMutedWhenTapped:CATapUnmuted;
  void *capture=oink_audio_capture_start(mute,UINT32_MAX,mode,NULL,false,true,false,false,&rate,error,sizeof(error));
  assert(capture&&rate==48000&&error[0]==0);
  assert(oink_audio_capture_check(capture,error,sizeof(error))==0);
  assert(oink_audio_capture_stop(capture,error,sizeof(error))==noErr);
 }
-int main(void){@autoreleasepool{scenario(true,1);scenario(false,1);scenario(true,0);assert(taps==3&&starts==3);puts("process tap is always unmuted; endpoint lease owns source silence; no HAL/audio IO");}return 0;}
+int main(void){@autoreleasepool{scenario(true,1);scenario(false,1);scenario(true,0);assert(taps==3&&starts==3);puts("process tap silences the output only when asked and never writes its controls; no HAL/audio IO");}return 0;}

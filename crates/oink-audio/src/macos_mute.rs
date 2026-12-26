@@ -1,4 +1,6 @@
 //! HAL endpoint observer plus the same durable mute journal used on Windows.
+//! macOS 15 and newer silence the source in the capture's tap instead. They use
+//! only the watch on the default output and the recovery of a recorded mute.
 use crate::{
     endpoint_mute::Lease,
     recovery::{EndpointBackend, EndpointState, Journal, RecoveryOutcome, RecoveryReport},
@@ -10,7 +12,12 @@ use std::{
 
 unsafe extern "C" {
     fn oink_audio_endpoint_exists(uid: *const c_char, error: *mut c_char, capacity: usize) -> i32;
-    fn oink_audio_endpoint_open(uid: *const c_char, error: *mut c_char, capacity: usize) -> *mut c_void;
+    fn oink_audio_endpoint_open(
+        uid: *const c_char,
+        with_controls: bool,
+        error: *mut c_char,
+        capacity: usize,
+    ) -> *mut c_void;
     fn oink_audio_endpoint_close(observer: *mut c_void);
     fn oink_audio_endpoint_on_change(observer: *mut c_void, wake: extern "C" fn(*mut c_void), context: *mut c_void);
     fn oink_audio_endpoint_read(
@@ -58,11 +65,14 @@ struct Observer {
 }
 impl Observer {
     fn new(uid: &str) -> Result<Self, String> {
+        Self::open(uid, true)
+    }
+    fn open(uid: &str, with_controls: bool) -> Result<Self, String> {
         let c_uid = CString::new(uid).map_err(|_| "source output UID contains NUL")?;
         let mut error = [0 as c_char; 512];
         // SAFETY: terminated UID and bounded writable error buffer. The handle
         // owns its callback context until close/drain on this ordinary worker.
-        let raw = unsafe { oink_audio_endpoint_open(c_uid.as_ptr(), error.as_mut_ptr(), error.len()) };
+        let raw = unsafe { oink_audio_endpoint_open(c_uid.as_ptr(), with_controls, error.as_mut_ptr(), error.len()) };
         if raw.is_null() {
             return Err(message(&error));
         }
@@ -82,6 +92,9 @@ impl Observer {
     fn flags(&self) -> u32 {
         // SAFETY: live handle; only process-local atomics are read.
         unsafe { oink_audio_endpoint_flags(self.raw) }
+    }
+    fn default_changed(&self) -> bool {
+        self.flags() & 4 != 0
     }
     fn write(&self, uid: &str, mute: bool, release_only: bool) -> Result<(), String> {
         if uid != self.uid {
@@ -228,10 +241,22 @@ impl MuteLease {
         self.lease.check_ownership()
     }
     pub(crate) fn default_changed(&self) -> bool {
-        self.lease.backend.flags() & 4 != 0
+        self.lease.backend.default_changed()
     }
     pub(crate) fn finish(&mut self) -> Result<(), String> {
         self.lease.finish()
+    }
+}
+
+/// Notices that another default output was chosen, and wakes the thread that
+/// created it. The controls of the output are neither read nor changed.
+pub(crate) struct DefaultOutput(Observer);
+impl DefaultOutput {
+    pub(crate) fn watch(uid: &str) -> Result<Self, String> {
+        Observer::open(uid, false).map(Self)
+    }
+    pub(crate) fn changed(&self) -> bool {
+        self.0.default_changed()
     }
 }
 

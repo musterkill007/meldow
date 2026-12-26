@@ -118,21 +118,26 @@ void oink_audio_endpoint_on_change(void *opaque, void (*wake)(void *), void *con
     dispatch_sync(o->queue, ^{ o->wake_owner = wake; o->wake_context = context; });
 }
 
-void *oink_audio_endpoint_open(const char *raw_uid, char *error, size_t capacity) {
+// Without `with_controls` only a changed default output and a restarted service
+// are observed. Volume and mute are neither read nor required then, so this
+// works for outputs that have no such controls, for example many HDMI displays.
+void *oink_audio_endpoint_open(const char *raw_uid, bool with_controls, char *error, size_t capacity) {
     @autoreleasepool {
         OinkMuteObserver *o = [OinkMuteObserver new];
         o->uid = [NSString stringWithUTF8String:raw_uid];
         OSStatus status = endpoint_lookup(o->uid, &o->device);
         if (status || !o->device) { snprintf(error, capacity, "Source endpoint unavailable: Core Audio status %d", (int)status); return NULL; }
-        AudioObjectPropertyAddress mute = {kAudioDevicePropertyMute,
-            kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
-        Boolean settable = false;
-        float volume; bool muted;
-        status = AudioObjectIsPropertySettable(o->device, &mute, &settable);
-        if (!status && settable) status = endpoint_controls(o->device, &volume, &muted);
-        if (status || !settable) { snprintf(error, capacity, "Source output has no readable hardware volume/writable mute: Core Audio status %d", (int)status); return NULL; }
-        o->initial_volume = volume;
-        atomic_store(&o->expected_mute, muted);
+        if (with_controls) {
+            AudioObjectPropertyAddress mute = {kAudioDevicePropertyMute,
+                kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
+            Boolean settable = false;
+            float volume; bool muted;
+            status = AudioObjectIsPropertySettable(o->device, &mute, &settable);
+            if (!status && settable) status = endpoint_controls(o->device, &volume, &muted);
+            if (status || !settable) { snprintf(error, capacity, "Source output has no readable hardware volume/writable mute: Core Audio status %d", (int)status); return NULL; }
+            o->initial_volume = volume;
+            atomic_store(&o->expected_mute, muted);
+        }
         status = endpoint_default(&o->initial_default);
         if (status) { snprintf(error, capacity, "Read default source endpoint: Core Audio status %d", (int)status); return NULL; }
         o->queue = dispatch_queue_create("com.hachiwii.oink.audio-mute", DISPATCH_QUEUE_SERIAL);
@@ -167,10 +172,10 @@ void *oink_audio_endpoint_open(const char *raw_uid, char *error, size_t capacity
         };
         const AudioObjectPropertyAddress *addresses[] = {&controls, &defaults, &service};
         const AudioObjectID objects[] = {o->device, kAudioObjectSystemObject, kAudioObjectSystemObject};
-        for (unsigned i = 0; i < 3; ++i) {
+        for (unsigned i = with_controls ? 0 : 1; i < 3; ++i) {
             status = AudioObjectAddPropertyListenerBlock(objects[i], addresses[i], o->queue, o->listener);
             if (status) {
-                snprintf(error, capacity, "Observe source endpoint controls: Core Audio status %d", (int)status);
+                snprintf(error, capacity, "Observe source endpoint: Core Audio status %d", (int)status);
                 oink_audio_endpoint_close((void *)CFBridgingRetain(o));
                 return NULL;
             }

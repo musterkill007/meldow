@@ -16,6 +16,7 @@ static OSStatus fake_remove(AudioObjectID,const AudioObjectPropertyAddress *,dis
 static AudioDeviceID mapped=100, default_device=100;
 static float level=0.375f;
 static bool is_muted;
+static bool without_controls; // Like an HDMI display: any query of volume or mute fails.
 static unsigned writes,subscriptions,fail_subscription;
 static AudioObjectPropertyListenerBlock blocks[3];
 static dispatch_queue_t queues[3];
@@ -30,8 +31,8 @@ static OSStatus fake_get(AudioObjectID object,const AudioObjectPropertyAddress *
     switch(a->mSelector){
         case kAudioHardwarePropertyTranslateUIDToDevice:*(AudioDeviceID *)v=mapped;return noErr;
         case kAudioHardwarePropertyDefaultOutputDevice:*(AudioDeviceID *)v=default_device;return noErr;
-        case kAudioDevicePropertyVolumeScalar:assert(object==100);*(float *)v=level;return noErr;
-        case kAudioDevicePropertyMute:assert(object==100);*(UInt32 *)v=is_muted;return noErr;
+        case kAudioDevicePropertyVolumeScalar:assert(object==100&&!without_controls);*(float *)v=level;return noErr;
+        case kAudioDevicePropertyMute:assert(object==100&&!without_controls);*(UInt32 *)v=is_muted;return noErr;
         default:return kAudioHardwareUnknownPropertyError;
     }
 }
@@ -40,7 +41,7 @@ static OSStatus fake_set(AudioObjectID object,const AudioObjectPropertyAddress *
     is_muted=*(const UInt32 *)v;writes++;notify(0,kAudioDevicePropertyMute);return noErr;
 }
 static OSStatus fake_settable(AudioObjectID object,const AudioObjectPropertyAddress *a,Boolean *value){
-    assert(object==100&&a->mSelector==kAudioDevicePropertyMute);*value=true;return noErr;
+    assert(object==100&&a->mSelector==kAudioDevicePropertyMute&&!without_controls);*value=true;return noErr;
 }
 static OSStatus fake_add(AudioObjectID object,const AudioObjectPropertyAddress *a,dispatch_queue_t queue,AudioObjectPropertyListenerBlock block){
     (void)object;(void)a;
@@ -50,12 +51,25 @@ static OSStatus fake_add(AudioObjectID object,const AudioObjectPropertyAddress *
 static OSStatus fake_remove(AudioObjectID object,const AudioObjectPropertyAddress *a,dispatch_queue_t queue,AudioObjectPropertyListenerBlock block){
     (void)object;(void)a;(void)queue;(void)block;return noErr;
 }
+static void wake_owner(void *context){ ++*(unsigned *)context; }
 static void *observer(void){
     mapped=default_device=100;is_muted=false;writes=subscriptions=0;level=0.375f;
-    char error[512]={0};void *o=oink_audio_endpoint_open("test-output",error,sizeof(error));assert(o&&subscriptions==3);return o;
+    char error[512]={0};void *o=oink_audio_endpoint_open("test-output",true,error,sizeof(error));assert(o&&subscriptions==3);return o;
+}
+// Beside a silencing tap only the default output is watched. The volume and the
+// mute switch belong to the person and are neither read, written nor observed.
+static void default_output_only(void){
+    mapped=default_device=100;writes=subscriptions=0;without_controls=true;
+    char error[512]={0};void *o=oink_audio_endpoint_open("test-output",false,error,sizeof(error));
+    assert(o&&subscriptions==2&&!oink_audio_endpoint_flags(o));
+    unsigned wakes=0;oink_audio_endpoint_on_change(o,wake_owner,&wakes);
+    notify(0,kAudioHardwarePropertyDefaultOutputDevice);flush(o);assert(wakes==1&&!oink_audio_endpoint_flags(o));
+    default_device=200;notify(0,kAudioHardwarePropertyDefaultOutputDevice);flush(o);
+    assert(wakes==2&&oink_audio_endpoint_flags(o)==4&&writes==0);
+    oink_audio_endpoint_close(o);without_controls=false;
+    for(unsigned i=0;i<3;i++){blocks[i]=nil;queues[i]=nil;}
 }
 static void close_observer(void *o){oink_audio_endpoint_close(o);for(unsigned i=0;i<3;i++){blocks[i]=nil;queues[i]=nil;}}
-static void wake_owner(void *context){ ++*(unsigned *)context; }
 int main(void){@autoreleasepool{
     char error[512]={0};float volume;bool muted;
     void *o=observer();
@@ -91,7 +105,8 @@ int main(void){@autoreleasepool{
     assert(oink_audio_endpoint_set_mute(o,true,false,error,sizeof(error))&&writes==0);close_observer(o);
     // Failed listener setup tears down only registered listeners, before any write.
     subscriptions=0;writes=0;fail_subscription=2;
-    assert(!oink_audio_endpoint_open("test-output",error,sizeof(error))&&writes==0);
+    assert(!oink_audio_endpoint_open("test-output",true,error,sizeof(error))&&writes==0);
     for(unsigned i=0;i<3;i++){blocks[i]=nil;queues[i]=nil;}
+    fail_subscription=0;default_output_only();
     puts("endpoint mute: own echo, user override, old UID, default switch and reset; no HAL/audio IO");
 }return 0;}

@@ -61,7 +61,7 @@ fn native_cleanup_requires_positive_release_evidence() {
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "slow: native callback bridge stress requires explicit native lane"]
-fn native_tap_never_owns_local_silence() {
+fn native_tap_silences_the_output_only_when_asked() {
     let temp = tempfile::tempdir().unwrap();
     let binary = temp.path().join("capture-tap-mode");
     let compile = std::process::Command::new("xcrun")

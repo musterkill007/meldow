@@ -803,8 +803,15 @@ size_t oink_audio_capture_diagnostics(void *opaque, char *buffer, size_t capacit
     }
 }
 
+// Whether a tap can silence this Mac by itself. On macOS 14 a program that
+// starts after a long-lived muting tap can stay audible while it is captured,
+// so there the hardware mute of the output keeps the source silent.
+bool oink_audio_capture_tap_silences(void) {
+    if (@available(macOS 15.0, *)) return true;
+    return false;
+}
+
 void *oink_audio_capture_start(bool mute, uint32_t requested_frames, uint32_t capture_mode, const char *selected_uid, bool buffer_before_tap, bool tap_private, bool collect_diagnostics, bool realtime, double *sample_rate, char *error, size_t error_size) {
-    (void)mute; // ABI retained; the durable endpoint lease owns local silence.
     @autoreleasepool {
         if (oink_audio_capture_cleanup_failed()) {
             snprintf(error, error_size, "Capture disabled after cleanup failure; tap/mute release may be incomplete. Exit this process, verify local audio, then restart the application");
@@ -897,11 +904,13 @@ void *oink_audio_capture_start(bool mute, uint32_t requested_frames, uint32_t ca
             }
             description.name = @"Meldow system audio";
             description.privateTap = tap_private;
-            // A long-lived CATapMutedWhenTapped tap on macOS 14 can capture a
-            // newly started output client without muting its original output.
-            // Endpoint mute covers future clients too. Measurements on macOS
-            // 14/26 confirm process-tap PCM is upstream of hardware mute/level.
-            description.muteBehavior = CATapUnmuted;
+            // The tap takes the sound away between the programs and the output
+            // while this capture reads it, and gives it back when it ends, also
+            // with this process. The output keeps its own mute switch: macOS
+            // plays no notification or alert sound on a muted output, so a Mac
+            // silenced by that switch has none to forward. Process-tap PCM is
+            // upstream of the switch and of the volume (measured on macOS 14/26).
+            description.muteBehavior = mute ? CATapMutedWhenTapped : CATapUnmuted;
             stage = "Create system audio tap (requires System Audio Recording permission)";
             status = AudioHardwareCreateProcessTap(description, &capture->tap);
             if (status != noErr) goto failed;
