@@ -469,7 +469,7 @@ class MsiContent(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             xml, extracted, tables = self.fixture(root)
-            display = f"{IDENTITY['inhouse_version']}-inhouse.1"
+            display = f"{IDENTITY['inhouse_version']}-test"
             for name in ('installed.json', IDENTITY['metadata_file']):
                 path = extracted / 'File' / name
                 receipt = json.loads(path.read_text())
