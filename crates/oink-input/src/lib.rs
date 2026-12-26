@@ -205,6 +205,11 @@ pub trait InputBackend: Send + Sync {
     fn session_locked(&self) -> Option<bool> {
         None
     }
+    /// The same, asked of the system at this moment where `session_locked` follows its
+    /// notifications. Not for the input path: the question can take a while.
+    fn session_locked_now(&self) -> Option<bool> {
+        self.session_locked()
+    }
 
     /// Only synthetic backends may retain key details in diagnostics.
     fn diagnostic_key_details(&self) -> bool {

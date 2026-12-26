@@ -1803,16 +1803,23 @@ void oink_video_stop(void *handle) {
 void oink_video_free(char *value) { free(value); }
 
 // The screen that `area` lies on. Asking for the screens takes longer than a picture, so the
-// answer is kept until a picture of it fails.
+// answer is kept until a picture of it fails or the screen is no longer where it was. After
+// two screens have changed places, the kept one would show the other screen's picture.
+// Where a screen is comes from CGDisplayBounds alone: the frame in the answer is as old as
+// the answer, and the screens may have changed places while that was on its way.
 static SCDisplay *screenshot_display(CGRect area, BOOL again, char **error) {
     static SCDisplay *kept;
+    // Where the system had `kept` when it was found.
+    static CGRect place;
     CGPoint middle = CGPointMake(CGRectGetMidX(area), CGRectGetMidY(area));
     @synchronized ([SCDisplay class]) {
-        if (again || !kept || !CGRectContainsPoint(kept.frame, middle)) {
+        BOOL there = kept && CGRectEqualToRect(CGDisplayBounds(kept.displayID), place);
+        if (again || !there || !CGRectContainsPoint(place, middle)) {
             kept = nil;
             for (SCDisplay *display in get_content(error).displays)
-                if (CGRectContainsPoint(display.frame, middle)) kept = display;
-            if (!kept && error && !*error) set_error(error, @"that screen is not available for a picture");
+                if (CGRectContainsPoint(CGDisplayBounds(display.displayID), middle)) kept = display;
+            if (kept) place = CGDisplayBounds(kept.displayID);
+            else if (error && !*error) set_error(error, @"that screen is not available for a picture");
         }
         return kept;
     }
@@ -1830,7 +1837,8 @@ bool oink_video_screenshot(OinkRect area, uint32_t width, uint32_t height, uint8
             SCDisplay *display = screenshot_display(wanted, attempt > 0, error);
             if (!display) return false;
             SCStreamConfiguration *configuration = [SCStreamConfiguration new];
-            configuration.sourceRect = CGRectOffset(wanted, -display.frame.origin.x, -display.frame.origin.y);
+            CGPoint corner = CGDisplayBounds(display.displayID).origin;
+            configuration.sourceRect = CGRectOffset(wanted, -corner.x, -corner.y);
             configuration.width = width; configuration.height = height;
             configuration.scalesToFit = YES; configuration.preservesAspectRatio = NO;
             configuration.showsCursor = NO;

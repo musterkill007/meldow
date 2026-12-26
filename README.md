@@ -56,7 +56,11 @@ Claude Code or another AI program on one computer of the group can see the scree
    After Meldow is updated, start a new Claude Code session or reconnect Meldow with `/mcp`. On Windows, open Meldow before the AI program, and reconnect whenever Meldow was reopened.
 3. Tell Claude what to do, for example “Open Notepad on my Windows PC and write a shopping list”.
 
-While this is on, any program on the group’s other computers can use it. The AI program sends pictures of the screen and the list of your devices to its provider. Only you can operate the lock screen. The same goes for Windows security prompts in their default setting, which dims the desktop. Before it types text, a Mac switches its keyboard to a Latin layout and leaves it there.
+Leave the keyboard and mouse of a computer alone while an AI program works on it, also for controlling another computer from it. There is only one pointer and one keyboard, so your input and the AI’s would mix: a key you hold changes its clicks, and what you type can land in the field it has just clicked.
+
+To stop the AI, turn the switch off, pause sharing or lock the screen on the computer it operates. It carries out no further step. The step it is in may still finish or be cut short, so a text can end half way. Stopping the AI program, or pausing sharing on the computer it runs on, only keeps further calls from going out. The steps of a call that is already under way are still carried out, which usually takes a few seconds.
+
+While this is on, any program on the group’s other computers can use it. The AI program receives pictures of the screen and the list of your devices, and normally passes them on to its provider. Only you can operate the lock screen. The same goes for Windows security prompts in their default setting, which dims the desktop. Before it types text, a Mac switches its keyboard to a Latin layout and leaves it there. A Mac without any Latin layout types the text through the input method in use. Apple’s Pinyin lets it pass unchanged, and others are untried.
 
 ## Build from source
 

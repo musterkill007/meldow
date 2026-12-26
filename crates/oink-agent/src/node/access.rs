@@ -79,6 +79,10 @@ impl Node {
     pub fn fully_paused(&self) -> bool {
         lock(&self.inner.controls).pause.paused()
     }
+    /// Goes up with every pause and every resume.
+    pub(crate) fn pause_revision(&self) -> u64 {
+        lock(&self.inner.controls).pause.revision()
+    }
     pub fn pause_status(&self) -> api::PauseStatus {
         let (paused, revision, state, safety_pending) = {
             let controls = lock(&self.inner.controls);

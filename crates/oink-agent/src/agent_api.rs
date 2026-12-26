@@ -798,7 +798,7 @@ pub(crate) fn input_settings(node: &Node) -> InputSettings {
         contacts_injection_available,
         mac_scroll_feel: s.routing.mac_scroll_feel,
         forward_injected_input: s.routing.forward_injected_input,
-        computer_use: node.inner.computer_use.load(std::sync::atomic::Ordering::Relaxed),
+        computer_use: node.computer_use(),
         take_foreground_on_leave: s.routing.take_foreground_on_leave,
         forward_wheel_by_lines: s.routing.forward_wheel_by_lines,
         emergency_hold_ms: s.emergency_hold_ms.get(),
@@ -1470,6 +1470,32 @@ impl AgentApi for Node {
         }
         let _gate = self.owner_gate();
         let s = patch.apply(&input_settings(self))?;
+        // The switch for AI programs is not saved. Only an edit that names it changes it: off at
+        // once, on last of all, when everything else of the edit has been saved. An edit of
+        // another setting must not bring back what a locked screen has just turned off.
+        let switch = patch.value().get("computer_use").is_some().then_some(s.computer_use);
+        let asked = self.computer_use_turns();
+        match switch {
+            // A locked screen turns the switch off, so nobody turns it on behind one.
+            Some(true) if self.input_backend().session_locked_now() != Some(false) => {
+                return Err(command_err(
+                    "Unlock this computer before you let AI programs operate it".into(),
+                ));
+            }
+            Some(false) => self.forbid_computer_use(),
+            _ => {}
+        }
+        // Not if the screen was locked or the switch turned off while the edit was under way.
+        let allow = || match switch {
+            Some(true) if !self.allow_computer_use(asked) => Err(command_err(
+                "This computer was locked or the switch turned off meanwhile, so it stays off".into(),
+            )),
+            _ => Ok(()),
+        };
+        if switch.is_some() && patch.value().as_object().is_some_and(|edit| edit.len() == 1) {
+            // Nothing else to save.
+            return allow();
+        }
         let edits_contacts = patch.value().get("accept_contacts").is_some();
         if edits_contacts && s.accept_contacts && !self.contacts_injection_available() {
             return Err(invalid("Native contact injection is unavailable"));
@@ -1517,9 +1543,6 @@ impl AgentApi for Node {
             None
         };
         self.edit_local_input_settings(&local_patch, |candidate| {
-            self.inner
-                .computer_use
-                .store(s.computer_use, std::sync::atomic::Ordering::Relaxed);
             let routing = &mut candidate.routing;
             routing.mac_scroll_feel = s.mac_scroll_feel;
             routing.native_multifinger = s.native_multifinger;
@@ -1562,7 +1585,7 @@ impl AgentApi for Node {
                 Ok(())
             })?;
         }
-        Ok(())
+        allow()
     }
 
     fn cache_usage(&self, device: Option<DeviceKey>) -> ApiResult<Vec<CacheDevice>> {

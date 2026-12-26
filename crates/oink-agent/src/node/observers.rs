@@ -122,9 +122,11 @@ impl Node {
                     if last_session != Some(session) {
                         input.send(InputCommand::SessionLocked(session));
                         last_session = Some(session);
-                        if session == Some(true) && node.inner.computer_use.swap(false, Ordering::Relaxed) {
-                            node.emit(ApiEvent::InputSettings(crate::agent_api::input_settings(&node)));
-                        }
+                    }
+                    // As long as the screen is locked, not only when it becomes so: the switch
+                    // may have been turned on a moment after.
+                    if session == Some(true) {
+                        node.forbid_computer_use();
                     }
                     let now = Instant::now();
                     let refresh_displays = dirty.swap(false, Ordering::AcqRel)

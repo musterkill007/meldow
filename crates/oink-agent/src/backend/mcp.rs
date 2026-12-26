@@ -11,7 +11,15 @@ use super::cli::call;
 
 pub fn serve(data_dir: &Path, input: impl BufRead, out: &mut dyn Write) -> anyhow::Result<()> {
     for line in input.lines() {
-        let message: Value = serde_json::from_str(&line?)?;
+        let line = line?;
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            // Not the end of the server: the next line may be a message again.
+            if !line.trim().is_empty() {
+                let error = json!({"code": -32700, "message": "Parse error"});
+                writeln!(out, "{}", json!({"jsonrpc": "2.0", "id": null, "error": error}))?;
+            }
+            continue;
+        };
         // Notifications have no id and get no answer.
         let Some(id) = message.get("id") else { continue };
         let params = &message["params"];
@@ -64,12 +72,14 @@ fn tools() -> Value {
             "name": "devices",
             "description": "Lists the computers of the user's Meldow group with their system (`group.members`) and all their screens with size and arrangement (`layout.geometry.screens`).",
             "inputSchema": {"type": "object"},
+            // An AI program that asks before it uses a tool need not ask for this one.
+            "annotations": {"readOnlyHint": true},
         },
         {
             "name": "computer",
             // Without it Claude Code first has to search for the tool in every session.
             "_meta": {"anthropic/alwaysLoad": true},
-            "description": "Carries out actions on the screen of another computer in the user's Meldow group, a Windows PC or a Mac, one after the other, and returns a picture of that screen taken after the last one. Every call costs you a round trip, so send all steps you can foresee together, for example a click into a field, its text and Enter, or the steps that open a program: `key` win+r, `type` notepad and `key` Enter on Windows, `key` cmd+space, `type` TextEdit and `key` Enter on a Mac. After each action Meldow waits by itself until the screen has come to rest. Apart from the Run dialog and Spotlight, look at the picture before you act on something that was not there yet. When a program is slow to open, take another `screenshot`. After an error the remaining actions are left out. Coordinates are pixels of the full picture, even after `zoom`.",
+            "description": "Carries out actions on the screen of another computer in the user's Meldow group, a Windows PC or a Mac, one after the other, and returns a picture of that screen taken after the last one. Every call costs you a round trip, so send all steps you can foresee together, for example a click into a field, its text and Enter, or the steps that open a program: `key` win+r, `type` notepad and `key` Enter on Windows, `key` cmd+space, `type` TextEdit and `key` Enter on a Mac. After each action Meldow waits by itself until the screen has come to rest. Apart from the Run dialog and Spotlight, look at the picture before you act on something that was not there yet. When a program is slow to open, take another `screenshot`. After an error the remaining actions are left out, and the one it names may be half done, so look at a `screenshot` before you try again. Coordinates are pixels of the full picture, even after `zoom`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -118,6 +128,10 @@ mod tests {
 
     fn answers(data_dir: &Path, messages: &[Value]) -> Vec<Value> {
         let input: String = messages.iter().map(|message| format!("{message}\n")).collect();
+        lines(data_dir, &input)
+    }
+
+    fn lines(data_dir: &Path, input: &str) -> Vec<Value> {
         let mut out = Vec::new();
         serve(data_dir, input.as_bytes(), &mut out).unwrap();
         out.split(|byte| *byte == b'\n')
@@ -145,6 +159,17 @@ mod tests {
         assert_eq!(answers[2]["error"]["code"], -32601);
         // No backend is running here: a failed call is an answer with the reason, not the end of `serve`.
         assert_eq!(answers[3]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn a_line_that_is_no_message_does_not_end_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let ping = json!({"jsonrpc": "2.0", "id": 7, "method": "ping"});
+        let answers = lines(dir.path(), &format!("{{\n\n{ping}\n"));
+        assert_eq!(answers.len(), 2);
+        assert_eq!(answers[0]["error"]["code"], -32700);
+        assert_eq!(answers[0]["id"], Value::Null);
+        assert_eq!(answers[1], json!({"jsonrpc": "2.0", "id": 7, "result": {}}));
     }
 
     #[test]

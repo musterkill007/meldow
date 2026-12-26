@@ -16,7 +16,7 @@ use oink_protocol::v1::{Message, RawValue as V, dto, schema::WireDto};
 use oink_routing::hotkey::single_key;
 use serde::{Deserialize, Serialize};
 
-use crate::api::{AgentApi, ApiError, ApiResult, DeviceKey};
+use crate::api::{AgentApi, ApiError, ApiEvent, ApiResult, DeviceKey};
 use crate::node::Node;
 
 pub(crate) const CAPABILITY: &str = "meldow.computer-use/1";
@@ -32,8 +32,22 @@ const PER_CHARACTER: Duration = Duration::from_millis(10);
 const BUDGET: Duration = Duration::from_secs(15);
 /// Shorter than the 30 seconds a local caller waits.
 const TIMEOUT: Duration = Duration::from_secs(25);
-/// Handed over in one go. Turning the switch off or pausing takes effect only between actions.
+/// Turning the switch off takes effect only between actions, so a text must not take long.
+/// A Mac types it key by key, and a pause or a locked screen cuts it short.
 const TEXT_MAX: usize = 500;
+/// More keys than a keyboard reports at once are a mistake, and thousands would keep this computer busy.
+const KEYS_MAX: usize = 6;
+/// The keys that open something for typed text, and what `native::front` calls its kind once
+/// it is there: the Start menu, its search and the Run dialog on Windows, Spotlight on a Mac.
+const MENUS: &[(&str, &str)] = if cfg!(windows) {
+    &[
+        ("win", "Windows.UI.Core.CoreWindow"),
+        ("win+s", "Windows.UI.Core.CoreWindow"),
+        ("win+r", "#32770"),
+    ]
+} else {
+    &[("cmd+space", "com.apple.Spotlight")]
+};
 /// Below 4 MiB in total, an operation does not wait for running file transfers.
 const OPTIONS: LowOptions = LowOptions {
     send_max: 128 * 1024,
@@ -168,9 +182,13 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> tokio::task::JoinHandle
                         Err(error) => (2, V::Text(error.chars().take(250).collect())),
                     };
                     if let Ok(reply) = dto::ComputerUseReply::from_raw([reply].into()) {
-                        let _ = operation.stream.send(&Message::ComputerUseReply(reply)).await;
-                        operation.stream.finish();
-                        let _ = operation.stream.recv().await;
+                        // Apart from this loop: a computer that is slow to take its answer must
+                        // not keep the others waiting.
+                        tokio::spawn(tokio::time::timeout(TIMEOUT, async move {
+                            let _ = operation.stream.send(&Message::ComputerUseReply(reply)).await;
+                            operation.stream.finish();
+                            let _ = operation.stream.recv().await;
+                        }));
                     }
                 }
                 ModuleEvent::Inbound(stream) => stream.reject(StreamCode::Unsupported),
@@ -180,25 +198,75 @@ pub(crate) fn start(node: Node, mut port: ModulePort) -> tokio::task::JoinHandle
     })
 }
 
+impl Node {
+    /// Whether the user lets AI programs on paired computers operate this one.
+    pub(crate) fn computer_use(&self) -> bool {
+        self.computer_use_turns() % 2 == 1
+    }
+
+    /// Odd while that switch is on. Goes up whenever it is turned, and whenever it is turned
+    /// off while it is off, so that what was asked for or let in at one count ends at the next.
+    pub(crate) fn computer_use_turns(&self) -> u64 {
+        self.inner.computer_use.load(Ordering::Relaxed)
+    }
+
+    /// Turns the switch on unless it was turned off since `asked`, the count when the person
+    /// asked for it: a locked screen or a later edit has the last word. Tells whether it is on.
+    pub(crate) fn allow_computer_use(&self, asked: u64) -> bool {
+        let (same, turns) = (Ordering::Relaxed, &self.inner.computer_use);
+        let on = turns.compare_exchange(asked, asked | 1, same, same).is_ok();
+        if on && asked.is_multiple_of(2) {
+            self.emit(ApiEvent::InputSettings(crate::agent_api::input_settings(self)));
+        }
+        on
+    }
+
+    /// Turns the switch off, and tells the interface if it was on.
+    pub(crate) fn forbid_computer_use(&self) {
+        let (same, turns) = (Ordering::Relaxed, &self.inner.computer_use);
+        if turns.update(same, same, |turns| (turns | 1) + 1) % 2 == 1 {
+            self.emit(ApiEvent::InputSettings(crate::agent_api::input_settings(self)));
+        }
+    }
+}
+
+/// What the person at this computer allows from now on, to be asked again and again while
+/// actions are carried out. They end once the switch was turned or sharing was paused, even if
+/// it was put back at once: `sharing` tells whether the connection they came over still stands.
+pub(crate) fn permission(
+    node: &Node,
+    sharing: impl Fn() -> bool + Send + 'static,
+) -> impl Fn() -> Result<(), String> + Send + 'static {
+    let (node, session) = (node.clone(), node.input_backend().clone());
+    let turned = move || (node.computer_use_turns(), node.pause_revision(), node.fully_paused());
+    let admitted = turned();
+    move || {
+        let (switch, pause, paused) = turned();
+        if switch % 2 == 0 || switch != admitted.0 {
+            Err("the user has to turn on \"Let AI operate this computer\" in the settings of Meldow there".to_string())
+        } else if paused || pause != admitted.1 || !sharing() {
+            Err("sharing is paused there".to_string())
+        } else {
+            // The switch goes off only a moment after the screen was locked.
+            match session.session_locked_now() {
+                Some(false) => Ok(()),
+                Some(true) => Err("that computer is locked".to_string()),
+                None => Err("Meldow there cannot tell whether that computer is locked".to_string()),
+            }
+        }
+    }
+}
+
 async fn answer(node: &Node, inbound: &InboundLow) -> Result<Vec<u8>, String> {
     let Message::ComputerUseRequest(request) = &inbound.first else {
         return Err("unexpected message".into());
     };
-    let (this, sharing) = (node.clone(), inbound.stream.effect_validity());
-    let allowed = move || {
-        if !this.inner.computer_use.load(Ordering::Relaxed) {
-            Err("the user has to turn on \"Let AI operate this computer\" in the settings of Meldow there".to_string())
-        } else if this.fully_paused() || !sharing() {
-            Err("sharing is paused there".to_string())
-        } else {
-            Ok(())
-        }
-    };
+    let (input, sharing) = (node.input_backend().clone(), inbound.stream.effect_validity());
+    let allowed = permission(node, move || sharing());
     allowed()?;
-    let input = node.input_backend().clone();
     // A Mac drops the input of a program without this permission, and says nothing.
-    let permission = input.permissions().accessibility;
-    if !matches!(permission, PermissionState::Granted | PermissionState::NotApplicable) {
+    let granted = input.permissions().accessibility;
+    if !matches!(granted, PermissionState::Granted | PermissionState::NotApplicable) {
         return Err("the user has to give Meldow there the permission for keyboard and mouse control".into());
     }
     let action = request.action().map_err(|error| error.to_string())?;
@@ -209,7 +277,7 @@ async fn answer(node: &Node, inbound: &InboundLow) -> Result<Vec<u8>, String> {
         .map_err(|error| error.to_string())?
 }
 
-/// `allowed` is asked again before every action and before the picture.
+/// `allowed` is asked again before every action, and before and after the picture.
 fn perform(
     Operation { screen, actions, .. }: &Operation,
     displays: &[DisplayInfo],
@@ -242,24 +310,31 @@ fn perform(
         .map(|action| action.events(screen))
         .collect::<Result<_, _>>()?;
     let started = Instant::now();
-    // The window in front before a menu for typed text opened. The text must not go to that window
-    // when the menu is late.
-    let mut before = None;
+    // The menu for typed text that the keys before have asked for, and what had the keyboard
+    // before them. The text must not go to another window when the menu is late, or when the
+    // keys closed a menu that was open already.
+    let mut asked = None;
     for (n, action) in actions.iter().enumerate() {
         let done = match allowed() {
             Ok(()) if started.elapsed() > BUDGET => Err("too much for one call".into()),
-            Ok(()) if matches!(action, Action::Type { .. }) && before == Some(native::front()) => {
-                Err("no window opened for this text, take a `screenshot` before you try again".into())
-            }
             Ok(()) if dragging(input, &events[n]) => {
                 Err("someone holds a mouse button of that computer down, try again in a moment".into())
             }
             Ok(()) => {
-                before = opens_menu(&events[n]).then(native::front);
-                act(action, &events[n], screen, input, before).map_err(|error| error.to_string())
+                let before = asked.take();
+                asked = opens_menu(&events[n]).map(|kind| (kind, native::front().1));
+                let menu = if matches!(action, Action::Type { .. }) {
+                    before
+                } else {
+                    asked
+                };
+                act(action, &events[n], screen, input, menu, allowed)
             }
             refused => refused,
         };
+        // A pause or a locked screen can stop an action half way. The AI program is told
+        // that, not what the system made of it.
+        let done = done.map_err(|error| allowed().err().unwrap_or(error));
         done.map_err(|error| format!("stopped at action {} of {}: {error}", n + 1, actions.len()))?;
     }
     allowed()?;
@@ -269,11 +344,14 @@ fn perform(
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut picture, 85)
         .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
         .map_err(|error| error.to_string())?;
+    // A picture of a screen that was locked or closed to AI meanwhile is not handed out.
+    allowed()?;
     Ok(picture)
 }
 
-/// Whether someone is dragging with this computer's own mouse, perhaps on another computer. A
-/// second pointer would pull that drag along. Only a Mac reports it.
+/// Whether a mouse button is held down here, by a hand or for someone at another computer. On
+/// a Mac that includes a drag with this computer's own mouse on another computer. A second
+/// pointer would pull the drag along.
 fn dragging(input: &dyn InputBackend, events: &[InjectEvent]) -> bool {
     let held = |button| input.system_button_state(button) == Some(true);
     events.iter().any(|event| !matches!(event, InjectEvent::Key { .. }))
@@ -282,38 +360,50 @@ fn dragging(input: &dyn InputBackend, events: &[InjectEvent]) -> bool {
             .any(held)
 }
 
-/// Carries out one action and waits until the screen has come to rest and another window than
-/// `before` is in front, so that the next action or the picture meets its effect.
+/// Carries out one action and waits until the screen has come to rest and the menu that its
+/// keys ask for is in front, so that the next action or the picture meets its effect. For a
+/// text, `menu` is the one it is meant for.
 fn act(
     action: &Action,
     events: &[InjectEvent],
     screen: Rect,
     input: &dyn InputBackend,
-    before: Option<usize>,
-) -> Result<(), InputError> {
+    menu: Option<(&str, usize)>,
+    allowed: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
     if matches!(action, Action::Screenshot | Action::Zoom { .. }) {
         return Ok(());
     }
+    let told = |error: InputError| error.to_string();
     let (width, height) = picture_size(screen);
-    let look = || capture(screen, width, height);
+    let look = || capture(screen, width, height).map_err(told);
     let mut last = look()?;
+    // That picture can take a while, and the screen may have been locked meanwhile.
+    allowed()?;
     let (mut rest, mut restless) = (REACTION, RESTLESS);
     let calm = match action {
         // A tooltip shows up half a second after the pointer has come to rest.
         Action::MouseMove { .. } => REACTION,
         _ => CALM,
     };
-    if let Action::Type { text } = action {
-        native::type_text(input, text)?;
+    let awaited = if let Action::Type { text } = action {
+        // As late as possible: the menu may have gone while that picture was taken.
+        if missing(menu) {
+            return Err("the menu for this text did not come up, take a `screenshot` before you try again".into());
+        }
+        native::type_text(input, text).map_err(told)?;
         // Without the text in the picture, the AI program would type it again.
         restless += PER_CHARACTER * text.chars().count() as u32;
         rest = restless;
+        // A line break in the text closes the menu.
+        None
     } else {
-        native::operate(input, events)?;
-    }
+        native::operate(input, events).map_err(told)?;
+        menu
+    };
     let acted = Instant::now();
     let mut changed = acted;
-    while (changed.elapsed() < rest || before == Some(native::front())) && acted.elapsed() < restless {
+    while (changed.elapsed() < rest || missing(awaited)) && acted.elapsed() < restless {
         std::thread::sleep(Duration::from_millis(50));
         let now = look()?;
         let difference = last.iter().zip(&now).filter(|(a, b)| a != b).count();
@@ -419,21 +509,28 @@ fn holding(text: &str, events: Vec<InjectEvent>) -> Result<Vec<InjectEvent>, Str
         .filter(|_| !text.is_empty())
         .map(key)
         .collect::<Result<Vec<_>, _>>()?;
+    if keys.len() > KEYS_MAX {
+        return Err(format!("hold at most {KEYS_MAX} keys at a time"));
+    }
     let press = |pressed| move |&code: &KeyCode| InjectEvent::Key { code, pressed };
     let released = keys.iter().rev().map(press(false));
     Ok(keys.iter().map(press(true)).chain(events).chain(released).collect())
 }
 
-/// Whether these keys open something that takes typed text: the Start menu, its search or the
-/// Run dialog on Windows, Spotlight on a Mac.
-fn opens_menu(events: &[InjectEvent]) -> bool {
-    let presses = |keys: &&str| holding(keys, Vec::new()).is_ok_and(|keys| keys == events);
-    let menus: &[&str] = if cfg!(windows) {
-        &["win", "win+s", "win+r"]
-    } else {
-        &["cmd+space"]
-    };
-    menus.iter().any(presses)
+/// What these keys open for typed text, as `native::front` calls it.
+fn opens_menu(events: &[InjectEvent]) -> Option<&'static str> {
+    let presses = |(keys, _): &&(&str, &str)| holding(keys, Vec::new()).is_ok_and(|keys| keys == events);
+    MENUS.iter().find(presses).map(|(_, menu)| *menu)
+}
+
+/// Whether the menu that keys have asked for is not in front. It is of its kind and another
+/// window than the one before the keys: on Windows a file dialog is of the kind of the Run
+/// dialog, and would take the text when the keys did nothing.
+fn missing(menu: Option<(&str, usize)>) -> bool {
+    menu.is_some_and(|(kind, before)| {
+        let (front, window) = native::front();
+        front != kind || window == before
+    })
 }
 
 /// Meldow's own key names, also with a small first letter, and the ones Claude is used to.
@@ -505,6 +602,8 @@ mod tests {
         assert!(error(serde_json::json!({"action": "wait"})).contains("wait"));
         assert!(error(serde_json::json!({"action": "key", "text": "ctrl+你好"})).contains("你好"));
         assert!(error(serde_json::json!({"action": "key", "text": "ctrl++"})).contains("unknown key"));
+        assert!(error(serde_json::json!({"action": "key", "text": "a+b+c+d+e+f+g"})).contains("at most 6 keys"));
+        assert!(events(serde_json::json!({"action": "key", "text": "ctrl+alt+shift+win+a+b"})).is_ok());
         for name in [
             "Return",
             "super",
@@ -524,11 +623,25 @@ mod tests {
     fn only_a_menu_that_takes_text_has_to_open_before_typing() {
         let opens = |keys| opens_menu(&holding(keys, Vec::new()).unwrap());
         let (menus, others) = if cfg!(windows) {
-            (["win", "Super+R", "cmd+s"], ["", "win+Up", "ctrl+s"])
+            let start = "Windows.UI.Core.CoreWindow";
+            (
+                [("win", start), ("Super+R", "#32770"), ("cmd+s", start)],
+                ["", "win+Up", "ctrl+s"],
+            )
         } else {
-            (["cmd+space", "Command+Space", "win+space"], ["", "cmd", "cmd+s"])
+            let spotlight = "com.apple.Spotlight";
+            (
+                [
+                    ("cmd+space", spotlight),
+                    ("Command+Space", spotlight),
+                    ("win+space", spotlight),
+                ],
+                ["", "cmd", "cmd+s"],
+            )
         };
-        assert!(menus.into_iter().all(opens));
-        assert!(!others.into_iter().any(opens));
+        for (keys, menu) in menus {
+            assert_eq!(opens(keys), Some(menu), "{keys}");
+        }
+        assert!(!others.into_iter().any(|keys| opens(keys).is_some()));
     }
 }

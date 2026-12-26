@@ -172,9 +172,10 @@ pub(crate) struct Inner {
     pub(crate) prelogin_export: OnceLock<Arc<crate::prelogin::ExportTrigger>>,
     pub clip: std::sync::OnceLock<ClipHandle>,
     pub(crate) cache: crate::cache::State,
-    /// The user lets AI programs on paired computers operate this one. Kept in memory only,
-    /// so a restart turns it off, as does locking the screen.
-    pub(crate) computer_use: AtomicBool,
+    /// The user lets AI programs on paired computers operate this one while this is odd. It
+    /// counts how often the switch was turned, so that actions end when it was off in between.
+    /// Kept in memory only, so a restart turns it off, as does locking the screen.
+    pub(crate) computer_use: AtomicU64,
     #[cfg(target_os = "macos")]
     pub(crate) file_provider: Mutex<crate::file_provider::State>,
     #[cfg(target_os = "macos")]
@@ -402,7 +403,7 @@ impl Node {
                 prelogin_export: OnceLock::new(),
                 clip: OnceLock::new(),
                 cache: crate::cache::State::new(native),
-                computer_use: AtomicBool::new(false),
+                computer_use: AtomicU64::new(0),
                 input_backend: opts.input,
                 identity,
                 boot,

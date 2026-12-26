@@ -712,6 +712,19 @@ impl InputBackend for WinInput {
     fn system_cursor_clip(&self) -> Result<Option<oink_foundation::Rect>, InputError> {
         cursor_clip::application().map_err(|e| InputError::Platform(e.to_string()))
     }
+    /// A button that is down on this desktop, by a hand here or for someone at another computer.
+    fn system_button_state(&self, button: oink_foundation::input::MouseButton) -> Option<bool> {
+        use oink_foundation::input::MouseButton;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+        let key = match button {
+            MouseButton::Left => VK_LBUTTON,
+            MouseButton::Right => VK_RBUTTON,
+            MouseButton::Middle => VK_MBUTTON,
+            _ => return None,
+        };
+        // SAFETY: only reads the state of a button.
+        Some(unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
+    }
     fn pointer_capture_sample(&self) -> Option<crate::pointer_capture::CaptureSample> {
         pointer_capture::sample()
     }

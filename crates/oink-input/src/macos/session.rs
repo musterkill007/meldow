@@ -72,24 +72,26 @@ fn initial_sample(state: &AtomicU64, locked: Option<bool>) {
     }
 }
 
-fn sample_initial_lock_state() {
-    let Some(dict) = CGSessionCopyCurrentDictionary() else {
-        return;
-    };
+/// The session dictionary at this moment. The notifications can be late, and they say nothing
+/// before the first of them when this program started while someone was still logging in.
+/// Never inside a tap.
+pub(crate) fn locked_now() -> Option<bool> {
+    let dict = CGSessionCopyCurrentDictionary()?;
     // SAFETY: CG's session dictionary has string keys and CF object values.
     let dict: &CFDictionary<CFString, CFType> = unsafe { dict.cast_unchecked() };
     let flag = |key| {
         dict.get(&CFString::from_static_str(key))
             .and_then(|v| v.downcast_ref::<CFBoolean>().map(CFBoolean::as_bool))
     };
-    initial_sample(
-        &STATE,
-        initial_lock_state(
-            flag("CGSSessionScreenIsLocked"),
-            flag("kCGSSessionOnConsoleKey"),
-            flag("kCGSessionLoginDoneKey"),
-        ),
-    );
+    initial_lock_state(
+        flag("CGSSessionScreenIsLocked"),
+        flag("kCGSSessionOnConsoleKey"),
+        flag("kCGSessionLoginDoneKey"),
+    )
+}
+
+fn sample_initial_lock_state() {
+    initial_sample(&STATE, locked_now());
 }
 
 fn changed(locked: bool) {
