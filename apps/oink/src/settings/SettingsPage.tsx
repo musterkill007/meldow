@@ -32,6 +32,7 @@ import { useSponsorItems } from '../sponsor/Sponsor';
 import { settingsText } from './organization';
 import { LayoutProfileFailure } from '../api/layoutProfiles';
 import { profileErrorText } from '../arrange/snapshot';
+import { openNotificationSettings } from '../window-share/useDisplayWorkspace';
 import type { ItemMeta, SectionId } from './schema';
 export type PermState = 'granted' | 'denied' | 'not_granted' | 'not_determined' | 'unknown' | 'unsupported' | 'not_required' | 'restart_required';
 export interface SettingsJump {
@@ -400,6 +401,8 @@ export function SettingsPage({ open, platform, api, capsIme, query, jump, onActi
                     {value:'disabled',label:tr('notifications|禁用')}, {value:'minimal',label:tr('notifications|精简')},
                     {value:'default',label:tr('notifications|默认')}, {value:'verbose',label:tr('notifications|详细')},
                 ]}/> };
+            case 'displayNotifications':
+                return { node: <Button size="sm" onClick={openNotificationSettings}>{tr('打开设置')}</Button> };
             case 'logLevel':
                 return {
                     node: (<Select size="sm" aria-label={label} value={prefs.logLevel} onChange={(v) => { set('logLevel', v as LogLevel); onLog(tr('日志级别 → {0}', v)); }} options={[

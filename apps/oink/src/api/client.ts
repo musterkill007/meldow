@@ -118,6 +118,8 @@ export const shell = {
   resizePanel: (width: number, height: number) => transport.shell<void>('shell_resize_panel', { width, height }),
   showPanel: () => transport.shell<void>('shell_show_panel'),
   openUrl: (url: string) => transport.shell<void>('shell_open_url', { url }),
+  /** macOS only: the page Notifications in System Settings. */
+  openNotificationSettings: () => transport.shell<void>('shell_open_notification_settings'),
   attribution: (path: string) => transport.shell<string>('read_attribution', { path }),
   setLanguage: (language: import('../i18n').LanguageChoice) => transport.shell<void>('shell_set_language', {language}),
   setLogLevel: (level: string) => transport.shell<void>('shell_set_log_level', {level}),

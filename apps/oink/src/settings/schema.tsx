@@ -62,6 +62,11 @@ export const SECTIONS: SectionMeta[] = [
                 get keywords() { return tr('菜单栏 托盘 图标 tray'); },
             },
             { id: 'notificationLevel', get label() { return tr('通知级别'); }, get desc() { return tr('选择本机显示的通知详细程度'); } },
+            { id: 'displayNotifications', only: 'mac', get label() {
+                    return tr('扩展屏开着时的通知');
+                }, get desc() {
+                    return tr('macOS 默认在共享屏幕时不弹通知，也不响提示音。想照常收到，请在系统设置 › 通知里，把“当镜像或共享屏幕时”改成“允许通知”');
+                }, get keywords() { return tr('通知 横幅 提示音 声音 扩展屏 共享屏幕 镜像 勿扰'); } },
             { id: 'keepAwake', get label() {
                     return tr('其他设备活动时，保持屏幕常亮');
                 }, get desc() {

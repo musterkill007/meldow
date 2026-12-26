@@ -14,6 +14,8 @@ const harness = vi.hoisted(() => ({
   grant: vi.fn(),
   errors: vi.fn(),
   prompts: vi.fn(),
+  hints: vi.fn(),
+  notifications: vi.fn(async () => {}),
   share: { peers: vi.fn(), sources: vi.fn(), start: vi.fn(), request: vi.fn(), sessions: vi.fn(), stop: vi.fn(),
     access: vi.fn(), setAccess: vi.fn() },
 }));
@@ -27,10 +29,11 @@ vi.mock('../api/store', () => ({ agent: {
 } }));
 vi.mock('../api/client', async original => {
   const actual = await original<typeof import('../api/client')>();
-  return { ...actual, api: { ...actual.api, requestPermission: harness.grant } };
+  return { ...actual, api: { ...actual.api, requestPermission: harness.grant },
+    shell: { ...actual.shell, openNotificationSettings: harness.notifications } };
 });
 vi.mock('./api', () => ({ windowShare: harness.share }));
-vi.mock('oink-ui', () => ({ toast: { danger: harness.errors, warning: harness.prompts } }));
+vi.mock('oink-ui', () => ({ toast: { danger: harness.errors, warning: harness.prompts, info: harness.hints } }));
 
 const mac = 'a'.repeat(64), win = 'b'.repeat(64), third = 'c'.repeat(64);
 function cards(local: string) {
@@ -62,6 +65,7 @@ function emit(value: WindowSession) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   const s = harness.share;
   s.peers.mockResolvedValue([win]);
   s.sources.mockResolvedValue([mac]);
@@ -181,4 +185,39 @@ it('only reports the refusal on a viewer, which cannot grant it', async () => {
   emit({ ...session('viewer'), state: 'failed', error: refusal });
   expect(harness.errors).toHaveBeenCalledTimes(2);
   expect(harness.prompts).not.toHaveBeenCalled();
+});
+
+it('explains on the Mac that macOS holds back notifications, until the hint was closed once', async () => {
+  const first = renderHook(() => useDisplayWorkspace(true, 'mac', cards(mac)));
+  await waitFor(() => expect(first.result.current.status.get(win)).toBe('supported'));
+  emit({ ...session(), state: 'connecting' });
+  expect(harness.hints).not.toHaveBeenCalled();
+  emit(session());
+  expect(harness.hints).toHaveBeenCalledOnce();
+  const hint = harness.hints.mock.calls[0][0];
+  expect(hint).toMatchObject({ id: 'display-notifications', duration: 0 });
+  hint.action.onClick();
+  expect(harness.notifications).toHaveBeenCalledOnce();
+  expect(harness.errors).not.toHaveBeenCalled();
+  harness.notifications.mockRejectedValueOnce(new Error('refused'));
+  hint.action.onClick();
+  await waitFor(() => expect(harness.errors).toHaveBeenCalledOnce());
+  first.unmount();
+  // It was still open, so the next extended display explains it again.
+  harness.share.sessions.mockResolvedValue([session()]);
+  const second = renderHook(() => useDisplayWorkspace(true, 'mac', cards(mac)));
+  await waitFor(() => expect(harness.hints).toHaveBeenCalledTimes(2));
+  hint.onDismiss();
+  second.unmount();
+  const third = renderHook(() => useDisplayWorkspace(true, 'mac', cards(mac)));
+  await waitFor(() => expect(third.result.current.active.has(win)).toBe(true));
+  expect(harness.hints).toHaveBeenCalledTimes(2);
+});
+
+it('says nothing about notifications on the computer that only shows the picture', async () => {
+  const { result } = renderHook(() => useDisplayWorkspace(true, 'win', cards(win)));
+  await waitFor(() => expect(result.current.status.get(mac)).toBe('supported'));
+  emit(session('viewer'));
+  await waitFor(() => expect(result.current.active.has(mac)).toBe(true));
+  expect(harness.hints).not.toHaveBeenCalled();
 });

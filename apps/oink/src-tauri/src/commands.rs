@@ -109,6 +109,18 @@ pub async fn shell_open_url(url: String) -> Result<(), ShellError> {
         .map_err(|_| ShellError::OpenUrlFailed)
 }
 
+/// Opens the page Notifications in System Settings. The menu "when mirroring or
+/// sharing the display" there decides whether macOS shows any meanwhile.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn shell_open_notification_settings() -> Result<(), ShellError> {
+    let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+    tauri::async_runtime::spawn_blocking(move || open_external(page.as_ref()))
+        .await
+        .map_err(|_| ShellError::OpenUrlFailed)?
+        .map_err(|_| ShellError::OpenUrlFailed)
+}
+
 pub async fn open_folder(path: std::path::PathBuf) -> Result<(), ShellError> {
     tauri::async_runtime::spawn_blocking(move || open_external(path.as_os_str()))
         .await

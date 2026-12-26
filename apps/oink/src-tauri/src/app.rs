@@ -351,6 +351,8 @@ pub fn run() {
             crate::commands::shell_quit,
             #[cfg(target_os = "macos")]
             crate::commands::shell_uninstall,
+            #[cfg(target_os = "macos")]
+            crate::commands::shell_open_notification_settings,
             crate::commands::open_cache_folder,
             crate::commands::shell_set_status_icon,
             crate::commands::shell_set_log_level,

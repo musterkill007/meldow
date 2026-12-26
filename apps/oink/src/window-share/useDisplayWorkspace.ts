@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'oink-ui';
-import { ApiFailure, api } from '../api/client';
+import { ApiFailure, api, shell } from '../api/client';
 import { agent } from '../api/store';
 import type { PermissionItem } from '../api/types';
 import type { Device } from '../devices/types';
@@ -40,6 +40,30 @@ export function askScreenRecording() {
         () => agent.query('permissions', api.permissions).catch(() => {}),
         error => { toast.danger({ title: tr('无法开启扩展屏'), description: describe(error) }); });
     } },
+  });
+}
+
+/** Opens the page of macOS that decides about notifications on a shared screen. */
+export function openNotificationSettings() {
+  void shell.openNotificationSettings().catch(() => {
+    toast.danger({ title: tr('无法打开系统设置'), description: tr('请自己打开系统设置，再点“通知”。') });
+  });
+}
+
+const notificationsExplained = 'meldow:display-notifications';
+/** macOS shows no notifications and plays none of their sounds while a screen is
+ * shared, which includes the extended display. Meldow can neither read nor change
+ * that setting, so it explains it until the hint has been closed once. */
+function explainNotifications() {
+  try { if (localStorage.getItem(notificationsExplained)) return; }
+  catch { return; } // Nothing could be remembered: stay silent instead of repeating it.
+  toast.info({
+    id: 'display-notifications',
+    title: tr('扩展屏开着时，macOS 不弹通知'),
+    description: tr('提示音也不会响。想照常收到，请把“当镜像或共享屏幕时”改成“允许通知”。'),
+    duration: 0,
+    action: { label: tr('打开设置'), onClick: openNotificationSettings },
+    onDismiss: () => { try { localStorage.setItem(notificationsExplained, '1'); } catch { /* as above */ } },
   });
 }
 
@@ -105,6 +129,8 @@ export function useDisplayWorkspace(enabled: boolean, platform: 'mac' | 'win', d
   }, [enabled, localDeviceId]);
 
   const sessions = [...live.values()];
+  const sharing = sessions.some(s => s.direction === 'source' && s.state === 'ready');
+  useEffect(() => { if (sharing) explainNotifications(); }, [sharing]);
   // Updating a video frame must not cause a new profile query. Binding, closing
   // or replacing a display, on the other hand, can change native editability.
   const binding = JSON.stringify(sessions.map(s => [s.id, s.state, s.source_display_key, s.peer, s.geometry.rect.width, s.geometry.rect.height]));

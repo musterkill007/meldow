@@ -392,6 +392,21 @@ it('uses the backend recovery chord directly', () => {
   agent.adopt('input',null);
 });
 
+it('opens the page of macOS that silences notifications during an extended display, on a Mac only', () => {
+  setLanguage('zh-Hans');
+  const open = vi.spyOn(shell, 'openNotificationSettings').mockResolvedValue();
+  const { container, unmount } = render(view());
+  const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-section="general"] [data-item]'));
+  const row = rows[rows.findIndex(item => item.dataset.item === 'notificationLevel') + 1];
+  expect(row.dataset.item).toBe('displayNotifications');
+  expect(row.querySelector('.ok-row__desc')?.textContent).toContain('当镜像或共享屏幕时');
+  fireEvent.click(within(row).getByRole('button', { name: '打开设置' }));
+  expect(open).toHaveBeenCalledOnce();
+  unmount();
+  expect(render(view('win')).container.querySelector('[data-item="displayNotifications"]')).toBeNull();
+  expect(searchSections('win', '共享屏幕').get('general')).toBeUndefined();
+});
+
 it.each([['zh-Hans', '鼠标滚轮反转'], ['en', 'reverse mouse wheel']] as const)('finds both wheel directions by the old name in %s', (language, query) => {
   setLanguage(language);
   const found = searchSections('win', query).get('input');
