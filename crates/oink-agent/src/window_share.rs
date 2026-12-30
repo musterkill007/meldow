@@ -5,6 +5,27 @@
 //! identities remain session scoped.
 mod independent;
 mod placement;
+#[cfg(target_os = "macos")]
+mod places;
+/// Elsewhere every window stays in its place when the displays change.
+#[cfg(not(target_os = "macos"))]
+mod places {
+    use oink_foundation::window_share::{WindowInfo, WindowRect};
+
+    pub(super) struct Change;
+    impl Change {
+        pub(super) fn begin() -> Self {
+            Self
+        }
+    }
+    pub(super) fn take(_: &WindowInfo) {}
+    pub(super) fn keep(_: &WindowInfo, _: WindowRect) {}
+    pub(super) fn settling() -> bool {
+        false
+    }
+    pub(crate) fn settle() {}
+}
+pub(crate) use places::settle;
 mod request;
 mod screen;
 mod snapshot;

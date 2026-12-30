@@ -446,7 +446,8 @@ impl Owner {
             failed = reason.is_some(),
             "independent desk stopping"
         );
-        for id in ids.iter().rev() {
+        // A window that hangs on an earlier one goes home along with that. The other way round it would be lost.
+        for id in &ids {
             self.close_app(id, reason.clone(), notify).await;
         }
         #[cfg(any(target_os = "macos", windows))]

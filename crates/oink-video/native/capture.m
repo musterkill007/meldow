@@ -67,10 +67,13 @@ static BOOL window_layer(NSInteger layer) {
 static BOOL on_window_layer(NSDictionary *record) {
     return window_layer([record[(id)kCGWindowLayer] integerValue]);
 }
+static BOOL ordinary(SCWindow *window) {
+    pid_t pid = window.owningApplication.processID;
+    return window.windowID != 0 && window_layer(window.windowLayer) && valid_rect(window.frame) && pid > 0 && pid != getpid();
+}
 static BOOL shareable(SCWindow *window) {
     SCRunningApplication *app = window.owningApplication;
-    return window.windowID != 0 && window_layer(window.windowLayer) && valid_rect(window.frame)
-        && shareable_owner(app.processID, app.bundleIdentifier);
+    return ordinary(window) && shareable_owner(app.processID, app.bundleIdentifier);
 }
 
 @interface OinkContentResult : NSObject
@@ -122,6 +125,7 @@ static NSDictionary<NSNumber *, NSValue *> *ax_window_frames(pid_t pid);
 static NSDictionary *window_record(CGWindowID windowID);
 static BOOL transparent(NSDictionary *record);
 static BOOL extension_display(CGDirectDisplayID id);
+static CGDirectDisplayID window_display(CGRect frame);
 
 // Lists windows that sharing can actually take: ScreenCaptureKit also reports
 // windows no application exposes for control (for example a browser's offscreen
@@ -132,14 +136,16 @@ static BOOL extension_display(CGDirectDisplayID id);
 // share explains how to make them movable. Without Accessibility the share itself asks
 // for the permission, so the list stays unfiltered. Never offered is a window that its
 // application has made transparent in place of closing it.
-char *oink_video_windows(char **error) {
+// `standing` lists what can move when the displays change instead: also the windows
+// of Meldow's own interface, but none on an extended display.
+static char *listed_windows(BOOL standing, char **error) {
     @autoreleasepool {
         SCShareableContent *content = get_content(error);
         if (!content) return NULL;
         NSMutableArray *windows = [NSMutableArray array];
         NSMutableDictionary<NSNumber *, id> *controllable = [NSMutableDictionary dictionary];
         for (SCWindow *window in content.windows) {
-            if (!shareable(window) || transparent(window_record(window.windowID))) continue;
+            if (!(standing ? ordinary(window) : shareable(window)) || transparent(window_record(window.windowID))) continue;
             NSNumber *pid = @(window.owningApplication.processID);
             if (!controllable[pid]) controllable[pid] = ax_window_frames(pid.intValue) ?: (id)[NSNull null];
             CGRect frame = window.frame;
@@ -148,12 +154,29 @@ char *oink_video_windows(char **error) {
                 if (!axFrame) continue;
                 frame = axFrame.rectValue;
             }
+            if (standing && extension_display(window_display(frame))) continue;
             [windows addObject:@{ @"id": @(window.windowID), @"pid": pid,
                 @"app_name": bounded_string(window.owningApplication.applicationName, 1024),
                 @"title": bounded_string(window.title, 4096), @"rect": rect_object(frame) }];
             if (windows.count == 256) break;
         }
         return json_string(windows, error);
+    }
+}
+char *oink_video_windows(char **error) { return listed_windows(NO, error); }
+char *oink_video_standing_windows(char **error) { return listed_windows(YES, error); }
+
+// Where the monitors of this Mac stand, without any extended display.
+char *oink_video_monitors(void) {
+    @autoreleasepool {
+        CGDirectDisplayID ids[32];
+        uint32_t count = 0;
+        NSMutableArray *monitors = [NSMutableArray array];
+        if (CGGetOnlineDisplayList(32, ids, &count) != kCGErrorSuccess) return NULL;
+        for (uint32_t i = 0; i < count; i++) {
+            if (!extension_display(ids[i])) [monitors addObject:rect_object(CGDisplayBounds(ids[i]))];
+        }
+        return json_string(monitors, NULL);
     }
 }
 
@@ -261,6 +284,16 @@ static BOOL ax_movable_frame(AXUIElementRef window, CGRect *frame) {
         && AXUIElementIsAttributeSettable(window, kAXPositionAttribute, &settable) == kAXErrorSuccess && settable;
 }
 
+// The mark that the system puts on a shared window belongs to its application and calls itself a dialog.
+static BOOL ax_sharing_mark(AXUIElementRef window, CGRect frame) {
+    if (frame.size.width >= 100 && frame.size.height >= 60) return NO;
+    CFTypeRef subrole = NULL;
+    AXUIElementCopyAttributeValue(window, kAXSubroleAttribute, &subrole);
+    BOOL dialog = subrole && CFEqual(subrole, kAXDialogSubrole);
+    if (subrole) CFRelease(subrole);
+    return dialog;
+}
+
 // Window id -> AX frame for every window `pid` exposes for control, or nil when
 // controllability cannot be determined (no Accessibility trust or no SPI).
 static NSDictionary<NSNumber *, NSValue *> *ax_window_frames(pid_t pid) {
@@ -273,7 +306,8 @@ static NSDictionary<NSNumber *, NSValue *> *ax_window_frames(pid_t pid) {
         CGWindowID windowID = 0;
         if (getWindow((__bridge AXUIElementRef)candidate, &windowID) != kAXErrorSuccess || windowID == 0) continue;
         CGRect frame = CGRectZero;
-        if (!ax_movable_frame((__bridge AXUIElementRef)candidate, &frame)) continue;
+        if (!ax_movable_frame((__bridge AXUIElementRef)candidate, &frame)
+            || ax_sharing_mark((__bridge AXUIElementRef)candidate, frame)) continue;
         frames[@(windowID)] = [NSValue valueWithRect:frame];
     }
     if (windows) CFRelease(windows);
@@ -525,7 +559,7 @@ static char *window_json(NSDictionary *record, OinkWindowFrameSource source) {
     pid_t pid = [record[(id)kCGWindowOwnerPID] intValue];
     CGWindowID wid = [record[(id)kCGWindowNumber] unsignedIntValue];
     CGRect frame;
-    if (!wid || !shareable_record(record)) return NULL;
+    if (!wid || !on_window_layer(record)) return NULL;
     if (source != OinkRequireApplicationFrame && !record_rect(record, &frame)) return NULL;
     // WindowServer reports a Stage Manager thumbnail for a shelved
     // window. Preserve the actual document size and return position.
@@ -549,7 +583,8 @@ static char *window_json(NSDictionary *record, OinkWindowFrameSource source) {
 
 char *oink_window_info(uint32_t windowID, int32_t expectedPID) {
     @autoreleasepool {
-        return window_json(owned_window_record(windowID, expectedPID), OinkPreferApplicationFrame);
+        NSDictionary *record = owned_window_record(windowID, expectedPID);
+        return shareable_record(record) ? window_json(record, OinkPreferApplicationFrame) : NULL;
     }
 }
 
@@ -583,8 +618,7 @@ char *oink_windows_on(double x, double y, double width, double height) {
 }
 
 // A window that a person opens and closes, or one that asks a question. A sheet, a menu, a list of
-// suggestions or a palette is part of the window it is used in, and so is the small mark that the
-// system puts on a shared window, although it calls itself a dialog.
+// suggestions or a palette is part of the window it is used in, and so is the sharing mark.
 bool oink_window_stands_alone(uint32_t windowID, int32_t expectedPID) {
     @autoreleasepool {
         AXUIElementRef app = NULL, window = NULL;
@@ -593,8 +627,8 @@ bool oink_window_stands_alone(uint32_t windowID, int32_t expectedPID) {
         if (!copy_ax_window(windowID, expectedPID, &app, &window, &frame, NULL)) return false;
         CFTypeRef subrole = NULL;
         AXUIElementCopyAttributeValue(window, kAXSubroleAttribute, &subrole);
-        BOOL alone = subrole && (CFEqual(subrole, kAXStandardWindowSubrole)
-            || (CFEqual(subrole, kAXDialogSubrole) && frame.size.width >= 100 && frame.size.height >= 60));
+        BOOL alone = subrole && !ax_sharing_mark(window, frame)
+            && (CFEqual(subrole, kAXStandardWindowSubrole) || CFEqual(subrole, kAXDialogSubrole));
         if (subrole) CFRelease(subrole);
         CFRelease(window); CFRelease(app);
         return alone;
@@ -644,7 +678,8 @@ static NSDictionary *record_at(CGPoint point, pid_t own) {
 char *oink_window_at_point(double x, double y) {
     @autoreleasepool {
         if (!isfinite(x) || !isfinite(y)) return NULL;
-        return window_json(record_at(CGPointMake(x, y), 0), OinkServerFrame);
+        NSDictionary *record = record_at(CGPointMake(x, y), 0);
+        return shareable_record(record) ? window_json(record, OinkServerFrame) : NULL;
     }
 }
 

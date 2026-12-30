@@ -119,6 +119,7 @@ fn hand(before: WindowRect, now: WindowRect, from: (f64, f64), to: (f64, f64), s
 /// Blocking: puts a dragged window back to where the drag began.
 fn put_back(window: &WindowInfo, home: WindowRect) {
     wait_for_drop();
+    places::keep(window, home);
     capture::restore_window(window, home);
 }
 
@@ -286,7 +287,7 @@ impl Owner {
                 let (unseen, (display, display_id)) = match open {
                     Some(open) => (None, open),
                     None => {
-                        let unseen = open_unseen(&node, peer, Some(&monitor), &active)?;
+                        let unseen = open_unseen(&node, peer, Some(&monitor), Some(&window), &active)?;
                         let open = (unseen.rect, unseen.screen.display_id());
                         (Some(unseen), open)
                     }

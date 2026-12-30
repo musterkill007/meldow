@@ -636,6 +636,8 @@ impl Node {
         if let Some(id) = lock(&self.inner.log_listener).take() {
             crate::logs::unlisten(id);
         }
+        // Windows that have moved with the unseen screen are back by then.
+        let _ = tokio::task::spawn_blocking(crate::window_share::settle).await;
     }
     pub fn subscribe(&self, sink: EventSink) -> SubscriptionId {
         self.subscribe_views(sink, api::LiveViews::ALL)

@@ -485,12 +485,17 @@ fn open_unseen(
     node: &Node,
     peer: DeviceId,
     monitor: Option<&str>,
+    dragged: Option<&WindowInfo>,
     active: &impl Fn() -> Result<(), String>,
 ) -> Result<Unseen, String> {
     let mode = node
         .canvas_displays(peer)
         .and_then(|displays| monitor_mode(&displays, monitor, None))
         .ok_or(request::INTERRUPTED)?;
+    let _change = places::Change::begin();
+    if let Some(window) = dragged {
+        places::take(window);
+    }
     // Windows counts its modes in pixels. With them it need not change the mode again below.
     let size = if cfg!(windows) { mode.pixels } else { mode.points };
     let (mut screen, _) = ExtendedScreen::open(node, peer, size, true, active)?;
@@ -521,6 +526,7 @@ fn place_window(
     if !allowed() {
         return Err(request::INTERRUPTED.into());
     }
+    places::take(window);
     // The window may have been closed during the first negotiation.
     // Recheck just the original process and window.
     let selected = capture::window_info(window).ok_or(UNAVAILABLE)?;
@@ -598,7 +604,7 @@ impl Owner {
                     Ok(())
                 }
             };
-            open_unseen(&node, peer, None, &active)
+            open_unseen(&node, peer, None, None, &active)
         })
         .await
         .map_err(|e| unavailable(e.to_string()))?
@@ -1121,8 +1127,9 @@ impl Owner {
             }
         }
         // A new window may still hang on the pointer, for example a tab that becomes one. Without a
-        // shared window an application can still open where its last one stood.
-        let looks = self.apps.source.as_ref().is_some_and(|source| source.look_at <= now);
+        // shared window an application can still open where its last one stood. What the system has
+        // put there goes back first.
+        let looks = !places::settling() && self.apps.source.as_ref().is_some_and(|source| source.look_at <= now);
         if looks && !self.apps.negotiating() && !button_held(&self.node) {
             self.share_new_window().await;
             return;
@@ -1205,6 +1212,7 @@ impl Owner {
             let display = source.marker.geometry.rect;
             let (node, screen, window) = (self.node.clone(), Arc::clone(screen), v.source_window.clone());
             let resized = tokio::task::spawn_blocking(move || -> Result<_, String> {
+                let _change = places::Change::begin();
                 let stands =
                     |display: WindowRect| capture::observed_window(&window).is_some_and(|w| on_screen(w.rect, display));
                 let stood = stands(display);

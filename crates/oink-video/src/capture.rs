@@ -171,6 +171,8 @@ mod platform {
 
     unsafe extern "C" {
         fn oink_video_windows(error: *mut *mut c_char) -> *mut c_char;
+        fn oink_video_standing_windows(error: *mut *mut c_char) -> *mut c_char;
+        fn oink_video_monitors() -> *mut c_char;
         fn oink_window_left_drag_point(x: *mut f64, y: *mut f64) -> bool;
         fn oink_window_at_point(x: f64, y: f64) -> *mut c_char;
         fn oink_window_info(window: u32, expected_pid: i32) -> *mut c_char;
@@ -565,9 +567,29 @@ mod platform {
     }
 
     pub fn windows() -> Result<Vec<WindowInfo>> {
+        listed(oink_video_windows)
+    }
+
+    /// Where everything stands that can move when the displays change: also the windows of Meldow's
+    /// own interface, but none on an extended display.
+    pub fn standing_windows() -> Result<Vec<WindowInfo>> {
+        listed(oink_video_standing_windows)
+    }
+
+    /// Where the monitors of this Mac stand, without any extended display.
+    pub fn monitors() -> Vec<WindowRect> {
+        // SAFETY: The result is either null or a native-owned JSON string transferred once.
+        let json = unsafe { take_string(oink_video_monitors()) };
+        let monitors = json.and_then(|json| serde_json::from_str(&json).ok());
+        let mut monitors: Vec<WindowRect> = monitors.unwrap_or_default();
+        monitors.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+        monitors
+    }
+
+    fn listed(list: unsafe extern "C" fn(*mut *mut c_char) -> *mut c_char) -> Result<Vec<WindowInfo>> {
         let mut error = std::ptr::null_mut();
         // SAFETY: Both result pointers are owned native C strings.
-        let result = unsafe { oink_video_windows(&mut error) };
+        let result = unsafe { list(&mut error) };
         // SAFETY: Matching ownership contract described above.
         let problem = unsafe { take_string(error) };
         // SAFETY: Matching ownership contract described above.
@@ -1136,9 +1158,10 @@ pub(crate) fn start_sender_display(
 #[cfg(target_os = "macos")]
 pub use platform::{
     CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus, gather_dialog,
-    is_extended_display, leave_full_screen, left_drag_point, move_window_to_display, observed_window, park_window,
-    resize_window, restore_window, screenshot, shown_window, start_display, start_window, unminimize_window,
-    window_at_point, window_focused, window_geometry, window_info, window_on, window_scale, window_takes, windows,
+    is_extended_display, leave_full_screen, left_drag_point, monitors, move_window_to_display, observed_window,
+    park_window, resize_window, restore_window, screenshot, shown_window, standing_windows, start_display,
+    start_window, unminimize_window, window_at_point, window_focused, window_geometry, window_info, window_on,
+    window_scale, window_takes, windows,
 };
 
 #[cfg(windows)]

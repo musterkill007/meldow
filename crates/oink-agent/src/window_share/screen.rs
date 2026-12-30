@@ -1,7 +1,7 @@
 //! The extended display behind one source session. It starts empty; people
 //! drag any windows onto it and those come back to the main display when it closes.
 //! Every method blocks on native display work; call them from blocking threads.
-use super::{Node, lock, placement};
+use super::{Node, lock, placement, places};
 use oink_foundation::{
     DeviceId,
     window_share::{DEFAULT_VIDEO_FPS, DisplayMode, WindowRect},
@@ -226,6 +226,8 @@ impl Drop for ExtendedScreen {
                 "returned windows from the extended display"
             );
         }
+        // The other windows stay in their places.
+        let _change = self.parked.then(places::Change::begin);
         // Assigning drops the display here, after the windows have moved.
         self.display = None;
     }
