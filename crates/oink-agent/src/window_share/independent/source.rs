@@ -1103,7 +1103,7 @@ impl Owner {
                 let (node, screen) = (self.node.clone(), Arc::clone(screen));
                 let _ = tokio::task::spawn_blocking(move || {
                     let _observation = lock(&node.inner.profiles.native.observation_gate);
-                    lock(&screen).place(&node)
+                    lock(&screen).place(&node, None)
                 })
                 .await;
             }

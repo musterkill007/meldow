@@ -3,9 +3,12 @@
 //! the monitor that shows it on the desk. A window dragged towards that monitor then arrives
 //! on it. The screen of independent windows is seen by nobody. It hangs on the far corner of
 //! the desktop by a single pixel, so that no edge leads there.
+//!
+//! The system can push the real screens aside for a new display, or put them where they once
+//! stood beside it. They go back to where the person has them.
 use crate::node::Node;
 use oink_display::{
-    arrangement::{NativeConfiguration, NativeOrigin, snap, snap_beside},
+    arrangement::{NativeConfiguration, NativeDisplay, NativeOrigin, snap, snap_beside, validate_rectangles},
     layout::Layout,
 };
 use oink_foundation::{DeviceId, Point, Rect, window_share::WindowRect};
@@ -13,10 +16,22 @@ use oink_foundation::{DeviceId, Point, Rect, window_share::WindowRect};
 /// Right of and below every desktop. The nearest place to it is the free corner.
 const FAR: Point = Point::new(1e6, 1e6);
 
+/// How the displays stand before one comes or takes another mode.
+pub(super) fn desktop(node: &Node) -> Option<NativeConfiguration> {
+    node.inner.display_backend.as_ref()?.native_configuration().ok()
+}
+
 /// Called under the platform observation gate, on the blocking worker.
-/// `shown` names the viewer and its monitor, if anybody sees the display.
+/// `shown` names the viewer and its monitor, if anybody sees the display. The real screens go
+/// back to where they stood `before`.
 /// No valid plan (including a mirrored or stale display) means no OS edit.
-pub(super) fn arrange(node: &Node, key: &str, current: WindowRect, shown: Option<(DeviceId, Option<&str>)>) {
+pub(super) fn arrange(
+    node: &Node,
+    key: &str,
+    current: WindowRect,
+    shown: Option<(DeviceId, Option<&str>)>,
+    before: Option<&NativeConfiguration>,
+) {
     let Some(backend) = node.inner.display_backend.as_ref() else {
         return;
     };
@@ -28,24 +43,27 @@ pub(super) fn arrange(node: &Node, key: &str, current: WindowRect, shown: Option
         return;
     }
     let (layout, _, _) = node.layout();
-    let Some(origins) = plan(&layout, node.id(), &native, key, shown) else {
+    let plan = |before| plan(&layout, node.id(), &native, key, shown, before);
+    // With another size by now they may no longer fit together there.
+    let Some(origins) = plan(before).or_else(|| plan(None)) else {
         return;
     };
-    let stands = |bounds: Rect| origins.iter().any(|o| o.key == key && at(o.origin, bounds));
-    if stands(current) {
+    let astray = |now: &NativeConfiguration| {
+        let stands = |d: &NativeDisplay| origins.iter().any(|o| o.key == d.key && at(o.origin, d.bounds));
+        now.sources().filter(|d| !stands(d)).count()
+    };
+    let moved = astray(&native);
+    if moved == 0 {
         return;
     }
     // Both backends revalidate the snapshot. On macOS a separate
     // process writes it to avoid blocking the owning Quartz process.
     let seen = shown.is_some();
     let result = backend.apply_native_origins(&native, &origins);
-    let placed = || {
-        let now = backend.native_configuration();
-        now.is_ok_and(|now| now.sources().any(|d| d.key == key && stands(d.bounds)))
-    };
+    let placed = || backend.native_configuration().is_ok_and(|now| astray(&now) == 0);
     match result {
-        Err(error) if !placed() => tracing::warn!(%error, seen, "could not place the virtual display"),
-        _ => tracing::info!(seen, "placed the virtual display"),
+        Err(error) if !placed() => tracing::warn!(%error, seen, moved, "could not place the virtual display"),
+        _ => tracing::info!(seen, moved, "placed the virtual display"),
     }
 }
 
@@ -60,12 +78,25 @@ fn plan(
     native: &NativeConfiguration,
     key: &str,
     shown: Option<(DeviceId, Option<&str>)>,
+    before: Option<&NativeConfiguration>,
 ) -> Option<Vec<NativeOrigin>> {
     if native.displays.iter().any(|d| d.mirror_of.is_some()) {
         return None;
     }
     let moving = native.displays.iter().position(|d| d.key == key && !d.primary)?;
-    let bounds: Vec<_> = native.sources().map(|d| d.bounds).collect();
+    let mut bounds: Vec<_> = native.sources().map(|d| d.bounds).collect();
+    if let Some(before) = before {
+        for (display, bounds) in native.sources().zip(&mut bounds) {
+            if let Some(stood) = before.sources().find(|d| d.key == display.key && d.key != key) {
+                (bounds.x, bounds.y) = (stood.bounds.x, stood.bounds.y);
+            }
+        }
+        // The system can have given one of them another size. The virtual display must not be what
+        // holds them together.
+        let mut monitors = bounds.clone();
+        monitors.remove(moving);
+        validate_rectangles(&monitors).ok()?;
+    }
     let next = match shown {
         Some((viewer, monitor)) => {
             let (center, size) = (monitor_center(layout, local, viewer, monitor)?, bounds[moving]);
@@ -83,7 +114,7 @@ fn plan(
             origin: if i == moving {
                 next
             } else {
-                Point::new(d.bounds.x, d.bounds.y)
+                Point::new(bounds[i].x, bounds[i].y)
             },
         })
         .collect::<Vec<_>>();
@@ -109,7 +140,7 @@ fn monitor_center(layout: &Layout, local: DeviceId, viewer: DeviceId, monitor: O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oink_display::arrangement::{NativeDisplay, shares_edge};
+    use oink_display::arrangement::shares_edge;
     use oink_foundation::display::DisplayInfo;
 
     const MAC: DeviceId = DeviceId([1; 32]);
@@ -173,7 +204,7 @@ mod tests {
         before: &NativeConfiguration,
         shown: Option<(DeviceId, Option<&str>)>,
     ) -> Point {
-        let origins = plan(layout, source, before, "extension", shown).unwrap();
+        let origins = plan(layout, source, before, "extension", shown, None).unwrap();
         let after = before.with_origins(&origins).unwrap();
         for real in before.sources().filter(|d| d.key != "extension") {
             assert!(after.displays.contains(real), "the real displays must stay fixed");
@@ -267,6 +298,40 @@ mod tests {
     }
 
     #[test]
+    fn the_real_screens_go_back_to_where_they_stood_before_the_new_one_came() {
+        let of = Rect::new;
+        let outer = of(1470., -484., 2560., 1440.);
+        let after = |stood: [Rect; 2], now: [Rect; 3]| {
+            let before = native(&[("main", stood[0]), ("outer", stood[1])]);
+            let now = native(&[("main", now[0]), ("outer", now[1]), ("extension", now[2])]);
+            let origins = plan(&Layout::default(), MAC, &now, "extension", None, Some(&before))?;
+            let after = now.with_origins(&origins).unwrap();
+            Some(["main", "outer", "extension"].map(|key| after.displays.iter().find(|d| d.key == key).unwrap().bounds))
+        };
+        // The system has put the new one between the two, or knows other places for the three.
+        for (pushed, new) in [
+            (of(4030., -484., 2560., 1440.), of(1470., 0., 2560., 1440.)),
+            (of(1470., 0., 2560., 1440.), of(0., -1440., 2560., 1440.)),
+        ] {
+            assert_eq!(
+                after([MAIN, outer], [MAIN, pushed, new]),
+                Some([MAIN, outer, of(4029., 956., 2560., 1440.)])
+            );
+        }
+        // Also one that has another size by now.
+        let new = of(3390., 0., 1920., 1080.);
+        assert_eq!(
+            after([MAIN, outer], [MAIN, of(1470., 0., 1920., 1080.), new]),
+            Some([MAIN, of(1470., -484., 1920., 1080.), of(3389., 596., 1920., 1080.)])
+        );
+        // But not when only the new one would join the two, or they would lie on each other.
+        for wide in [1710., 1280.] {
+            let stood = [of(0., 0., wide, 956.), of(wide, 0., 1920., 1080.)];
+            assert_eq!(after(stood, [MAIN, of(1470., 0., 1920., 1080.), new]), None);
+        }
+    }
+
+    #[test]
     fn missing_identity_primary_or_mirroring_never_authorize_an_automatic_move() {
         let layout = desk();
         let mut config = native(&[
@@ -276,13 +341,23 @@ mod tests {
         ]);
         let shown = Some((WIN, None));
         for key in ["absent", "main"] {
-            assert!(plan(&layout, MAC, &config, key, shown).is_none());
-            assert!(plan(&layout, MAC, &config, key, None).is_none());
+            assert!(plan(&layout, MAC, &config, key, shown, None).is_none());
+            assert!(plan(&layout, MAC, &config, key, None, None).is_none());
         }
         // Nor without a place for the viewer.
-        assert!(plan(&layout, MAC, &config, "extension", Some((DeviceId([3; 32]), None))).is_none());
+        assert!(
+            plan(
+                &layout,
+                MAC,
+                &config,
+                "extension",
+                Some((DeviceId([3; 32]), None)),
+                None
+            )
+            .is_none()
+        );
         config.displays[1].mirror_of = Some("main".into());
-        assert!(plan(&layout, MAC, &config, "extension", shown).is_none());
-        assert!(plan(&layout, MAC, &config, "extension", None).is_none());
+        assert!(plan(&layout, MAC, &config, "extension", shown, None).is_none());
+        assert!(plan(&layout, MAC, &config, "extension", None, None).is_none());
     }
 }

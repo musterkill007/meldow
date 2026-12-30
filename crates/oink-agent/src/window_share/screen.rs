@@ -2,6 +2,7 @@
 //! drag any windows onto it and those come back to the main display when it closes.
 //! Every method blocks on native display work; call them from blocking threads.
 use super::{Node, lock, placement, places};
+use oink_display::arrangement::NativeConfiguration;
 use oink_foundation::{
     DeviceId,
     window_share::{DEFAULT_VIDEO_FPS, DisplayMode, WindowRect},
@@ -87,6 +88,7 @@ impl ExtendedScreen {
         // that it is ours.
         let _observation = lock(&node.inner.profiles.native.observation_gate);
         active()?;
+        let before = placement::desktop(node);
         #[cfg(windows)]
         let display = {
             let lease = crate::display_driver::acquire(node, active)?;
@@ -124,7 +126,7 @@ impl ExtendedScreen {
             group.place_virtual_display(key.clone(), None);
         }
         active()?;
-        let bounds = screen.place(node)?;
+        let bounds = screen.place(node, before.as_ref())?;
         Ok((screen, bounds))
     }
 
@@ -135,8 +137,9 @@ impl ExtendedScreen {
             .ok_or_else(|| "The extended display has no position".to_string())
     }
 
-    /// Stands the display where it belongs among the displays of this computer.
-    pub(super) fn place(&self, node: &Node) -> Result<WindowRect, String> {
+    /// Stands the display where it belongs among the displays of this computer, and those back to
+    /// where they stood `before` it came or took another mode.
+    pub(super) fn place(&self, node: &Node, before: Option<&NativeConfiguration>) -> Result<WindowRect, String> {
         self.verify_binding()?;
         let current = self.bounds()?;
         let Some(key) = self.key.as_deref() else {
@@ -146,7 +149,7 @@ impl ExtendedScreen {
             return Ok(current);
         }
         let shown = (!self.parked).then_some((self.viewer, self.monitor.as_deref()));
-        placement::arrange(node, key, current, shown);
+        placement::arrange(node, key, current, shown, before);
         self.verify_binding()?;
         // Never feed predicted coordinates to the video or input paths.
         self.bounds()
@@ -191,14 +194,16 @@ impl ExtendedScreen {
             .as_ref()
             .ok_or_else(|| "The extended display is closed".to_string())?;
         // Only its place may be stale.
+        let mut before = None;
         if !self.matches(mode, hz) {
+            before = placement::desktop(node);
             self.refresh_hz = display
                 .resize_with_refresh(mode.points, mode.density, hz)
                 .map_err(|e| e.to_string())?;
         }
         self.monitor = monitor;
         let rect = if active() {
-            self.place(node)?
+            self.place(node, before.as_ref())?
         } else {
             self.verify_binding()?;
             self.bounds()?
