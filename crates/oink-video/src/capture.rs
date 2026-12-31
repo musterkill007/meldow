@@ -1181,8 +1181,6 @@ pub(crate) fn start_sender_display(
 #[cfg(windows)]
 pub use platform::observed_window as phone_window;
 #[cfg(target_os = "macos")]
-pub use platform::{phone_window, phone_window_focused};
-#[cfg(target_os = "macos")]
 pub use platform::{
     CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus, gather_dialog,
     is_extended_display, leave_full_screen, left_drag_point, monitors, move_window_to_display, observed_window,
@@ -1190,6 +1188,8 @@ pub use platform::{
     start_window, unminimize_window, window_at_point, window_focused, window_geometry, window_info, window_on,
     window_scale, window_takes, windows,
 };
+#[cfg(target_os = "macos")]
+pub use platform::{phone_window, phone_window_focused};
 
 #[cfg(windows)]
 #[path = "capture/windows/mod.rs"]

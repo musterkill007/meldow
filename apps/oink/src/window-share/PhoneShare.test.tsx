@@ -160,7 +160,7 @@ it('never shows raw IPC errors and ignores an out-of-date status after stop', as
   await click('Stop sharing');
   await button('Connect Android phone');
   expect(stop).toHaveBeenCalledTimes(1);
-  await act(async () => resolve({ state: 'waiting', title: windowInfo.title, control: false, url }));
+  await act(async () => resolve({ state: 'waiting', title: windowInfo.title, control: false, page_opened: false, url }));
   expect(screen.queryByRole('button', { name: 'Stop sharing with phone' })).toBeNull();
 });
 

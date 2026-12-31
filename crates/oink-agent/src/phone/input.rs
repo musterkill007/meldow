@@ -85,7 +85,7 @@ mod platform {
 
     // Meldow can post HID Null activity to keep a paired desktop awake.
     // Query concrete input kinds so a pulse cannot block the phone.
-    fn recent_input(mut recent: impl FnMut(CGEventType) -> bool) -> bool {
+    fn recent_input(recent: impl FnMut(CGEventType) -> bool) -> bool {
         [
             CGEventType::MouseMoved,
             CGEventType::KeyDown,
@@ -105,7 +105,7 @@ mod platform {
             CGEventType::TabletProximity,
         ]
         .into_iter()
-        .any(&mut recent)
+        .any(recent)
     }
 
     fn idle() -> Delivery {
@@ -116,8 +116,7 @@ mod platform {
             | CGEventFlags::MaskShift;
         let active = |kind| {
             let elapsed = CGEventSource::seconds_since_last_event_type(hid, kind);
-            !elapsed.is_finite()
-                || (elapsed < 0.4 && (elapsed != 0. || CGEventSource::counter_for_event_type(hid, kind) != 0))
+            !elapsed.is_finite() || elapsed < 0.4
         };
         if CGEventSource::flags_state(hid).intersects(modifiers)
             || (0..5).any(|button| CGEventSource::button_state(hid, CGMouseButton(button)))
@@ -142,10 +141,20 @@ mod platform {
         CGEvent::set_integer_value_field(Some(event), CGEventField::MouseEventNumber, number);
         CGEvent::set_integer_value_field(Some(event), CGEventField::MouseEventButtonNumber, 0);
         CGEvent::set_integer_value_field(Some(event), CGEventField::MouseEventClickState, 1);
-        CGEvent::set_double_value_field(Some(event), CGEventField::MouseEventPressure, if pressed { 1. } else { 0. });
+        CGEvent::set_double_value_field(
+            Some(event),
+            CGEventField::MouseEventPressure,
+            if pressed { 1. } else { 0. },
+        );
     }
 
-    pub(super) fn post(window: &WindowInfo, x: f64, y: f64, dy: Option<f64>, current: impl Fn() -> Delivery) -> Delivery {
+    pub(super) fn post(
+        window: &WindowInfo,
+        x: f64,
+        y: f64,
+        dy: Option<f64>,
+        current: impl Fn() -> Delivery,
+    ) -> Delivery {
         if !available() {
             return Err("permission");
         }
@@ -209,13 +218,16 @@ mod platform {
         fn the_private_click_pair_identifies_one_button_and_one_window_without_posting() {
             let source = CGEventSource::new(CGEventSourceStateID::Private).unwrap();
             for (kind, pressed) in [(CGEventType::LeftMouseDown, true), (CGEventType::LeftMouseUp, false)] {
-                let event = CGEvent::new_mouse_event(Some(&source), kind, NSPoint::new(120., 180.), CGMouseButton::Left)
-                    .unwrap();
+                let at = NSPoint::new(120., 180.);
+                let event = CGEvent::new_mouse_event(Some(&source), kind, at, CGMouseButton::Left).unwrap();
                 target(&event, 72);
                 click(&event, 3, pressed);
                 for (field, value) in [
                     (CGEventField::MouseEventWindowUnderMousePointer, 72),
-                    (CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent, 72),
+                    (
+                        CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
+                        72,
+                    ),
                     (CGEventField::MouseEventNumber, 3),
                     (CGEventField::MouseEventButtonNumber, 0),
                     (CGEventField::MouseEventClickState, 1),
@@ -327,7 +339,13 @@ mod platform {
         }
     }
 
-    pub(super) fn post(window: &WindowInfo, x: f64, y: f64, dy: Option<f64>, current: impl Fn() -> Delivery) -> Delivery {
+    pub(super) fn post(
+        window: &WindowInfo,
+        x: f64,
+        y: f64,
+        dy: Option<f64>,
+        current: impl Fn() -> Delivery,
+    ) -> Delivery {
         let at = POINT {
             x: x.floor() as i32,
             y: y.floor() as i32,

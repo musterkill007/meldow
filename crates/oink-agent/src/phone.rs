@@ -104,7 +104,11 @@ impl Host {
         if current.as_ref().is_some_and(|active| {
             matches!(
                 lock(&active.status).state,
-                PhoneState::Waiting | PhoneState::Connecting | PhoneState::WaitingWindow | PhoneState::Live | PhoneState::Paused
+                PhoneState::Waiting
+                    | PhoneState::Connecting
+                    | PhoneState::WaitingWindow
+                    | PhoneState::Live
+                    | PhoneState::Paused
             )
         }) {
             return Err(problem("phone_busy"));
