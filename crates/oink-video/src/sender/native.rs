@@ -2592,22 +2592,26 @@ mod tests {
         Ok(())
     }
 
+    /// As many checks as a peer sends with the library's own setting.
+    const USUAL_CHECKS: u32 = 8;
+
     /// A source and a receiver that reach each other only through a relay.
     struct RelayedPeers {
         source: Arc<dyn PeerConnection>,
         source_state: Arc<State>,
         receiver: Arc<dyn PeerConnection>,
         receiver_state: Arc<State>,
-        /// The source's datagrams that the relay has dropped.
-        dropped: Arc<AtomicU64>,
+        /// How many datagrams of the source the relay has dropped.
+        dropped: watch::Receiver<u32>,
         relay: JoinHandle<()>,
         _channel: Arc<dyn DataChannel>,
     }
 
     impl RelayedPeers {
-        /// The relay drops everything until `silence` is over, as if the
-        /// receiver's system did not let it into the network before.
-        async fn connect(silence: Duration) -> Result<Self> {
+        /// The relay drops everything until it has dropped more than `limit`
+        /// datagrams of the source, as if the receiver's system did not let it
+        /// into the network before.
+        async fn connect(limit: u32) -> Result<Self> {
             let (source, source_state) = loopback_peer(media_settings()).await?;
             // The receiver keeps the usual number of checks.
             let settings = SettingEngineBuilder::new()
@@ -2634,22 +2638,21 @@ mod tests {
                 .set_remote_description(RTCSessionDescription::answer(answer)?)
                 .await?;
 
-            let dropped = Arc::new(AtomicU64::new(0));
-            let count = Arc::clone(&dropped);
-            let opens = Instant::now() + silence;
+            let (count, dropped) = watch::channel(0);
             let relay = tokio::spawn(async move {
                 let (mut from_source, mut from_receiver) = ([0; 2048], [0; 2048]);
                 loop {
+                    let open = *count.borrow() > limit;
                     tokio::select! {
                         Ok((size, _)) = as_receiver.recv_from(&mut from_source) => {
-                            if Instant::now() < opens {
-                                count.fetch_add(1, Ordering::Relaxed);
-                            } else {
+                            if open {
                                 let _ = as_source.send_to(&from_source[..size], receiver_address).await;
+                            } else {
+                                count.send_modify(|dropped| *dropped += 1);
                             }
                         }
                         Ok((size, _)) = as_source.recv_from(&mut from_receiver) => {
-                            if Instant::now() >= opens {
+                            if open {
                                 let _ = as_receiver.send_to(&from_receiver[..size], source_address).await;
                             }
                         }
@@ -2697,8 +2700,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_receiver_that_reaches_the_network_late_still_connects() -> Result<()> {
-        // The receiver's own checks are over after 1.4 s.
-        let peers = RelayedPeers::connect(Duration::from_secs(3)).await?;
+        // The receiver's own checks have run out by then. A source with the
+        // usual number of checks never sends the one that opens the relay.
+        let peers = RelayedPeers::connect(USUAL_CHECKS).await?;
         let result = tokio::time::timeout(Duration::from_secs(15), async {
             tokio::try_join!(
                 wait_connected(&peers.source_state),
@@ -2713,13 +2717,18 @@ mod tests {
 
     #[tokio::test]
     async fn a_receiver_that_never_answers_ends_the_wait_in_time() -> Result<()> {
-        let peers = RelayedPeers::connect(Duration::from_secs(60)).await?;
-        let result = super::wait_connected(&peers.source_state, Duration::from_secs(3)).await;
-        let checks = peers.dropped.load(Ordering::Relaxed);
+        let mut peers = RelayedPeers::connect(u32::MAX).await?;
+        let further_check = tokio::time::timeout(
+            Duration::from_secs(15),
+            peers.dropped.wait_for(|dropped| *dropped > USUAL_CHECKS),
+        )
+        .await
+        .map(|seen| seen.map(drop));
+        let result = super::wait_connected(&peers.source_state, Duration::from_millis(100)).await;
         peers.close().await;
+        further_check.context("the source gave up before its time")??;
         let error = result.expect_err("nothing answers the source");
         assert_eq!(error.to_string(), "window video connection timed out");
-        assert!(checks > 8, "the source gave up before its time, after {checks} checks");
         Ok(())
     }
 
