@@ -1,10 +1,14 @@
 ## English
 
-This is a test build of Meldow Test, a program of its own. It installs beside Meldow and leaves its settings, pairings and permissions alone. Run only one of the two on a computer at a time. The packages carry no Apple Developer ID or Windows publisher signature, and Apple has not notarized the Mac app. In the Mac package, automatic updates, launch at login, the virtual microphone installer, the File Provider extension and crash reporting are off. Install the same build on every computer in the group.
+Meldow Test installs beside Meldow and keeps its own settings, pairings and permissions. Run one edition at a time and use the same Test build on all paired computers.
+
+If your current Test build has no update channel, install this build manually once. Meldow Test then checks for new Test builds automatically. Follow the in-app prompt to download and restart. The Mac updater uses the ZIP from this release. The DMG contains the same signed app.
+
+The packages carry no Apple Developer ID or Windows publisher signature. Apple has not notarized the Mac app. Launch at login, the virtual microphone installer, the File Provider extension and crash reporting are off on Mac.
 
 ### Mac (Apple silicon, macOS 14.2 or later)
 
-1. Quit Meldow and Meldow Test if they are running. Unzip the package and move `Meldow Test.app` to Applications.
+1. Quit Meldow and Meldow Test if they are running. Open the DMG and drag `Meldow Test.app` to Applications. Replace the previous Test copy if prompted, then eject the disk image.
 2. macOS blocks an app that is not notarized. Clear the download mark in Terminal:
 
    ```sh
@@ -12,8 +16,8 @@ This is a test build of Meldow Test, a program of its own. It installs beside Me
    ```
 
    Or open the app once, then choose Open Anyway in System Settings under Privacy & Security.
-3. On first use, click Start on the permission page. Meldow asks for one permission after the other, opens the right list in System Settings and shows the next step in a small window next to it. A skipped permission can be granted later in Meldow's settings under Permissions.
-4. These permissions carry over from an earlier build signed with the certificate named above. If the earlier build had another signature, remove the old Meldow entry from each list and turn on the new one, and grant System Audio Recording again in Meldow's settings.
+3. On first use, click Start on the permission page. Meldow Test opens each list in System Settings and shows the next step beside it. You can grant skipped permissions later in Meldow Test under Settings › Permissions.
+4. Permissions carry over from a Test build signed with the same certificate. If the signature changed, remove the old Meldow Test entry from each list, enable the new one and grant System Audio Recording again in Meldow Test.
 
 ### Windows (x64)
 
@@ -22,11 +26,15 @@ This is a test build of Meldow Test, a program of its own. It installs beside Me
 
 ## 简体中文
 
-这是 Meldow Test 的测试版。它是一个独立的程序，和 Meldow 装在一起互不影响，设置、配对和授权都各自独立。同一台电脑上，两个不要同时运行。安装包没有 Apple Developer ID 签名，也没有 Windows 发布者签名，Mac 应用未经 Apple 公证。Mac 版关闭了自动更新、开机自启、虚拟麦克风安装、File Provider 扩展和崩溃上报。同一组内的每台电脑请安装同一个版本。
+Meldow Test 可以和 Meldow 一起安装，设置、配对和授权各自独立。同一台电脑上请只运行其中一个版本，配对的电脑请使用相同的 Test 版本。
+
+如果旧版 Test 没有更新功能，请先手动安装本版一次。此后 Meldow Test 会自动检查测试版更新，收到提示后即可在应用内下载并重启升级。Mac 自动更新使用 ZIP，DMG 中是同一份已签名的应用。
+
+安装包没有 Apple Developer ID 签名或 Windows 发布者签名，Mac 应用未经 Apple 公证。Mac 版关闭了开机自启、虚拟麦克风安装、File Provider 扩展和崩溃上报。
 
 ### Mac（Apple 芯片，macOS 14.2 或更高版本）
 
-1. 如果 Meldow 或 Meldow Test 正在运行，先退出。解压安装包，把 `Meldow Test.app` 移到「应用程序」。
+1. 如果 Meldow 或 Meldow Test 正在运行，先退出。打开 DMG，把 `Meldow Test.app` 拖到「应用程序」。如果提示已存在旧版 Test，选择「替换」，然后推出磁盘映像。
 2. macOS 会拦截未公证的应用。在终端清除下载标记：
 
    ```sh
@@ -34,8 +42,8 @@ This is a test build of Meldow Test, a program of its own. It installs beside Me
    ```
 
    也可以先打开一次应用，再到「系统设置」的「隐私与安全性」中点「仍要打开」。
-3. 首次使用时，在权限页点「开始授权」。Meldow 会逐项申请，自动打开「系统设置」里对应的列表，并用旁边的小窗提示下一步。跳过的权限可以稍后在 Meldow 的「设置」›「权限」中授权。
-4. 如果旧版本使用上面列出的证书签名，这些授权会保留。如果旧版本的签名不同，请先在各列表中移除旧的 Meldow 条目，再开启新的条目，并在 Meldow 的设置中重新授权「系统音频录制」。
+3. 首次使用时，在权限页点「开始授权」。Meldow Test 会逐项打开「系统设置」里的列表，并在旁边的小窗提示下一步。跳过的权限可以稍后在 Meldow Test 的「设置」›「权限」中授权。
+4. 同一证书签名的 Test 版本会保留这些授权。如果签名发生变化，请先在各列表中移除旧的 Meldow Test 条目，再开启新的条目，并在 Meldow Test 的设置中重新授权「系统音频录制」。
 
 ### Windows（x64）
 

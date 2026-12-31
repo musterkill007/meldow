@@ -129,13 +129,18 @@ describe('phase content and button labels',()=>{
     const commands=()=>mock.update.mock.calls.map(([command])=>command.type);
     const press=async(name:string)=>{await act(async()=>{fireEvent.click(within(dialog()!).getByRole('button',{name}));});};
     beforeEach(()=>{mock.update.mockImplementation(async()=>mock.status);});
-    it('says what to do and offers the release page',async()=>{
-      show(failed);
+    it('says what to do and opens the matching Test release',async()=>{
+      show({...failed,candidate:{...candidate,version:'0.4.23-test'}});
       expect(within(dialog()!).getByRole('alert').textContent).toBe('Download failed. Check your network connection and try again, or download the package from the releases page and install it yourself.');
       expect(buttons()).toEqual(['Releases','Close','Retry']);
       await press('Releases');
-      expect(mock.openUrl).toHaveBeenCalledWith('https://github.com/musterkill007/meldow/releases/latest');
+      expect(mock.openUrl).toHaveBeenCalledWith('https://github.com/musterkill007/meldow/releases/tag/v0.4.23-test');
       expect(mock.update).not.toHaveBeenCalled();
+    });
+    it.each([null,'0.4.23','0.4.23-test/../latest'])('keeps the fallback on Test releases for %s',async version=>{
+      show({...failed,candidate:version?{...candidate,version}:null});
+      await press('Releases');
+      expect(mock.openUrl).toHaveBeenCalledWith('https://github.com/musterkill007/meldow/releases?q=Test');
     });
     it('a retry checks again and downloads once the update is offered',async()=>{
       const become=show(failed);

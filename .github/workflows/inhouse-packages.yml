@@ -4,8 +4,13 @@ on:
     inputs:
       build:
         description: Build number, one higher than the previous in-house build
-        required: true
+        required: false
         type: string
+      delivery:
+        description: Keep a draft, publish to Test, renew the Windows feed or verify the last upgrade
+        type: choice
+        default: draft
+        options: [draft, publish, renew, verify]
 permissions:
   contents: read
 concurrency:
@@ -17,9 +22,10 @@ env:
   MACOSX_DEPLOYMENT_TARGET: '14.2'
   CMAKE_POLICY_VERSION_MINIMUM: '3.5'
   BUILD: ${{ inputs.build }}
+  DELIVERY: ${{ inputs.delivery }}
 jobs:
   package:
-    if: github.event_name == 'workflow_dispatch' && github.repository_owner != 'oinkvm'
+    if: github.event_name == 'workflow_dispatch' && github.repository_owner != 'oinkvm' && github.ref_type == 'branch' && (inputs.delivery == 'draft' || inputs.delivery == 'publish')
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -45,6 +51,11 @@ jobs:
         run: |
           if ! [[ "$BUILD" =~ ^[1-9][0-9]{0,8}$ ]]; then
             echo '::error::The build must be a whole number from 1 to 999999999'
+            exit 1
+          fi
+          grep -q '"bundle_id": "app.meldow.test"' packaging/identity.json
+          if [[ "$DELIVERY" == publish && "$GITHUB_REF" != refs/heads/meldow-test-* ]]; then
+            echo '::error::Only a meldow-test-* branch can publish Test updates'
             exit 1
           fi
       - name: Check the self-signed certificate before compiling
@@ -99,6 +110,9 @@ jobs:
       - name: Remove the certificate file
         if: always() && runner.os == 'macOS'
         run: rm -f "$RUNNER_TEMP/inhouse-signing.p12"
+      - name: Create and verify the Test disk image from the signed ZIP
+        if: runner.os == 'macOS'
+        run: python packaging/macos/release_dmg.py --packages "$RUNNER_TEMP/packages"
       - name: Build the unsigned Windows installer
         if: runner.os == 'Windows'
         shell: bash
@@ -134,3 +148,99 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python build-support/inhouse_release.py draft --downloads "$RUNNER_TEMP/downloaded" --output "$RUNNER_TEMP/release"
+  verify-test:
+    if: inputs.delivery == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.6'
+      - name: Check both Test signing paths with disposable keys
+        run: |
+          python -m unittest discover -s packaging/tests -p 'test_*trial*.py' -v
+          python -m unittest discover -s packaging/tests -p 'test_inhouse_release.py' -v
+  publish-test:
+    needs: [draft, verify-test]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.repository == 'musterkill007/meldow' && startsWith(github.ref, 'refs/heads/meldow-test-') &&
+      ((inputs.delivery == 'publish' && needs.draft.result == 'success' && needs.verify-test.result == 'success') ||
+       (inputs.delivery == 'renew' && needs.draft.result == 'skipped'))
+    runs-on: macos-26
+    environment: meldow-test-updates
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.6'
+      - name: Select OpenSSL 3 for update signatures
+        run: echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.delivery == 'publish'
+        with:
+          pattern: inhouse-*-${{ inputs.build }}
+          path: ${{ runner.temp }}/downloaded
+      - name: Authenticate the existing Test feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python build-support/update/trial_publish.py fetch
+      - name: Verify the embedded Test identity and sign the ZIP and appcast
+        if: inputs.delivery == 'publish'
+        env:
+          MELDOW_TEST_SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.MELDOW_TEST_SPARKLE_ED25519_PRIVATE_KEY }}
+        run: python build-support/update/trial_publish.py mac
+      - name: Sign the Windows Test manifest and any new MSI
+        env:
+          MELDOW_TEST_WINDOWS_ED25519_PEM: ${{ secrets.MELDOW_TEST_WINDOWS_ED25519_PEM }}
+        run: python build-support/update/trial_publish.py windows
+      - name: Check the Test assets and deploy both signed feeds together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python build-support/update/trial_publish.py deploy
+  check-upgrade:
+    needs: publish-test
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/heads/meldow-test-') &&
+      (inputs.delivery == 'verify' || (inputs.delivery == 'publish' && needs.publish-test.result == 'success'))
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.6'
+      - name: Read the signed upgrade pair
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then export PATH="$(brew --prefix openssl@3)/bin:$PATH"; fi
+          if [[ "$RUNNER_OS" == Windows ]]; then export PATH="/c/Program Files/OpenSSL/bin:$PATH"; fi
+          python build-support/update/trial_publish.py plan
+      - name: Install the previous package and upgrade via the installed app
+        if: steps.plan.outputs.old_build != ''
+        shell: bash
+        env:
+          OLD_VERSION: ${{ steps.plan.outputs.old_version }}
+          OLD_BUILD: ${{ steps.plan.outputs.old_build }}
+          NEW_VERSION: ${{ steps.plan.outputs.new_version }}
+          NEW_BUILD: ${{ steps.plan.outputs.new_build }}
+        run: |
+          python tools/test-update-trial/upgrade.py --from-version "$OLD_VERSION" --from-build "$OLD_BUILD" \
+            --to-version "$NEW_VERSION" --to-build "$NEW_BUILD"

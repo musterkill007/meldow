@@ -1,0 +1,8 @@
+{
+  "channel": "stable",
+  "severity": "normal",
+  "notes": {
+    "zh-Hans": "Meldow Test 支持在应用内检查和安装测试版更新。Mac 用户也可以用 DMG 安装。",
+    "en": "Meldow Test can now check for and install Test updates in the app. A disk image is also available for Mac."
+  }
+}

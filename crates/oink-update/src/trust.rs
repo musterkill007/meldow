@@ -57,6 +57,14 @@ impl Config {
         let raw = self.feed_origin.as_deref().ok_or(Error::NotConfigured)?;
         let url = url::Url::parse(raw).map_err(|_| Error::NotConfigured)?;
         let host = url.domain().ok_or(Error::NotConfigured)?;
+        // Raw GitHub content is shared across repositories. Allow only the
+        // Test feed branch of the repository compiled into this product.
+        if host == "raw.githubusercontent.com" {
+            if self.product != "app.meldow.test" || raw != format!("https://{host}/{repo}/meldow-test-feed") {
+                return Err(Error::NotConfigured);
+            }
+            return Ok(raw);
+        }
         // The feed has a host of its own, or it is the project site that
         // GitHub Pages serves one directory below the account's host.
         let path = match url.path() {
@@ -235,6 +243,35 @@ mod tests {
             assert!(matches!(mac_configured(&raw), Err(Error::NotConfigured)));
             assert!(matches!(windows_release(&raw), Err(Error::NotConfigured)));
             assert_eq!(local_configured(&raw).is_ok(), name != "product");
+        }
+    }
+    #[test]
+    fn raw_feed_is_bound_to_the_compiled_repository_and_test_branch() {
+        let mut config = configured_fixture();
+        let origin = "https://raw.githubusercontent.com/example/meldow/meldow-test-feed";
+        config["feed_origin"] = origin.into();
+        config["mac"]["enabled"] = true.into();
+        config["mac"]["public_key"] = STANDARD.encode([1; 32]).into();
+        config["windows"][0]["enabled"] = true.into();
+        config["windows"][0]["public_key"] = STANDARD.encode([2; 32]).into();
+        let raw = serde_json::to_vec(&config).unwrap();
+        assert!(mac_configured(&raw).is_ok());
+        assert_eq!(windows_release(&raw).unwrap().1, origin);
+        for other in [
+            "https://raw.githubusercontent.com",
+            "https://raw.githubusercontent.com/example",
+            "https://raw.githubusercontent.com/example/meldow/main",
+            "https://raw.githubusercontent.com/other/meldow/meldow-test-feed",
+            "https://raw.githubusercontent.com/example/other/meldow-test-feed",
+            "https://raw.githubusercontent.com/example/meldow/path/../meldow-test-feed",
+            "https://raw.githubusercontent.com/example/meldow/meldow-test-feed/",
+            "https://raw.githubusercontent.com/example/meldow/meldow-test-feed?x",
+            "https://raw.githubusercontent.com/example/meldow/meldow-test-feed#x",
+        ] {
+            config["feed_origin"] = other.into();
+            let raw = serde_json::to_vec(&config).unwrap();
+            assert!(matches!(mac_configured(&raw), Err(Error::NotConfigured)));
+            assert!(matches!(windows_release(&raw), Err(Error::NotConfigured)));
         }
     }
     #[test]
