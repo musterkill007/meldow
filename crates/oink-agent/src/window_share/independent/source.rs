@@ -36,6 +36,13 @@ struct Updates {
 /// that of the screen, and how many places the window is away from the corner.
 pub(super) type Parked = (WindowRect, WindowRect, u32);
 
+/// What to remember of a look at a window in its place. Nothing after another size: a program can
+/// settle on its own size a moment later, in the corner of the one that was asked for. So the next
+/// look puts it into its place once more.
+fn in_place(stands: Parked, resized: bool) -> Option<Parked> {
+    (!resized).then_some(stands)
+}
+
 /// What the viewer makes of a window that is minimized here.
 #[derive(Default)]
 pub(super) struct Minimized {
@@ -1375,7 +1382,7 @@ impl Owner {
         group.sender.look(slot, Duration::ZERO);
         app.minimized = Minimized::default();
         if let Some(place) = place {
-            app.parked = Some((window.rect, display, place));
+            app.parked = in_place((window.rect, display, place), requested.is_some());
         }
         if app.missing_since.take().is_some() {
             tracing::info!(slot, "independent window observation restored");
@@ -1507,6 +1514,13 @@ mod tests {
         assert!(gone(WINDOW_GRACE, Some(Absence::Closed)));
         // A Mac can lose sight of a window for a moment. On Windows it is closed.
         assert_eq!(gone(Duration::ZERO, Some(Absence::Closed)), cfg!(windows));
+    }
+
+    #[test]
+    fn a_window_that_took_another_size_is_put_into_its_corner_once_more() {
+        let stands = (rect(6200., 3400., 1000., 700.), rect(5000., 3000., 2560., 1440.), 0);
+        assert_eq!(in_place(stands, true), None);
+        assert_eq!(in_place(stands, false), Some(stands));
     }
 
     #[test]
