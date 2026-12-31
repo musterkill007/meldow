@@ -10,12 +10,18 @@ use oink_foundation::{
     window_share::{WindowInputEvent, WindowRect, WindowSurface},
 };
 
+mod everyday;
+mod system;
+mod viewer;
 mod window_drag;
+use viewer::{Parcel, Way};
 
 const M: usize = 0;
 const W: usize = 1;
 const IDS: [DeviceId; 2] = [DeviceId([1; 32]), DeviceId([2; 32])];
 const OS: [Os; 2] = [Os::MacOS, Os::Windows];
+/// It counts as a button that goes down and up at once.
+const WHEEL: HeldItem = HeldItem::Button(MouseButton::Other(u8::MAX));
 
 fn laptop() -> Rect {
     Rect::new(0., 0., 1470., 956.)
@@ -85,6 +91,11 @@ struct Desk {
     /// What a picture sends to its source.
     pictured: Vec<WindowInputEvent>,
     dragged: Vec<WindowDragEvent>,
+    /// What each system makes of its keys and buttons.
+    systems: [system::System; 2],
+    link: viewer::Link,
+    /// All that has happened, for whoever has to understand a failure.
+    story: Option<String>,
 }
 
 impl Desk {
@@ -138,6 +149,9 @@ impl Desk {
             seen: Default::default(),
             pictured: Vec::new(),
             dragged: Vec::new(),
+            systems: Default::default(),
+            link: Default::default(),
+            story: None,
         };
         desk.routers[M].reclaim_focus(None);
         desk.settle();
@@ -147,8 +161,13 @@ impl Desk {
         desk
     }
 
-    /// Both routers get the shared canvas. Only the source knows of its virtual display.
     fn show(&mut self, monitor: Option<&str>) {
+        self.arrange(monitor);
+        self.settle();
+    }
+
+    /// Both routers get the shared canvas. Only the source knows of its virtual display.
+    fn arrange(&mut self, monitor: Option<&str>) {
         let owners = Default::default();
         for at in [M, W] {
             let mut layout = self.canvas.effective(&owners);
@@ -159,7 +178,6 @@ impl Desk {
             }
             self.routers[at].set_layout(Arc::new(TopologyLayout::from_effective(&layout, |_| true)));
         }
-        self.settle();
     }
 
     /// Computer `at` shows a window of the other one, away from the edges of its screen.
@@ -200,33 +218,73 @@ impl Desk {
                 for out in self.routers[from].drain_outputs() {
                     busy = true;
                     match out {
-                        Output::Send { msg, .. } => {
-                            self.routers[1 - from].input_message(IDS[from], msg, self.now);
-                        }
+                        Output::Send { msg, .. } => self.post(from, Way::Input, Parcel::Input(msg)),
                         Output::Inject(InjectEvent::MoveTo { pos } | InjectEvent::MoveToWithDelta { pos, .. })
                         | Output::RestoreLocal { at: pos } => self.cursor[from] = pos,
                         Output::SetMode(CaptureMode::Remote { park }) => self.parked[from] = park,
-                        Output::Inject(event @ (InjectEvent::Button { .. } | InjectEvent::Key { .. })) => {
-                            self.seen[from].push(event)
+                        Output::Inject(InjectEvent::Button { button, pressed }) => {
+                            self.sees(from, HeldItem::Button(button), pressed, false)
+                        }
+                        Output::Inject(InjectEvent::ReturnedPress { button }) => {
+                            self.sees(from, HeldItem::Button(button), true, false)
                         }
                         Output::Inject(InjectEvent::EarlyRelease { at }) => {
                             self.cursor[from] = at;
-                            self.seen[from].push(InjectEvent::Button {
-                                button: MouseButton::Left,
-                                pressed: false,
-                            });
+                            self.sees(from, HeldItem::Button(MouseButton::Left), false, false);
                         }
-                        Output::WindowInput { input, .. } => self.pictured.push(input.event),
+                        Output::Inject(InjectEvent::Key { code, pressed }) => {
+                            self.sees(from, HeldItem::Key(code), pressed, false)
+                        }
+                        Output::Inject(InjectEvent::Scroll { dy, .. }) if dy != 0. => self.rolls(from, false),
+                        Output::WindowInput { input, .. } => {
+                            self.tell_story(|| format!("picture: {:?}", input.event));
+                            self.pictured.push(input.event.clone());
+                            self.post(from, Way::Windows, Parcel::Window(input));
+                        }
                         Output::Status(StatusEvent::WindowDrag(event)) => self.dragged.push(event),
                         _ => {}
                     }
                 }
             }
-            if !busy {
+            if !busy && !self.look() {
                 return;
             }
         }
         panic!("the routers keep talking");
+    }
+
+    /// The system of computer `at` gets a key or a button, from its own device or from the router.
+    fn sees(&mut self, at: usize, item: HeldItem, pressed: bool, own: bool) {
+        self.tell_story(|| {
+            let way = if pressed { "down" } else { "up" };
+            let from = if own { "own" } else { "router" };
+            format!("{:?}: {item:?} {way} ({from})", OS[at])
+        });
+        let unused = self.picture_has_focus(at);
+        let switches = self.systems[at].event(OS[at], item, pressed, own, self.cursor[at], unused);
+        self.seen[at].push(match item {
+            HeldItem::Button(button) => InjectEvent::Button { button, pressed },
+            HeldItem::Key(code) => InjectEvent::Key { code, pressed },
+        });
+        if switches {
+            self.switched(at);
+        }
+        if pressed && matches!(item, HeldItem::Button(_)) && item != WHEEL {
+            self.clicked(at);
+        }
+    }
+
+    fn rolls(&mut self, at: usize, own: bool) {
+        for pressed in [true, false] {
+            self.sees(at, WHEEL, pressed, own);
+        }
+    }
+
+    fn tell_story(&mut self, line: impl FnOnce() -> String) {
+        if let Some(story) = &mut self.story {
+            *story += &line();
+            story.push('\n');
+        }
     }
 
     fn event(&mut self, mouse: usize, event: InputEvent) -> Disposition {
@@ -239,12 +297,14 @@ impl Desk {
             cursor: Some(self.cursor[mouse]),
         };
         let disposition = self.routers[mouse].on_local_event(&event, self.now);
+        if let InputEvent::Key { code, pressed } = event.event {
+            self.systems[mouse].hand(code, pressed);
+        }
         if disposition == Disposition::Pass {
             match event.event {
-                InputEvent::Button { button, pressed } => {
-                    self.seen[mouse].push(InjectEvent::Button { button, pressed });
-                }
-                InputEvent::Key { code, pressed } => self.seen[mouse].push(InjectEvent::Key { code, pressed }),
+                InputEvent::Button { button, pressed } => self.sees(mouse, HeldItem::Button(button), pressed, true),
+                InputEvent::Key { code, pressed } => self.sees(mouse, HeldItem::Key(code), pressed, true),
+                InputEvent::Scroll { .. } => self.rolls(mouse, true),
                 _ => {}
             }
         }
