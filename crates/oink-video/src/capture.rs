@@ -1145,6 +1145,10 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 pub(crate) use platform::CursorSampler;
+// The desktop-independent filter includes just this window unless the
+// caller explicitly requests overlay tracking with CaptureSession::look.
+#[cfg(target_os = "macos")]
+pub(crate) use platform::start_window as start_window_only;
 #[cfg(target_os = "macos")]
 pub(crate) fn start_sender_display(
     display: u32,
@@ -1175,7 +1179,7 @@ pub use platform::{
     window_geometry, window_info, window_on, window_scale, window_takes, windows,
 };
 #[cfg(windows)]
-pub(crate) use platform::{CursorSampler, start_sender_display};
+pub(crate) use platform::{CursorSampler, start_sender_display, start_window_only};
 #[cfg(all(test, not(windows)))]
 #[path = "capture/windows/encoder/bitstream.rs"]
 mod windows_bitstream;

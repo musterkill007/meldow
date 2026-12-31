@@ -434,7 +434,7 @@ impl WindowWorker {
         false
     }
 
-    fn run(&mut self) -> Result<()> {
+    fn run(&mut self, include_overlays: bool) -> Result<()> {
         let mut poll = Instant::now();
         let mut due = poll;
         let mut unlocked = true;
@@ -465,7 +465,7 @@ impl WindowWorker {
                     std::thread::sleep(Duration::from_millis(35));
                     continue;
                 }
-            } else if self.capture.is_some() {
+            } else if include_overlays && self.capture.is_some() {
                 // The monitor is captured on the device of the window.
                 self.follow();
             }
@@ -545,6 +545,27 @@ pub fn start_window(
     on_frame: FrameCallback,
     on_error: ErrorCallback,
 ) -> Result<CaptureSession> {
+    capture_window(window, geometry, on_frame, on_error, true)
+}
+
+/// A phone may see just the selected HWND on a user's regular desktop.
+/// Never open the monitor capture used for menus on a dedicated display.
+pub(crate) fn start_window_only(
+    window: &WindowInfo,
+    geometry: WindowGeometry,
+    on_frame: FrameCallback,
+    on_error: ErrorCallback,
+) -> Result<CaptureSession> {
+    capture_window(window, geometry, on_frame, on_error, false)
+}
+
+fn capture_window(
+    window: &WindowInfo,
+    geometry: WindowGeometry,
+    on_frame: FrameCallback,
+    on_error: ErrorCallback,
+    include_overlays: bool,
+) -> Result<CaptureSession> {
     ensure!(
         window.valid() && geometry.rect == window.rect,
         "invalid window capture request"
@@ -556,7 +577,8 @@ pub fn start_window(
         worker.publisher.prepare(config)?;
         Ok(worker)
     };
-    start("window", config, on_error, open, WindowWorker::run)
+    let run = move |worker: &mut WindowWorker| worker.run(include_overlays);
+    start("window", config, on_error, open, run)
 }
 
 #[cfg(test)]

@@ -1,5 +1,7 @@
 mod app_windows;
+mod phone;
 pub use app_windows::WindowSender;
+pub use phone::{PhoneChannel, PhoneSender};
 
 use crate::capture::{self, CaptureSession, EncodedFrame};
 use crate::cursor::{CHANNEL_LABEL, CursorBitmap, CursorMessage, CursorOwner, CursorSample};
@@ -2583,7 +2585,7 @@ mod tests {
         Ok(())
     }
 
-    fn frame(idr: bool) -> EncodedFrame {
+    pub(super) fn frame(idr: bool) -> EncodedFrame {
         EncodedFrame {
             data: vec![0, 0, 0, 1, if idr { 0x65 } else { 0x41 }, 0x80],
             duration: Duration::from_nanos(33_333_333),
