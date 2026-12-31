@@ -108,12 +108,63 @@ impl Entry {
 }
 
 /// Where a Mac's viewer is between minimizing in full screen and full screen.
-#[cfg(target_os = "macos")]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Away {
-    /// On its way to the Dock, or there.
+    /// On its way out of full screen, to be put away then.
     Leaving,
+    /// Put away. macOS reports this, and later the return. It reports neither
+    /// for a window that Stage Manager moves to the side of the screen.
+    Gone {
+        reported: bool,
+    },
     Returning,
+}
+
+/// What happens to a viewer.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Report {
+    Entered,
+    Exited,
+    PutAway,
+    /// macOS says that the viewer is minimized or hidden, and that it is back.
+    Stowed,
+    Back,
+    /// The window has the keyboard.
+    Key,
+}
+
+/// What follows from that.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Next {
+    PutAway,
+    FullScreen,
+    TellPage(bool),
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn after(away: &mut Option<Away>, report: Report) -> Option<Next> {
+    let (state, next) = match (*away, report) {
+        // Minimized on the way into full screen. The way out follows.
+        (Some(Away::Leaving), Report::Entered) => (*away, Some(Next::TellPage(true))),
+        (_, Report::Entered) => (None, Some(Next::TellPage(true))),
+        // The page keeps its full-screen layout, and with it the size that it
+        // asks for when the window is back.
+        (Some(Away::Leaving), Report::Exited) => (*away, Some(Next::PutAway)),
+        (_, Report::Exited) => (None, Some(Next::TellPage(false))),
+        (Some(Away::Leaving), Report::PutAway) => (Some(Away::Gone { reported: false }), None),
+        (Some(Away::Gone { .. }), Report::Stowed) => (Some(Away::Gone { reported: true }), None),
+        // A window may get the keyboard before it is out of the Dock, and macOS
+        // may refuse full screen until it is. That return has its own report.
+        (Some(Away::Gone { .. }), Report::Back) | (Some(Away::Gone { reported: false }), Report::Key) => {
+            (Some(Away::Returning), Some(Next::FullScreen))
+        }
+        _ => (*away, None),
+    };
+    *away = state;
+    next
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -2081,6 +2132,49 @@ pub(crate) mod tests {
         assert!(!goes_away(&minimized, &open));
         assert!(!goes_away(&open, &held));
         assert!(goes_away(&held, &minimized));
+    }
+
+    /// What follows from each report about a viewer that was minimized in full screen.
+    fn minimized(reports: &[Report]) -> (Vec<Option<Next>>, Option<Away>) {
+        let mut away = Some(Away::Leaving);
+        let follows = reports.iter().map(|report| after(&mut away, *report)).collect();
+        (follows, away)
+    }
+
+    #[test]
+    fn a_viewer_returns_to_full_screen_once_it_is_out_of_the_dock() {
+        use Report::*;
+        let (follows, away) = minimized(&[Exited, PutAway, Stowed, Key]);
+        assert_eq!(follows, [Some(Next::PutAway), None, None, None]);
+        assert_eq!(away, Some(Away::Gone { reported: true }));
+        let (follows, away) = minimized(&[Exited, PutAway, Stowed, Key, Back, Key, Entered]);
+        assert_eq!(follows[4..], [Some(Next::FullScreen), None, Some(Next::TellPage(true))]);
+        assert_eq!(away, None);
+    }
+
+    #[test]
+    fn a_viewer_returns_to_full_screen_from_the_side_where_stage_manager_puts_it() {
+        use Report::*;
+        // The keyboard may go to the window once more before it is put away.
+        let (follows, away) = minimized(&[Exited, Key, PutAway]);
+        assert_eq!(follows, [Some(Next::PutAway), None, None]);
+        assert_eq!(away, Some(Away::Gone { reported: false }));
+        let (follows, away) = minimized(&[Exited, PutAway, Key, Entered, Exited]);
+        assert_eq!(follows[2..4], [Some(Next::FullScreen), Some(Next::TellPage(true))]);
+        // The next way out is the person's own. The window stays in sight.
+        assert_eq!((follows[4], away), (Some(Next::TellPage(false)), None));
+    }
+
+    #[test]
+    fn full_screen_ends_every_absence_but_one_that_has_only_been_asked_for() {
+        use Report::*;
+        for gone in [&[Exited, PutAway, Entered][..], &[Exited, PutAway, Stowed, Entered][..]] {
+            let (follows, away) = minimized(gone);
+            assert_eq!((follows.last(), away), (Some(&Some(Next::TellPage(true))), None));
+        }
+        let (follows, away) = minimized(&[Entered, Exited, PutAway]);
+        assert_eq!(follows, [Some(Next::TellPage(true)), Some(Next::PutAway), None]);
+        assert_eq!(away, Some(Away::Gone { reported: false }));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! AppKit delivers screen and full-screen changes even when the WebView
 //! keeps the same dimensions. Native objects never leave the main thread.
-use super::{Away, Viewers, held::corner, monitor_hz, refresh_surface};
+use super::{Away, Next, Report, Viewers, after, held::corner, monitor_hz, refresh_surface};
 use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
 use objc2_app_kit::{
@@ -220,7 +220,7 @@ pub(super) fn display_hz(window: &WebviewWindow) -> Option<u32> {
 }
 
 /// A window in full screen cannot be put away. A viewer leaves full screen
-/// first, and `watch_displays` takes it from there to the Dock and back.
+/// first, and `follow` takes it from there to the Dock and back.
 pub(crate) fn minimize(app: &AppHandle, window: &WebviewWindow) {
     let leaves = window.is_fullscreen().unwrap_or(false)
         && app
@@ -288,13 +288,47 @@ fn tell_page(app: &AppHandle, label: &str, fullscreen: bool) {
     let _ = app.emit_to(EventTarget::webview_window(label), "viewer-fullscreen", fullscreen);
 }
 
+fn follow(app: &AppHandle, window: &WebviewWindow, report: Report) {
+    let label = window.label();
+    let watch = (report == Report::Entered).then(|| watch_toolbar(window));
+    let next = {
+        let registry = app.state::<Viewers>();
+        let mut entries = registry.entries.lock().unwrap();
+        let Some(entry) = entries.get_mut(label) else { return };
+        if matches!(report, Report::Entered | Report::Exited) {
+            entry.toolbar_watch = watch;
+        }
+        after(&mut entry.away, report)
+    };
+    match next {
+        // Tao restores the window's style only after this report.
+        Some(Next::PutAway) => {
+            let (app, window) = (app.clone(), window.clone());
+            tauri::async_runtime::spawn(async move {
+                crate::app::on_main(&app, move |app| {
+                    follow(app, &window, Report::PutAway);
+                    let _ = put_away(app, &window);
+                });
+            });
+        }
+        Some(Next::FullScreen) => {
+            let _ = window.set_fullscreen(true);
+        }
+        Some(Next::TellPage(fullscreen)) => tell_page(app, label, fullscreen),
+        None => {}
+    }
+}
+
 pub(crate) fn watch_displays(app: &AppHandle) -> Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>> {
     let center = NSNotificationCenter::defaultCenter();
-    // The end of what `put_away` does.
-    let back = if super::display_process(app) {
-        "NSApplicationDidUnhideNotification"
+    // What `put_away` does, and the end of it.
+    let (stowed, back) = if super::display_process(app) {
+        ("NSApplicationDidHideNotification", "NSApplicationDidUnhideNotification")
     } else {
-        "NSWindowDidDeminiaturizeNotification"
+        (
+            "NSWindowDidMiniaturizeNotification",
+            "NSWindowDidDeminiaturizeNotification",
+        )
     };
     [
         ("NSWindowDidChangeScreenNotification", None),
@@ -308,11 +342,15 @@ pub(crate) fn watch_displays(app: &AppHandle) -> Vec<Retained<ProtocolObject<dyn
         ("NSApplicationDidUnhideNotification", None),
         ("NSApplicationDidBecomeActiveNotification", None),
         ("NSApplicationDidChangeScreenParametersNotification", None),
-        ("NSWindowDidEnterFullScreenNotification", Some(true)),
-        ("NSWindowDidExitFullScreenNotification", Some(false)),
+        ("NSWindowDidBecomeKeyNotification", Some(Report::Key)),
+        ("NSWindowDidEnterFullScreenNotification", Some(Report::Entered)),
+        ("NSWindowDidExitFullScreenNotification", Some(Report::Exited)),
     ]
     .into_iter()
-    .map(|(name, fullscreen)| {
+    .map(|(name, report)| {
+        let report = report
+            .or((name == stowed).then_some(Report::Stowed))
+            .or((name == back).then_some(Report::Back));
         let app = app.clone();
         let callback = RcBlock::new(move |notification: std::ptr::NonNull<NSNotification>| {
             if name == "NSApplicationDidBecomeActiveNotification" {
@@ -330,45 +368,8 @@ pub(crate) fn watch_displays(app: &AppHandle) -> Vec<Retained<ProtocolObject<dyn
                 {
                     continue;
                 }
-                if name == back {
-                    let returns = app
-                        .state::<Viewers>()
-                        .entries
-                        .lock()
-                        .unwrap()
-                        .get_mut(&label)
-                        .is_some_and(|entry| {
-                            entry.away = entry.away.map(|_| Away::Returning);
-                            entry.away.is_some()
-                        });
-                    if returns {
-                        let _ = window.set_fullscreen(true);
-                    }
-                }
-                if let Some(fullscreen) = fullscreen {
-                    let watch = fullscreen.then(|| watch_toolbar(&window));
-                    let mut leaves = false;
-                    if let Some(entry) = app.state::<Viewers>().entries.lock().unwrap().get_mut(&label) {
-                        entry.toolbar_watch = watch;
-                        if !fullscreen {
-                            leaves = entry.away == Some(Away::Leaving);
-                        } else if entry.away == Some(Away::Returning) {
-                            entry.away = None;
-                        }
-                    }
-                    if leaves {
-                        // The page keeps its full-screen layout, and with it the
-                        // size that it asks for when the window is back. Tao
-                        // restores the window's style after this notification.
-                        let app = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            crate::app::on_main(&app, move |app| {
-                                let _ = put_away(app, &window);
-                            });
-                        });
-                    } else {
-                        tell_page(&app, &label, fullscreen);
-                    }
+                if let Some(report) = report {
+                    follow(&app, &window, report);
                 }
                 refresh_surface(&app, &label);
             }
