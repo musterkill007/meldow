@@ -56,7 +56,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Exercise the shipped viewer in an isolated Android WebView
-        if: hashFiles('tools/android-trial/android.sh') != ''
         run: bash tools/android-trial/android.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -92,10 +91,10 @@ jobs:
           path: rustfmt.patch
           retention-days: 3
       - name: Check the WebRTC transport and capture boundaries
-        run: cargo test --locked -p oink-video --lib phone:: --quiet
+        run: cargo test --locked -p oink-video --lib phone --quiet
       - name: Check the desktop phone session
         if: hashFiles('crates/oink-agent/src/phone.rs') != ''
-        run: cargo test --locked -p oink-agent --features phone-trial --lib phone:: --quiet
+        run: cargo test --locked -p oink-agent --features phone-trial --lib phone --quiet
       - name: Receivers on an isolated desktop
         if: hashFiles('tools/android-trial/desktop.mjs') != ''
         run: node tools/android-trial/desktop.mjs
