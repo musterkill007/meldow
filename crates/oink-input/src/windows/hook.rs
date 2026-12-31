@@ -1506,7 +1506,8 @@ impl State {
                     self.update_raw_capture();
                     return;
                 } else {
-                    self.hider.hide(from, p, self.hwnd)
+                    // The parking waits until a viewer lets go of the pointer.
+                    self.pointer_lent || self.hider.hide(from, p, self.hwnd)
                 };
                 self.restore_watch = None;
                 self.park = if parked { p } else { from };
@@ -3818,6 +3819,29 @@ mod tests {
             assert_eq!(marker.target, park);
             native_park_applies(&mut st, marker);
         }
+    }
+
+    #[test]
+    fn remote_mode_leaves_the_pointer_to_a_viewer_and_parks_it_afterwards() {
+        use super::super::cursor::test_native as native;
+        let park = p(960, 540);
+        let window = p(5200, 2900);
+        let _native = native::Guard::at(p(1870, 2156));
+        let mut st = parked(p(1920, 1080));
+        st.lend_pointer(true);
+        viewer_moves(&mut st, window);
+        // The screens have changed, and with them the parking place.
+        st.execute(Transition::Remote(park), Via::Marker);
+        own_step(&mut st, 1, 0);
+        assert!(!st.hider.park_pending());
+        assert_eq!(cursor_pos(), window);
+
+        st.lend_pointer(false);
+        own_step(&mut st, 1, 0);
+        native::set_showing(false);
+        let marker = st.cover_acknowledged(2).unwrap();
+        assert_eq!(marker.target, park);
+        native_park_applies(&mut st, marker);
     }
 
     #[test]
