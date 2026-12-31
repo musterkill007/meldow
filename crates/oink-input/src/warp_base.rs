@@ -55,10 +55,11 @@ impl WarpBase {
 
     /// A viewer goes on from where it has put the pointer itself. That place is
     /// an alias for lagging readback until the next move that finds readback
-    /// caught up, and never an origin. The earlier real origins stay.
+    /// caught up, and never an origin. The earlier real origins stay. A viewer
+    /// repeats its place before a press: nothing moves then, and nothing retires.
     #[cfg(any(windows, all(test, debug_assertions)))]
     fn register_viewer(&mut self, before: Point, target: Point) {
-        if self.target == Some(before) {
+        if before != target && self.target == Some(before) {
             self.displaced.retain(|p| self.motion_origins.contains(p));
         }
         self.register_placement(before, target, true);
@@ -411,6 +412,24 @@ mod tests {
                 assert_eq!(accounting.viewer_place(park), None);
                 assert_eq!(accounting.stale_base_for(at(visit + 8.), park, late), Some(last));
             }
+        }
+    }
+
+    #[test]
+    fn a_step_of_a_drag_is_measured_from_where_the_viewer_has_pressed() {
+        let park = Point::new(1920., 1080.);
+        let at = |x: f64| Point::new(5200. + x, 2900.);
+        let mut accounting = Accounting::default();
+        for (before, target) in [(park, at(0.)), (at(0.), at(30.)), (at(30.), at(30.))] {
+            accounting.register_viewer(before, target, 1_000);
+        }
+        // The first readback after the press is the one from before the last move.
+        for readback in [at(0.), at(30.)] {
+            let current = accounting.base.sample(readback);
+            assert_eq!(current, at(30.));
+            let target = at(38.);
+            let base = accounting.stale_base_for(target, current, 2_000).unwrap_or(current);
+            assert_eq!(target.x - base.x, 8.);
         }
     }
 
