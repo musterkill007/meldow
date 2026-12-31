@@ -958,25 +958,11 @@ async fn attach_native(app: &AppHandle, window: &WebviewWindow) -> Option<native
                 (Some(native_viewer::Status::default()), None)
             }
             (Err(error), entry) => {
-                if let Some(entry) = entry {
+                let latest = entry.map_or(&session, |entry| {
                     entry.native_starting = false;
-                }
-                if error.downcast_ref::<LocalNetworkBlocked>().is_some() {
-                    // The page's receiver belongs to the same program and would be refused too.
-                    tracing::warn!(view = %label, "viewer needs local network access for this program");
-                    (Some(native_viewer::Status::failed(LOCAL_NETWORK_REQUIRED)), None)
-                } else if group_id(&session).is_some() {
-                    tracing::warn!(view = %label, error = %format!("{error:#}"),
-                        "independent window presentation could not start");
-                    (
-                        Some(native_viewer::Status::failed(WINDOW_PRESENTATION_UNAVAILABLE)),
-                        None,
-                    )
-                } else {
-                    tracing::info!(view = %label, error = %format!("{error:#}"),
-                        "extended display is shown by the page; native presentation did not start");
-                    (None, None)
-                }
+                    &entry.session
+                });
+                (not_started(&label, latest, &error), None)
             }
         }
     };
@@ -987,6 +973,27 @@ async fn attach_native(app: &AppHandle, window: &WebviewWindow) -> Option<native
         crate::app::on_main(app, move |app| refresh_surface(app, &label));
     }
     status
+}
+
+/// What the page is told when native presentation did not start. `None` leaves
+/// the stream to the page.
+fn not_started(label: &str, session: &WindowSession, error: &anyhow::Error) -> Option<native_viewer::Status> {
+    if matches!(session.state, WindowState::Closed | WindowState::Failed) {
+        // It ended while the pipeline started, and the page learns that from the session.
+        Some(native_viewer::Status::default())
+    } else if error.downcast_ref::<LocalNetworkBlocked>().is_some() {
+        // The page's receiver belongs to the same program and would be refused too.
+        tracing::warn!(view = %label, "viewer needs local network access for this program");
+        Some(native_viewer::Status::failed(LOCAL_NETWORK_REQUIRED))
+    } else if group_id(session).is_some() {
+        tracing::warn!(view = %label, error = %format!("{error:#}"),
+            "independent window presentation could not start");
+        Some(native_viewer::Status::failed(WINDOW_PRESENTATION_UNAVAILABLE))
+    } else {
+        tracing::info!(view = %label, error = %format!("{error:#}"),
+            "extended display is shown by the page; native presentation did not start");
+        None
+    }
 }
 
 /// Creates the picture window and the pipeline, answers the offer natively
@@ -1992,6 +1999,31 @@ pub(crate) mod tests {
         assert!(!shown(&first, &other) && !shown(&first, &display));
         assert!(shown(&display, &display));
         assert!(!shown(&display, &first) && !shown(&display, &sibling));
+    }
+
+    #[test]
+    fn a_start_that_failed_is_no_failure_once_the_session_has_ended() {
+        let window = application(format!("af{}000001a0", "1".repeat(22)));
+        let display = WindowSession {
+            display: true,
+            ..application("a".repeat(32))
+        };
+        let errors = [anyhow::Error::from(LocalNetworkBlocked), anyhow::anyhow!("no decoder")];
+        let told = |session: &WindowSession| errors.each_ref().map(|error| not_started("viewer-1", session, error));
+        let failed = |reason| Some(native_viewer::Status::failed(reason));
+        assert_eq!(
+            told(&window),
+            [failed(LOCAL_NETWORK_REQUIRED), failed(WINDOW_PRESENTATION_UNAVAILABLE)]
+        );
+        assert_eq!(told(&display), [failed(LOCAL_NETWORK_REQUIRED), None]);
+        // The source can take its window back while macOS asks the person here.
+        let ended = || Some(native_viewer::Status::default());
+        for mut session in [window, display] {
+            for state in [WindowState::Closed, WindowState::Failed] {
+                session.state = state;
+                assert_eq!(told(&session), [ended(), ended()]);
+            }
+        }
     }
 
     #[test]
