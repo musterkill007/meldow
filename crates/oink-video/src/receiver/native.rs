@@ -4,7 +4,7 @@
 mod windows;
 use super::assembly::{Assembler, AssemblyCounters, Frame, Output, Packet};
 use super::{CURSOR_SDP_HINT, WINDOW_READY_LABEL, WINDOW_READY_MESSAGE, h264};
-use crate::cursor::{CHANNEL_LABEL, CursorInbox, CursorMessage, CursorSample};
+use crate::cursor::{BACKLOG_TIMEOUT, CHANNEL_LABEL, CursorInbox, CursorMessage, CursorSample};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use oink_foundation::window_share::MAX_SDP_BYTES;
 use rtc::ice::mdns::MulticastDnsMode;
@@ -265,9 +265,16 @@ async fn read_cursor(state: Arc<State>, channel: Arc<dyn DataChannel>, on_cursor
     let mut sequence = 0u32;
     let mut open = false;
     let mut active = false;
+    // The source repeats the position all the time, even while the cursor rests.
+    let mut heard = None;
     while !state.closed.load(Ordering::Acquire) {
+        let silent = heard.map(|at: Instant| at + BACKLOG_TIMEOUT);
         tokio::select! {
             _ = state.stopping.notified() => break,
+            _ = tokio::time::sleep_until(silent.unwrap_or_else(Instant::now).into()), if silent.is_some() => {
+                heard = None;
+                on_cursor(None);
+            }
             event = channel.poll() => match event {
                 Some(DataChannelEvent::OnOpen) => {
                     open = true;
@@ -285,6 +292,7 @@ async fn read_cursor(state: Arc<State>, channel: Arc<dyn DataChannel>, on_cursor
                             CursorMessage::Ready | CursorMessage::ImageAck { .. } | CursorMessage::PlaybackPressure { .. } => {}
                             message => {
                                 active = true;
+                                heard = Some(Instant::now());
                                 if let Some(sample) = inbox.update(message) {
                                     on_cursor(Some(sample));
                                 }

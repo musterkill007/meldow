@@ -235,12 +235,38 @@ async fn receiver_without_cursor_support_still_gets_video() -> Result<()> {
 /// A film runs on while the network stands still, so more packets are lost in a row than a receiver
 /// can count.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_picture_goes_on_after_the_network_has_stood_still() -> Result<()> {
+async fn picture_and_cursor_go_on_after_the_network_has_stood_still() -> Result<()> {
+    let bitmap = Arc::new(CursorBitmap {
+        width: 1,
+        height: 1,
+        hot_x: 0,
+        hot_y: 0,
+        bgra: Arc::from([0, 0, 255, 255]),
+    });
+    let x = Arc::new(AtomicU16::new(20));
+    let position = Arc::clone(&x);
+    let sample = move |_: WindowGeometry| {
+        Some(CursorSample::Visible {
+            x: position.load(Ordering::Relaxed),
+            y: 30,
+            bitmap: Arc::clone(&bitmap),
+        })
+    };
+    let (updates, mut drawn) = tokio::sync::watch::channel(None);
+    let update: CursorCallback = Arc::new(move |sample| {
+        updates.send_replace(sample);
+    });
+    fn at(wanted: u16) -> impl Fn(&Option<(u64, CursorSample)>) -> bool {
+        move |drawn| matches!(drawn, Some((_, CursorSample::Visible { x, .. })) if *x == wanted)
+    }
     let still = Arc::new(AtomicBool::new(false));
-    let link = connect_with_cursor(None, None, Some(Arc::clone(&still))).await?;
+    let link = connect_with_cursor(Some(Box::new(sample)), Some(update), Some(Arc::clone(&still))).await?;
     let frames = fixture_frames();
     link.play(&frames, Duration::from_secs(5), |link| link.count() >= 30)
         .await;
+    tokio::time::timeout(Duration::from_secs(3), drawn.wait_for(at(20)))
+        .await
+        .context("no cursor before the stall")??;
 
     // One small NAL unit fills a packet, and every picture stands for itself.
     let mut picture = Vec::new();
@@ -252,6 +278,7 @@ async fn the_picture_goes_on_after_the_network_has_stood_still() -> Result<()> {
     }
     picture.extend_from_slice(&frames[0]);
     still.store(true, Ordering::Relaxed);
+    x.store(45, Ordering::Relaxed);
     let (began, before) = (Instant::now(), link.sender.counters().packets);
     let (mut packets, mut rested) = (before, began);
     // Longer than the library takes to notice the interruption.
@@ -265,6 +292,7 @@ async fn the_picture_goes_on_after_the_network_has_stood_still() -> Result<()> {
     }
     let lost = packets - before;
     ensure!((0x5000..0x8000).contains(&lost), "{lost} packets lost in a row");
+    ensure!(drawn.borrow().is_none(), "the cursor stands still on the picture");
 
     let count = link.count();
     still.store(false, Ordering::Relaxed);
@@ -273,7 +301,14 @@ async fn the_picture_goes_on_after_the_network_has_stood_still() -> Result<()> {
     link.play(&frames, Duration::from_secs(5), |link| link.count() >= count + 30)
         .await;
     ensure!(link.count() >= count + 30, "the picture does not go on");
-    eprintln!("lost {lost} packets; 30 pictures after {:?}", back.elapsed());
+    let shown = back.elapsed();
+    tokio::time::timeout(Duration::from_secs(5), drawn.wait_for(at(45)))
+        .await
+        .context("the cursor does not come back")??;
+    eprintln!(
+        "lost {lost} packets; 30 pictures after {shown:?}, the cursor after {:?}",
+        back.elapsed()
+    );
     link.close().await
 }
 

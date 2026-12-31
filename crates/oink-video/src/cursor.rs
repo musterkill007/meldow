@@ -1,9 +1,13 @@
 //! Cursor state on the unordered, partially reliable channel of one display.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 pub const CHANNEL_LABEL: &str = "oink.cursor/1";
 pub const MAX_BITMAP_SIDE: u16 = 64;
+/// When nothing gets through for so long, the source puts the cursor into the video and the viewer
+/// stops drawing its own. Neither could tell the other one.
+pub(crate) const BACKLOG_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorBitmap {

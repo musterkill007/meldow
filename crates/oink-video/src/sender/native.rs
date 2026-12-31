@@ -2,7 +2,7 @@ mod app_windows;
 pub use app_windows::WindowSender;
 
 use crate::capture::{self, CaptureSession, EncodedFrame};
-use crate::cursor::{CHANNEL_LABEL, CursorBitmap, CursorMessage, CursorOwner, CursorSample};
+use crate::cursor::{BACKLOG_TIMEOUT, CHANNEL_LABEL, CursorBitmap, CursorMessage, CursorOwner, CursorSample};
 use crate::receiver::CURSOR_SDP_HINT;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use oink_foundation::window_share::{MAX_SDP_BYTES, WindowGeometry};
@@ -72,7 +72,6 @@ const CURSOR_STARTUP_GRACE: Duration = Duration::from_secs(2);
 const CURSOR_POLL_INTERVAL: Duration = Duration::from_micros(8_333);
 const CURSOR_POSITION_REFRESH: Duration = Duration::from_millis(200);
 const CURSOR_IMAGE_RETRY: Duration = Duration::from_millis(70);
-const CURSOR_BACKLOG_TIMEOUT: Duration = Duration::from_secs(1);
 /// Room for one complete bitmap. Motion has a separate, much lower cap.
 const CURSOR_BUFFER_LIMIT: usize = 20 * 1024;
 const CURSOR_MOTION_BUFFER_LIMIT: usize = 64;
@@ -964,7 +963,8 @@ impl CursorLink {
         let mut ticker = tokio::time::interval(CURSOR_POLL_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut latest = CursorPublisher::default();
-        let mut last_progress = Instant::now();
+        let mut embedded = false;
+        let mut settled = Instant::now();
         loop {
             tokio::select! {
                 _ = state.closed() => return,
@@ -983,27 +983,46 @@ impl CursorLink {
                 },
                 _ = ticker.tick() => {
                     let geometry = *self.source.rect.borrow_and_update();
-                    let Some(sample) = self.source.sample(geometry).await else { break };
-                    match latest.send(self.channel.as_ref(), geometry.revision, sample).await {
-                        Ok(true) => last_progress = Instant::now(),
-                        Ok(false) if last_progress.elapsed() < CURSOR_BACKLOG_TIMEOUT => {},
-                        _ => break,
+                    let sent = if embedded {
+                        latest.hide(self.channel.as_ref(), geometry.revision).await
+                    } else {
+                        let Some(sample) = self.source.sample(geometry).await else { break };
+                        latest.send(self.channel.as_ref(), geometry.revision, sample).await
+                    };
+                    let Ok(through) = sent else { break };
+                    if through != embedded {
+                        settled = Instant::now();
+                    } else if settled.elapsed() >= BACKLOG_TIMEOUT {
+                        // Nothing got through for a whole second, or everything did again.
+                        embedded = !embedded;
+                        settled = Instant::now();
+                        if !self.embed(embedded, capture, frames).await {
+                            break;
+                        }
                     }
                 }
             }
         }
         let _ = send_cursor(self.channel.as_ref(), &CursorMessage::Disabled).await;
         let _ = self.channel.close().await;
-        if !state.closed.load(Ordering::Acquire) {
-            match self.source.set_embedded(capture, true).await {
-                Ok(()) => {
-                    frames.recover();
-                    frames.changed.notify_one();
-                    tracing::info!("window cursor returned to video");
-                }
-                Err(error) => tracing::warn!(%error, "could not restore cursor in window video"),
-            }
+        if !embedded && !state.closed.load(Ordering::Acquire) {
+            self.embed(true, capture, frames).await;
         }
+    }
+
+    /// Puts the cursor into the video or takes it out. False if that failed.
+    async fn embed(&mut self, embedded: bool, capture: &CaptureOwner, frames: &FrameQueue) -> bool {
+        if let Err(error) = self.source.set_embedded(capture, embedded).await {
+            tracing::warn!(%error, embedded, "could not move the window cursor");
+            return false;
+        }
+        frames.recover();
+        if embedded {
+            tracing::info!("window cursor returned to video");
+        } else {
+            tracing::info!("window cursor is sent independently of video");
+        }
+        true
     }
 }
 
@@ -1078,21 +1097,36 @@ impl CursorPublisher {
         }) {
             return Ok(true);
         }
-        let sequence = self.sequence.wrapping_add(1);
-        if !send_cursor(
-            channel,
-            &CursorMessage::Position {
-                sequence,
-                revision,
-                point,
-            },
-        )
-        .await?
+        self.send_position(channel, revision, point).await
+    }
+
+    /// While the cursor is in the video: takes the viewer's own away and says whether the channel is
+    /// free. What a stalled network has lost blocks it for many seconds more, unless the receiver
+    /// confirms something newer. So a message is tried now and then all the same.
+    async fn hide(&mut self, channel: &dyn DataChannel, revision: u64) -> Result<bool> {
+        let free = channel.outstanding_bytes().await? < CURSOR_MOTION_BUFFER_LIMIT;
+        if free
+            || self
+                .position
+                .is_none_or(|(.., sent)| sent.elapsed() >= CURSOR_POSITION_REFRESH)
         {
+            self.send_position(channel, revision, None).await?;
+        }
+        Ok(free)
+    }
+
+    async fn send_position(&mut self, channel: &dyn DataChannel, revision: u64, point: CursorPoint) -> Result<bool> {
+        let sequence = self.sequence.wrapping_add(1);
+        let message = CursorMessage::Position {
+            sequence,
+            revision,
+            point,
+        };
+        if !send_cursor(channel, &message).await? {
             return Ok(false);
         }
         self.sequence = sequence;
-        self.position = Some((revision, point, now));
+        self.position = Some((revision, point, Instant::now()));
         Ok(true)
     }
 }
