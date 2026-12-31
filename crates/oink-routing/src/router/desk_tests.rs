@@ -4,7 +4,11 @@
 use super::*;
 use crate::display_layout::TopologyLayout;
 use oink_display::layout as dl;
-use oink_foundation::{input_transform::InputTransform, session::Boot};
+use oink_foundation::{
+    input_transform::InputTransform,
+    session::Boot,
+    window_share::{WindowInputEvent, WindowRect, WindowSurface},
+};
 
 mod window_drag;
 
@@ -76,6 +80,8 @@ struct Desk {
     now: Micros,
     /// The buttons and keys that the system of each computer gets to see.
     seen: [Vec<InjectEvent>; 2],
+    /// What a picture sends to its source.
+    pictured: Vec<WindowInputEvent>,
     dragged: Vec<WindowDragEvent>,
 }
 
@@ -127,6 +133,7 @@ impl Desk {
             source,
             now: 1_000_000,
             seen: Default::default(),
+            pictured: Vec::new(),
             dragged: Vec::new(),
         };
         desk.routers[M].reclaim_focus(None);
@@ -149,6 +156,26 @@ impl Desk {
             }
             self.routers[at].set_layout(Arc::new(TopologyLayout::from_effective(&layout, |_| true)));
         }
+        self.settle();
+    }
+
+    /// Computer `at` shows a window of the other one, away from the edges of its screen.
+    fn picture(&mut self, at: usize, focused: bool) {
+        let surface = WindowSurface {
+            session_id: "0123456789abcdef0123456789abcdef".into(),
+            content_rect: WindowRect {
+                x: 100.,
+                y: 100.,
+                width: 400.,
+                height: 300.,
+            },
+            geometry_revision: 1,
+            focused,
+            visible: true,
+            media_ready: true,
+            covered: false,
+        };
+        self.routers[at].set_window_share_surface(IDS[1 - at], surface);
         self.settle();
     }
 
@@ -185,6 +212,7 @@ impl Desk {
                                 pressed: false,
                             });
                         }
+                        Output::WindowInput { input, .. } => self.pictured.push(input.event),
                         Output::Status(StatusEvent::WindowDrag(event)) => self.dragged.push(event),
                         _ => {}
                     }
@@ -246,6 +274,11 @@ impl Desk {
                 pressed,
             },
         );
+        self.settle();
+    }
+
+    fn key(&mut self, keyboard: usize, code: KeyCode, pressed: bool) {
+        self.event(keyboard, InputEvent::Key { code, pressed });
         self.settle();
     }
 
@@ -466,4 +499,25 @@ fn gap_travel_obeys_the_same_rules() {
     desk.show(None);
     desk.start(W, 300., 600.);
     assert_eq!(desk.push(W, -40., 0.), "windows > external");
+}
+
+/// There is none below the Windows monitor.
+#[test]
+fn a_key_of_a_picture_comes_up_while_the_pointer_is_between_the_screens() {
+    let code = KeyCode::keyboard(4);
+    let mut desk = Desk::new(M, right_of_external());
+    desk.canvas.settings.gap_travel = true;
+    desk.show(None);
+    desk.start(W, 1000., 1400.);
+    desk.picture(W, true);
+    desk.key(W, code, true);
+    desk.report(W, 0., 100.);
+    assert!(desk.routers[W].pointer_in_gap());
+    // The system repeats a key that is held.
+    desk.key(W, code, true);
+    desk.key(W, code, false);
+    let key = |pressed| WindowInputEvent::Key { code, pressed };
+    let repeat = WindowInputEvent::Repeat { code, n: 1 };
+    assert_eq!(desk.pictured, [key(true), repeat, key(false)]);
+    assert!(desk.seen.iter().all(Vec::is_empty));
 }

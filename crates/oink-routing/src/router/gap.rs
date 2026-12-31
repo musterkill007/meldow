@@ -284,6 +284,12 @@ impl Router {
                 return Some(Disposition::Swallow);
             }
             self.gap.as_ref()?;
+            // Nobody else here knows of a key that a picture has taken. It would stay down there.
+            if let HeldItem::Key(code) = item
+                && self.window_key_held(&[code])
+            {
+                return None;
+            }
             if pressed {
                 match item {
                     HeldItem::Key(code) => {
