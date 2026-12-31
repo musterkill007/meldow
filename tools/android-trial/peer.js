@@ -7,6 +7,10 @@
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const state = () => document.body?.dataset.state;
   const key = n => 'ABC'[n].repeat(43);
+  const h264 = c => c.mimeType.toLowerCase() === 'video/h264';
+  const profile = c => /(?:^|;)\s*profile-level-id=([a-f0-9]{6})(?:;|$)/i.exec(c.sdpFmtpLine)?.[1].toLowerCase();
+  const mode1 = c => /(?:^|;)\s*packetization-mode=1(?:;|$)/i.test(c.sdpFmtpLine);
+  const desktop = c => h264(c) && mode1(c) && profile(c) === '42e01f';
   const stats = { connections: 0, taps: 0, scrolls: 0, decoded: 0, paused: 0, live: 0, visibility: 0,
     step: 'page', offered: 0, answered: 0, webview: Number(navigator.userAgent.match(/Chrome\/(\d+)/)?.[1]) };
   const width = 640, height = 400;
@@ -62,6 +66,28 @@
     return b > g + 12 && g > r + 12 && white > 200;
   }
 
+  // Chrome for Android may advertise different encoder and decoder H.264
+  // levels. Keep every original payload, fmtp and fallback. Rank compatible
+  // profiles first in the synthetic peer's offered m-line only.
+  function preferDesktop(sdp, encoders, decoders) {
+    const ranks = new Map();
+    for (const [, pt] of sdp.matchAll(/^a=rtpmap:(\d+) H264\/90000/gim)) {
+      const fmtp = sdp.split('\r\n').find(l => l.startsWith('a=fmtp:' + pt + ' '));
+      const c = { mimeType: 'video/H264', sdpFmtpLine: fmtp?.slice(fmtp.indexOf(' ') + 1) };
+      const code = profile(c);
+      if (!code || !mode1(c)) continue;
+      const matches = other => h264(other) && mode1(other) && (
+        profile(other) === code || (profile(other)?.slice(0, 4) === code.slice(0, 4)
+          && c.sdpFmtpLine.includes('level-asymmetry-allowed=1') && other.sdpFmtpLine.includes('level-asymmetry-allowed=1')));
+      if (encoders.some(matches) && decoders.some(matches)) {
+        ranks.set(pt, desktop(c) ? 0 : code.startsWith('42e0') ? 1 : 2);
+      }
+    }
+    stats.preference = ranks.size ? 'h264' : 'default';
+    return sdp.replace(/^(m=video \S+ \S+ )([^\r\n]+)/m, (_, prefix, list) =>
+      prefix + list.split(' ').sort((a, b) => (ranks.get(a) ?? 3) - (ranks.get(b) ?? 3)).join(' '));
+  }
+
   async function offer() {
     const number = stats.connections;
     check(number < 2 && !stopped, 'unexpected_connection');
@@ -80,14 +106,6 @@
     // decode it. Some AVDs can decode H.264 but have only a VP8 encoder.
     const sendCodecs = window.RTCRtpSender?.getCapabilities?.('video')?.codecs || [];
     const recvCodecs = window.RTCRtpReceiver?.getCapabilities?.('video')?.codecs || [];
-    const h264 = c => c.mimeType.toLowerCase() === 'video/h264';
-    const profile = c => /(?:^|;)\s*profile-level-id=([a-f0-9]{6})(?:;|$)/i.exec(c.sdpFmtpLine)?.[1].toLowerCase();
-    const mode1 = c => /(?:^|;)\s*packetization-mode=1(?:;|$)/i.test(c.sdpFmtpLine);
-    const desktop = c => h264(c) && mode1(c) && profile(c) === '42e01f';
-    const priority = c => desktop(c) ? 0 : h264(c) ? 1 : 2;
-    const tr = pc.getTransceivers().find(t => t.sender === sender);
-    const candidates = sendCodecs.filter(c => (h264(c) || c.mimeType.toLowerCase() === 'video/vp8')
-      && recvCodecs.some(r => c.mimeType === r.mimeType && c.clockRate === r.clockRate && c.sdpFmtpLine === r.sdpFmtpLine));
     stats.h264 = Number(recvCodecs.some(h264));
     stats.h264Sender = Number(sendCodecs.some(h264));
     stats.send42e01f = Number(sendCodecs.some(desktop));
@@ -95,15 +113,6 @@
     const profiles = codecs => [...new Set(codecs.filter(c => h264(c) && mode1(c)).map(profile).filter(Boolean))].join('_');
     stats.recvProfiles = profiles(recvCodecs);
     stats.sendProfiles = profiles(sendCodecs);
-    stats.preference = 'default';
-    if (candidates.some(h264) && tr?.setCodecPreferences) {
-      try {
-        tr.setCodecPreferences(candidates.sort((a, b) => priority(a) - priority(b)));
-        stats.preference = 'h264';
-      } catch (error) {
-        stats.preference = error.name;
-      }
-    }
     const timer = setInterval(draw, 90);
     const send = message => dc.send(JSON.stringify(message));
     let authorized = false;
@@ -148,7 +157,7 @@
     }, 11000);
     stats.step = 'offer_sent';
     stats.offered++;
-    return { id: 'd'.repeat(32), sdp: pc.localDescription.sdp };
+    return { id: 'd'.repeat(32), sdp: preferDesktop(pc.localDescription.sdp, sendCodecs, recvCodecs) };
   }
   async function signal(url, options) {
     stats.step = 'request';
@@ -209,6 +218,7 @@
     stage = 'first_picture';
     await report();
     await freshVideo();
+    stage = 'locate_view';
     await wait(() => window.trialOrigin);
     check(!location.hash && stats.connections === 1, 'fragment_retained');
     await report({ action: 'portrait' });
