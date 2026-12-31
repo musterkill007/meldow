@@ -36,6 +36,8 @@ pub mod logs;
 pub mod node;
 #[cfg(target_os = "macos")]
 mod permission_guide;
+#[cfg(any(target_os = "macos", windows))]
+mod phone;
 pub mod prelogin;
 mod projection;
 pub mod remote;

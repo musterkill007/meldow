@@ -922,6 +922,29 @@ impl AgentApi for Node {
             .ok_or_else(|| unavailable("Window sharing is not running"))?
             .independent_start(self, peer.0)
     }
+    #[cfg(any(target_os = "macos", windows))]
+    fn phone_addresses(&self) -> ApiResult<Vec<String>> {
+        crate::phone::supported(self)?;
+        Ok(crate::phone::addresses().iter().map(ToString::to_string).collect())
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    fn phone_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
+        crate::phone::windows(self)
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    fn phone_start(&self, id: u32, pid: i32, control: bool, address: String) -> ApiResult<PhoneStatus> {
+        self.inner.phone.start(self, id, pid, control, &address)
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    fn phone_status(&self) -> ApiResult<PhoneStatus> {
+        crate::phone::supported(self)?;
+        Ok(self.inner.phone.status())
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    fn phone_stop(&self) -> ApiResult<()> {
+        self.inner.phone.stop();
+        Ok(())
+    }
     fn independent_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
         #[cfg(any(target_os = "macos", windows))]
         if env!("OINK_RELEASE_VERSION").ends_with("-test") && self.inner.native_services {

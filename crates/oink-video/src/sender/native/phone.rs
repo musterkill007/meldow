@@ -153,7 +153,9 @@ impl PhoneSender {
 
     pub fn resize(&self, geometry: WindowGeometry) -> Result<()> {
         self.sender.transport.state.check_open()?;
-        let capture = lock(&self.sender.capture).clone().context("phone capture is not running")?;
+        let capture = lock(&self.sender.capture)
+            .clone()
+            .context("phone capture is not running")?;
         {
             let mut selection = lock(&self.window);
             ensure!(

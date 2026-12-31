@@ -131,7 +131,11 @@ async fn execute_api_call(
     state: State<'_, Backend>,
     request: Request,
 ) -> Result<Reply, ApiError> {
-    if crate::shell_policy::View::from_label(window.label()).is_none() {
+    let phone = matches!(
+        &request,
+        Request::PhoneStart { .. } | Request::PhoneStop | Request::PhoneStatus | Request::PhoneAddresses | Request::PhoneWindows
+    );
+    if crate::shell_policy::View::from_label(window.label()).is_none() || (phone && window.label() != "main") {
         return Err(ApiError::InvalidState {
             message: "unknown product window".into(),
         });

@@ -1912,6 +1912,21 @@ pub trait AgentApi: Send + Sync {
             message: "independent_unsupported".into(),
         })
     }
+    fn phone_addresses(&self) -> ApiResult<Vec<String>> {
+        Ok(Vec::new())
+    }
+    fn phone_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
+        Ok(Vec::new())
+    }
+    fn phone_start(&self, _id: u32, _pid: i32, _control: bool, _address: String) -> ApiResult<PhoneStatus> {
+        Err(ApiError::Unsupported { message: "phone_unsupported".into() })
+    }
+    fn phone_status(&self) -> ApiResult<PhoneStatus> {
+        Ok(PhoneStatus::default())
+    }
+    fn phone_stop(&self) -> ApiResult<()> {
+        Ok(())
+    }
     /// Available only through local IPC. Never publish the window list as a peer event.
     fn independent_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
         Err(ApiError::Unsupported {
@@ -2307,6 +2322,16 @@ pub enum Request {
         peer: DeviceKey,
     },
     IndependentWindows,
+    PhoneAddresses,
+    PhoneWindows,
+    PhoneStart {
+        id: u32,
+        pid: i32,
+        control: bool,
+        address: String,
+    },
+    PhoneStatus,
+    PhoneStop,
     IndependentStopEmpty {
         session_id: String,
     },
@@ -2634,6 +2659,35 @@ pub enum Request {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneState {
+    #[default]
+    Off,
+    Waiting,
+    Connecting,
+    Live,
+    Paused,
+    Expired,
+    Ended,
+    Error,
+}
+
+/// Local IPC only. Neither the invitation nor the title belongs in diagnostics or peer snapshots.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneStatus {
+    pub state: PhoneState,
+    pub url: Option<String>,
+    pub title: Option<String>,
+    pub control: bool,
+}
+
+impl std::fmt::Debug for PhoneStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PhoneStatus").field("state", &self.state).finish_non_exhaustive()
+    }
+}
+
 /// 调用结果。序列化时只输出内容本身（无标签），`Unit` 为 `null`。
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
@@ -2646,6 +2700,8 @@ pub enum Reply {
     WindowShareSession(oink_foundation::window_share::WindowSession),
     IndependentWindows(Vec<oink_foundation::window_share::WindowInfo>),
     IndependentStopped(bool),
+    PhoneStatus(PhoneStatus),
+    PhoneAddresses(Vec<String>),
     WindowShareSessions(Vec<oink_foundation::window_share::WindowSession>),
     LayoutProfile(serde_json::Value),
     ConnectionQuality(ConnectionQuality),
@@ -2729,6 +2785,11 @@ pub fn dispatch<A: AgentApi + ?Sized>(api: &A, req: Request) -> ApiResult<Reply>
         R::IndependentStart { peer } => api.independent_start(peer).map(Reply::WindowShareSession),
         R::IndependentStopEmpty { session_id } => api.independent_stop_empty(session_id).map(Reply::IndependentStopped),
         R::IndependentWindows => api.independent_windows().map(Reply::IndependentWindows),
+        R::PhoneAddresses => api.phone_addresses().map(Reply::PhoneAddresses),
+        R::PhoneWindows => api.phone_windows().map(Reply::IndependentWindows),
+        R::PhoneStart { id, pid, control, address } => api.phone_start(id, pid, control, address).map(Reply::PhoneStatus),
+        R::PhoneStatus => api.phone_status().map(Reply::PhoneStatus),
+        R::PhoneStop => unit(api.phone_stop()),
         R::IndependentSend { peer, id, pid } => unit(api.independent_send(peer, id, pid)),
         R::WindowShareSessions => api.window_share_sessions().map(Reply::WindowShareSessions),
         R::WindowShareAnswer { session_id, sdp } => unit(api.window_share_answer(session_id, sdp)),

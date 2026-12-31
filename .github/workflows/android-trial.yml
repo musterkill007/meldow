@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-window-trial-${{ github.ref }}
+  group: android-host-and-window-trial-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_INCREMENTAL: '0'
@@ -93,8 +93,9 @@ jobs:
       - name: Check the WebRTC transport and capture boundaries
         run: cargo test --locked -p oink-video --lib phone --quiet
       - name: Check the desktop phone session
-        if: hashFiles('crates/oink-agent/src/phone.rs') != ''
         run: cargo test --locked -p oink-agent --features phone-trial --lib phone --quiet
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.14.1'
       - name: Receivers on an isolated desktop
-        if: hashFiles('tools/android-trial/desktop.mjs') != ''
         run: node tools/android-trial/desktop.mjs

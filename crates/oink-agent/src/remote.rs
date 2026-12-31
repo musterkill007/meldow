@@ -467,6 +467,21 @@ impl AgentApi for RemoteApi {
     fn independent_start(&self, peer: DeviceKey) -> ApiResult<oink_foundation::window_share::WindowSession> {
         self.call(Request::IndependentStart { peer })
     }
+    fn phone_addresses(&self) -> ApiResult<Vec<String>> {
+        self.call(Request::PhoneAddresses)
+    }
+    fn phone_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
+        self.call(Request::PhoneWindows)
+    }
+    fn phone_start(&self, id: u32, pid: i32, control: bool, address: String) -> ApiResult<PhoneStatus> {
+        self.call(Request::PhoneStart { id, pid, control, address })
+    }
+    fn phone_status(&self) -> ApiResult<PhoneStatus> {
+        self.call(Request::PhoneStatus)
+    }
+    fn phone_stop(&self) -> ApiResult<()> {
+        self.call(Request::PhoneStop)
+    }
     fn independent_windows(&self) -> ApiResult<Vec<oink_foundation::window_share::WindowInfo>> {
         self.call(Request::IndependentWindows)
     }
