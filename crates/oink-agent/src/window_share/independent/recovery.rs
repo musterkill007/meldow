@@ -6,18 +6,27 @@ use std::collections::HashSet;
 const LIMIT: Duration = Duration::from_secs(8);
 const RETRY: Duration = Duration::from_millis(500);
 
-pub(super) struct Recovery {
-    started: Instant,
+/// Single windows and an extended display wait for their lane in the same way.
+pub(in crate::window_share) struct Recovery {
+    pub(in crate::window_share) started: Instant,
     next: Instant,
-    ticket: String,
+    pub(in crate::window_share) ticket: String,
     pub(super) pending: HashSet<String>,
 }
 
 impl Recovery {
-    fn acknowledge(&mut self, ticket: &str, id: &str) -> bool {
+    pub(in crate::window_share) fn new(started: Instant, ticket: String, pending: HashSet<String>) -> Self {
+        Self {
+            started,
+            next: started,
+            ticket,
+            pending,
+        }
+    }
+    pub(in crate::window_share) fn acknowledge(&mut self, ticket: &str, id: &str) -> bool {
         self.ticket == ticket && self.pending.remove(id)
     }
-    fn due(&mut self, now: Instant) -> bool {
+    pub(in crate::window_share) fn due(&mut self, now: Instant) -> bool {
         if now < self.next {
             return false;
         }
@@ -81,12 +90,7 @@ impl Owner {
             windows = pending.len(),
             "suspended independent window input and capture for control recovery"
         );
-        self.apps.recovery = Some(Recovery {
-            started: now,
-            next: now,
-            ticket,
-            pending,
-        });
+        self.apps.recovery = Some(Recovery::new(now, ticket, pending));
         // Incomplete SDP cannot be replayed onto a newly opened control lane.
         for id in opening {
             self.close_app(&id, Some(request::INTERRUPTED.into()), false).await;
@@ -123,35 +127,37 @@ impl Owner {
         }
     }
 
+    /// Viewer only: the size and the monitor of a picture, in case its source has missed them.
+    pub(in crate::window_share) fn repeat_view(&mut self, view: &WindowSession, size: Option<ViewerSize>) {
+        let (peer, id) = (view.peer, &view.id);
+        if let Some(size) = size {
+            let size = size.for_peer(self.streams.display_refresh(peer));
+            let _ = self.streams.send(peer, &Action::ViewerSize { id: id.clone(), size });
+        }
+        if let Some(place) = view.place.clone() {
+            let _ = self.streams.send(peer, &Action::ViewerPlace { id: id.clone(), place });
+        }
+    }
+
     fn repeat_control(&mut self, index: usize) {
         let app = &self.apps.windows[index];
-        let view = &app.session.view;
-        let id = view.id.clone();
-        if view.direction == WindowDirection::Source {
-            let _ = self.streams.send(
-                view.peer,
-                &Action::Geometry {
-                    id,
-                    geometry: view.geometry,
-                    source_display_key: None,
-                },
-            );
+        let (view, size) = (app.session.view.clone(), app.session.viewer);
+        let (visible, focused) = app.visibility.unwrap_or((false, false));
+        let control = if view.direction == WindowDirection::Source {
+            Action::Geometry {
+                id: view.id,
+                geometry: view.geometry,
+                source_display_key: None,
+            }
         } else {
-            if let Some(size) = app.session.viewer {
-                let _ = self
-                    .streams
-                    .send(view.peer, &Action::ViewerSize { id: id.clone(), size });
+            self.repeat_view(&view, size);
+            Action::AppVisibility {
+                id: view.id,
+                visible,
+                focused,
             }
-            if let Some(place) = view.place.clone() {
-                let _ = self
-                    .streams
-                    .send(view.peer, &Action::ViewerPlace { id: id.clone(), place });
-            }
-            let (visible, focused) = app.visibility.unwrap_or((false, false));
-            let _ = self
-                .streams
-                .send(view.peer, &Action::AppVisibility { id, visible, focused });
-        }
+        };
+        let _ = self.streams.send(view.peer, &control);
     }
 
     pub(super) async fn poll_recovery(&mut self, peer: DeviceId) {
@@ -234,12 +240,7 @@ mod tests {
     #[test]
     fn confirmations_require_this_recovery_and_this_window() {
         let now = Instant::now();
-        let mut state = Recovery {
-            started: now,
-            next: now,
-            ticket: "a".repeat(32),
-            pending: ["alpha".into(), "beta".into()].into(),
-        };
+        let mut state = Recovery::new(now, "a".repeat(32), ["alpha".into(), "beta".into()].into());
         assert!(state.due(now));
         assert!(!state.due(now + RETRY / 2));
         assert!(state.due(now + RETRY));
@@ -251,16 +252,17 @@ mod tests {
     }
 
     #[test]
-    fn a_resume_record_is_only_for_an_existing_application_id() {
+    fn a_resume_record_names_a_window_or_a_display_and_a_ticket() {
         let record = |id: &str, ticket: &str| Action::AppResume {
             id: id.into(),
             ticket: ticket.into(),
             reply: false,
         };
-        let id = format!("af{:022x}000001a0", 77);
-        let ask = record(&id, &"a".repeat(32));
-        assert_eq!(wire::decode(wire::encode(&ask).unwrap()).unwrap(), ask);
-        assert!(!record(&"a".repeat(32), &"b".repeat(32)).valid());
-        assert!(!record(&id, "stale").valid());
+        for id in [format!("af{:022x}000001a0", 77), "a".repeat(32)] {
+            let ask = record(&id, &"b".repeat(32));
+            assert_eq!(wire::decode(wire::encode(&ask).unwrap()).unwrap(), ask);
+            assert!(!record(&id, "stale").valid());
+        }
+        assert!(!record("../window", &"b".repeat(32)).valid());
     }
 }

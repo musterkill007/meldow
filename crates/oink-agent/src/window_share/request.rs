@@ -232,11 +232,13 @@ impl Owner {
         if !view.display {
             return None;
         }
-        let connected = !session.viewer_initiated || self.streams.display_request(view.peer);
+        // While the lane is away nothing but what happens here is known.
+        let asks = session.viewer_initiated && session.recovery.is_none();
+        let connected = !asks || self.streams.display_request(view.peer);
         if view.direction == WindowDirection::Source {
             let revoked = session.viewer_initiated && lock(&self.handle.snapshot).request_revoked();
             return source_error(revoked, source_paused(&self.node), connected, || {
-                !session.viewer_initiated || self.node.allows_display_request(view.peer)
+                !asks || self.node.allows_display_request(view.peer)
             });
         } else if peer_paused(&self.node, view.peer) {
             // The peer's control stream can close before its final Close.

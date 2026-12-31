@@ -44,6 +44,7 @@ fn session(peer: DeviceId, direction: WindowDirection) -> WindowSession {
         icon: None,
         minimized: false,
         show_in: None,
+        interrupted: false,
     }
 }
 

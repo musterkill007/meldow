@@ -43,8 +43,8 @@ pub(crate) enum Action {
         id: String,
         png: String,
     },
-    /// Reconfirm a specific live window after its control lane was replaced.
-    /// This message never opens, selects or authorizes a new window.
+    /// Reconfirm a specific live window or display after its control lane was
+    /// replaced. This message never opens, selects or authorizes a new one.
     AppResume {
         id: String,
         ticket: String,
@@ -131,7 +131,7 @@ impl Action {
                 }
                 Self::AppReleased { id } | Self::AppMinimized { id } => independent_slot(id).is_some(),
                 Self::AppIcon { id, png } => independent_slot(id).is_some() && valid_icon(png),
-                Self::AppResume { id, ticket, .. } => independent_slot(id).is_some() && valid_session_id(ticket),
+                Self::AppResume { ticket, .. } => valid_session_id(ticket),
                 Self::AppVisibility { id, .. } => independent_slot(id).is_some(),
                 Self::Offer {
                     window, geometry, sdp, ..

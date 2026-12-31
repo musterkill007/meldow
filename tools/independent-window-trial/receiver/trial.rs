@@ -452,6 +452,7 @@ fn session(i: usize) -> WindowSession {
         icon: None,
         minimized: false,
         show_in: None,
+        interrupted: false,
     }
 }
 

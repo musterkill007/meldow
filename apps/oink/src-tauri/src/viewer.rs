@@ -2127,6 +2127,7 @@ pub(crate) mod tests {
             icon: None,
             minimized: false,
             show_in: None,
+            interrupted: false,
         }
     }
 

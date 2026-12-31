@@ -2,6 +2,7 @@
 //! windows. The extended desktop retains its original owner and protocol.
 use super::*;
 mod recovery;
+pub(super) use recovery::Recovery;
 #[cfg(any(target_os = "macos", windows))]
 mod source;
 
@@ -231,7 +232,7 @@ impl App {
 #[derive(Default)]
 pub(super) struct Desk {
     bound: Option<Boot>,
-    recovery: Option<recovery::Recovery>,
+    recovery: Option<Recovery>,
     windows: Vec<App>,
     #[cfg(any(target_os = "macos", windows))]
     source: Option<source::Source>,
@@ -762,6 +763,7 @@ impl Owner {
                 icon: None,
                 minimized: false,
                 show_in: None,
+                interrupted: false,
             };
             self.bind(peer);
             self.publish_app(&view);

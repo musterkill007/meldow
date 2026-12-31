@@ -28,6 +28,7 @@ mod places {
 }
 pub(crate) use places::settle;
 mod request;
+mod resume;
 mod screen;
 mod snapshot;
 pub(crate) mod wire;
@@ -38,6 +39,7 @@ use crate::{
     streams::{StreamModule, window_share::WindowStreams},
     threads::input::InputCommand,
 };
+use independent::Recovery;
 use oink_display::layout::ScreenId;
 use oink_foundation::{DeviceId, display::DisplayInfo, input::MouseButton, session::Boot, window_share::*};
 use oink_network::link::{ModuleEvent, ModulePort};
@@ -220,6 +222,7 @@ fn placeholder(peer: DeviceId, id: String, name: &str, direction: WindowDirectio
         icon: None,
         minimized: false,
         show_in: None,
+        interrupted: false,
     }
 }
 
@@ -575,6 +578,10 @@ struct Session {
     last_input: u64,
     drag: DragPacer,
     opened: Instant,
+    /// Extended display only: the run of a peer that keeps it while the control lane is away.
+    bound: Option<Boot>,
+    /// Set while the lane is away.
+    recovery: Option<Recovery>,
 }
 
 impl Session {
@@ -594,6 +601,8 @@ impl Session {
             last_input: 0,
             drag: DragPacer::default(),
             opened: Instant::now(),
+            bound: None,
+            recovery: None,
         }
     }
 
@@ -627,6 +636,7 @@ impl Session {
     ) -> [Option<WindowInput>; 2] {
         if self.view.direction != WindowDirection::Viewer
             || self.view.state != WindowState::Ready
+            || self.view.interrupted
             || self.view.peer != peer
             || self.view.id != input.session_id
             || self.view.geometry.revision != input.geometry_revision
@@ -732,7 +742,7 @@ impl Owner {
     }
 
     async fn post_viewer_input(&mut self, peer: DeviceId, input: WindowInput) {
-        if self.streams.send(peer, &Action::Input { input }).is_err() {
+        if self.streams.send(peer, &Action::Input { input }).is_err() && !self.await_lane() {
             self.close(Some("Window input connection was interrupted".into()), false)
                 .await;
         }
@@ -792,6 +802,7 @@ impl Owner {
         session.view.place = None;
         publish_place(&self.node, &session.view);
         session.view.source_display_key = None;
+        session.view.interrupted = false;
         session.drag.finish(Instant::now());
         if let Some(task) = session.preparing.take() {
             task.abort();
@@ -1126,14 +1137,10 @@ impl Owner {
                     return;
                 };
                 let peer = session.view.peer;
-                let wire_size = size.for_peer(self.streams.display_refresh(peer));
-                if self
-                    .streams
-                    .send(peer, &Action::ViewerSize { id, size: wire_size })
-                    .is_ok()
-                {
-                    session.viewer = Some(size);
-                }
+                // The interface reports a size once. The source gets it later if the lane is away.
+                session.viewer = Some(size);
+                let size = size.for_peer(self.streams.display_refresh(peer));
+                let _ = self.streams.send(peer, &Action::ViewerSize { id, size });
             }
             Command::ViewerPlace { id, area, covers } => {
                 let session = self.session.as_mut().filter(|s| s.view.id == id);
@@ -1178,6 +1185,7 @@ impl Owner {
                 session.preparing = None;
                 session.view.state = WindowState::Ready;
                 let peer = session.view.peer;
+                session.bound = self.streams.display_resume(peer, true);
                 let geometry = session.view.geometry;
                 if self.node.link_config().map(|g| g.applied().paused).unwrap_or(true)
                     || !self.send_geometry(peer, id, geometry)
@@ -1210,6 +1218,7 @@ impl Owner {
                         .is_ok()
                     {
                         session.view.state = WindowState::Ready;
+                        session.bound = self.streams.display_resume(session.view.peer, false);
                         session.view.offer_sdp = None;
                         self.publish();
                         Ok(())
@@ -1239,6 +1248,7 @@ impl Owner {
                     && session.view.id == surface.session_id
                     && session.view.direction == WindowDirection::Viewer
                     && session.view.state == WindowState::Ready
+                    && !session.view.interrupted
                     && surface.geometry_revision == session.view.geometry.revision
                 {
                     self.input(InputCommand::WindowShareSurface {
@@ -1340,9 +1350,16 @@ impl Owner {
                 icon: None,
                 minimized: false,
                 show_in: self.wanted_monitor(peer),
+                interrupted: false,
             };
             self.session = Some(Session::new(view, false));
             self.publish();
+            return;
+        }
+        if let Action::AppResume { id, ticket, reply } = &action
+            && (self.is_display(id) || independent_slot(id).is_none())
+        {
+            self.confirm_display(peer, id, ticket, *reply);
             return;
         }
         if !self.is_display(action.id()) {
@@ -1456,9 +1473,11 @@ impl Owner {
     /// Fits the extended display to the latest viewer size and monitor, if needed.
     fn apply_resize(&mut self) {
         self.resize_deadline = None;
+        // Without the lane nobody knows what the viewer can show. It is asked for again later.
         let Some(session) = self.session.as_mut().filter(|s| {
             s.view.direction == WindowDirection::Source
                 && !matches!(s.view.state, WindowState::Closed | WindowState::Failed)
+                && !s.view.interrupted
         }) else {
             return;
         };
@@ -1619,7 +1638,7 @@ impl Owner {
         if let Some(geometry) = next {
             tracing::info!(previous = ?current.rect, actual = ?geometry.rect,
                 revision = geometry.revision, "extended display bounds synchronized");
-            if !self.send_geometry(peer, id, geometry) {
+            if !self.send_geometry(peer, id, geometry) && !self.await_lane() {
                 self.close(Some("The video connection was interrupted".into()), false)
                     .await;
             } else {
@@ -1741,7 +1760,7 @@ impl Owner {
         }
     }
     async fn captured(&mut self) {
-        if let Some(reason) = self.access_failure() {
+        if let Some(reason) = self.failure() {
             self.close(Some(reason.into()), true).await;
             return;
         }
@@ -1780,7 +1799,7 @@ impl Owner {
             }
             let peer = session.view.peer;
             self.input(InputCommand::WindowShareRelease { session_id: id.clone() });
-            if !self.send_geometry(peer, id, geometry) {
+            if !self.send_geometry(peer, id, geometry) && !self.await_lane() {
                 self.close(Some("The video connection was interrupted".into()), false)
                     .await;
             } else {
@@ -1886,7 +1905,7 @@ pub(crate) fn start(
             let paused = state.paused || state.emergency;
             // A source pause is a deliberate shutdown. Signal the reason before
             // suspending the W0 lane, while the peer can still receive Close.
-            if let Some(error) = owner.access_failure() {
+            if let Some(error) = owner.failure() {
                 owner.close(Some(error.into()), true).await;
             }
             if paused {
@@ -1898,16 +1917,18 @@ pub(crate) fn start(
             }
             *lock(&owner.handle.directions) = owner.streams.display_directions();
             lock(&owner.handle.catalog).peers = owner.streams.independent_peers();
-            for peer in owner.streams.take_closed() {
+            for (peer, wanted) in owner.streams.take_closed() {
                 if owner.apps.peer() == Some(peer) {
                     tracing::warn!("independent control stream closed");
                     owner.interrupted_control().await;
                 }
-                if owner.session.as_ref().is_some_and(|s| s.view.peer == peer) {
+                let display = owner.session.as_ref().is_some_and(|s| s.view.peer == peer);
+                if display && (wanted || !owner.await_lane()) {
                     owner.close(Some(request::INTERRUPTED.into()), false).await;
                 }
             }
             owner.check_apps().await;
+            owner.check_display().await;
             let actions = owner.streams.poll();
             // Input and a pending drag tail must not outrun the periodic
             // check. The native query reads a snapshot, never waits on AppKit.
@@ -2061,6 +2082,7 @@ fn input_admitted(
 ) -> bool {
     session.direction == WindowDirection::Source
         && session.state == WindowState::Ready
+        && !session.interrupted
         && session.geometry.rtp_timestamp.is_some()
         && session.peer == peer
         && session.id == input.session_id
@@ -2296,6 +2318,7 @@ mod tests {
             icon: None,
             minimized: false,
             show_in: None,
+            interrupted: false,
         };
         let input = WindowInput {
             session_id: id,
@@ -2530,6 +2553,20 @@ mod tests {
         viewer.viewer_input(local, peer, drag_point(6), later);
         viewer.view.geometry.revision += 1;
         assert!(viewer.viewer_tail(later + DRAG_INTERVAL).is_none());
+    }
+
+    #[test]
+    fn input_stays_where_it_is_while_the_lane_is_away() {
+        let (mut source, input) = fixture();
+        let mut viewer = viewer_session();
+        let (local, peer) = (DeviceId([1; 32]), viewer.view.peer);
+        for away in [true, false] {
+            source.interrupted = away;
+            viewer.view.interrupted = away;
+            let posted = viewer.viewer_input(local, peer, drag_point(3), Instant::now());
+            assert_eq!(posted, [None, (!away).then(|| drag_point(3))]);
+            assert_eq!(input_admitted(&source, 2, local, source.peer, &input), !away);
+        }
     }
 
     #[test]

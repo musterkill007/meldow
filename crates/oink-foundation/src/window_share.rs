@@ -43,6 +43,8 @@ pub const WINDOW_GROUPS_CAPABILITY: &str = "meldow.window-groups/1";
 pub const VIEWER_PLACE_CAPABILITY: &str = "meldow.display-place/1";
 /// The source may tell the viewer which of its monitors is to show the picture.
 pub const SHOW_ON_CAPABILITY: &str = "meldow.display-show-on/1";
+/// Either end keeps a running extended display while the control lane is away.
+pub const DISPLAY_RESUME_CAPABILITY: &str = "meldow.display-resume/1";
 /// The viewer takes a window that is still under the pointer's button, and the
 /// icon of a window's application.
 pub const WINDOW_CARRY_CAPABILITY: &str = "meldow.window-carry/1";
@@ -363,6 +365,9 @@ pub struct WindowSession {
     /// Viewer only: where the person wants an extended display, until it stands there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_in: Option<ShowIn>,
+    /// The connection to the peer is interrupted. The session goes on once it is back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interrupted: bool,
 }
 impl WindowSession {
     /// The person brings the window here with the pointer, or just did.

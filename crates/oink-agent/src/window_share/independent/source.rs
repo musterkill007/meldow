@@ -585,6 +585,7 @@ fn outgoing(peer: DeviceId, id: String, standing: Standing, first: bool) -> App 
         icon: None,
         minimized: false,
         show_in: None,
+        interrupted: false,
     });
     app.frame = frame;
     app

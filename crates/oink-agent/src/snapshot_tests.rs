@@ -235,7 +235,7 @@ fn has_display(n: &Node, peer: DeviceId, expected: &DisplayInfo) -> bool {
                 })
         })
 }
-async fn pause(node: &Node, paused: bool) {
+pub(crate) async fn pause(node: &Node, paused: bool) {
     node.set_local_paused(crate::device_controls::runtime::fresh_request_id(), paused)
         .unwrap();
     until("local pause owner applied", || {

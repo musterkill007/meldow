@@ -1,11 +1,12 @@
-//! One computer gives its screen, and shows a window of the other one meanwhile or has its picture
-//! moved to another monitor there. The nodes and their connection are real, the screens, the window
-//! and the pictures are not.
+//! One computer gives its screen, and shows a window of the other one meanwhile, has its picture
+//! moved to another monitor there or loses the connection for a while. The nodes and their
+//! connection are real, the screens, the window and the pictures are not.
 use super::*;
 use crate::{
     api::AgentApi,
-    snapshot_tests::{Displays, active, pair, start_with_clip, until},
+    snapshot_tests::{Displays, active, pair, pause, start_with_clip, until},
 };
+use oink_network::link::testing::set_direct_blocked;
 
 struct Share<'a> {
     giver: &'a Node,
@@ -27,8 +28,27 @@ async fn mac(dir: &std::path::Path, name: &str, displays: &Arc<Displays>) -> Nod
     start_with_clip(&net, displays, None).await
 }
 
+async fn macs(dir: &std::path::Path) -> (Node, Node) {
+    let left = mac(dir, "left", &Displays::new("left")).await;
+    let right = mac(dir, "right", &Displays::new("right")).await;
+    pair(&left, &right).await;
+    active(&left, &right).await;
+    (left, right)
+}
+
 fn sessions(node: &Node) -> Vec<WindowSession> {
     node.window_share_sessions().unwrap()
+}
+
+/// Runs where the shares of `node` are kept.
+fn inside<T: Send + 'static>(node: &Node, run: impl FnOnce(&mut Owner) -> T + Send + 'static) -> T {
+    let handle = node.inner.window_share.get().unwrap();
+    let done = handle.request(|reply| {
+        Command::Test(Box::new(move |owner: &mut Owner| {
+            let _ = reply.send(Ok(run(owner)));
+        }))
+    });
+    done.unwrap()
 }
 
 /// Offers `view` as if its native work had been done.
@@ -40,7 +60,9 @@ fn give(owner: &mut Owner, view: WindowSession) -> ApiResult<()> {
     let (id, window, geometry) = (view.id.clone(), view.source_window.clone(), view.geometry);
     let sdp = "v=0".to_owned();
     let offer = if view.display {
-        owner.session = Some(Session::new(view, false));
+        let mut session = Session::new(view, false);
+        session.bound = owner.streams.display_resume(peer, true);
+        owner.session = Some(session);
         owner.publish();
         Action::Offer {
             id,
@@ -78,14 +100,14 @@ impl<'a> Share<'a> {
     }
 
     async fn open(&self) {
+        until("each can give its screen to the other one", || {
+            [(self.giver, self.viewer), (self.viewer, self.giver)]
+                .into_iter()
+                .all(|(node, peer)| node.window_share_peers().unwrap().contains(&peer.id().into()))
+        })
+        .await;
         let view = self.view.clone();
-        let handle = self.giver.inner.window_share.get().unwrap();
-        let given = handle.request(|reply| {
-            Command::Test(Box::new(move |owner: &mut Owner| {
-                let _ = reply.send(give(owner, view));
-            }))
-        });
-        given.unwrap();
+        inside(self.giver, |owner| give(owner, view)).unwrap();
         let id = &self.view.id;
         until("the offer has arrived", || {
             sessions(self.viewer)
@@ -102,10 +124,25 @@ impl<'a> Share<'a> {
             (self.viewer, WindowDirection::Viewer),
         ];
         sides.into_iter().all(|(node, direction)| {
-            sessions(node)
-                .iter()
-                .any(|s| s.id == self.view.id && s.direction == direction && s.state == WindowState::Ready)
+            sessions(node).iter().any(|s| {
+                s.id == self.view.id && s.direction == direction && s.state == WindowState::Ready && !s.interrupted
+            })
         })
+    }
+
+    /// Whether the giver and the viewer wait for the connection, but have not ended anything.
+    fn waits(&self) -> [bool; 2] {
+        [self.giver, self.viewer].map(|node| {
+            let mut sessions = sessions(node).into_iter();
+            sessions.any(|s| s.id == self.view.id && s.state == WindowState::Ready && s.interrupted)
+        })
+    }
+
+    /// The two lose each other, or can find each other again.
+    fn network(&self, there: bool) {
+        for (node, peer) in [(self.giver, self.viewer), (self.viewer, self.giver)] {
+            set_direct_blocked(&node.links().unwrap(), peer.id(), !there);
+        }
     }
 
     /// Nothing of its kind is left on either computer, with a window not even its desk.
@@ -127,8 +164,8 @@ impl<'a> Share<'a> {
         until("it has ended on both computers", || self.over()).await;
     }
 
-    /// The giver of a screen gets to know where and how large the viewer shows it.
-    async fn covers(&self, covers: bool) {
+    /// The viewer shows the screen on its whole monitor, or in a smaller window.
+    fn show(&self, covers: bool) -> ViewerSize {
         let area = WindowRect {
             x: 0.,
             y: 0.,
@@ -144,18 +181,21 @@ impl<'a> Share<'a> {
         let id = &self.view.id;
         self.viewer.window_share_viewer_place(id.clone(), area, covers).unwrap();
         self.viewer.window_share_viewer_size(id.clone(), size).unwrap();
-        let handle = self.giver.inner.window_share.get().unwrap();
+        size
+    }
+
+    async fn knows(&self, covers: bool, size: ViewerSize) {
         until("the giver knows where and how large its screen is shown", || {
-            let known = handle.request(|reply| {
-                Command::Test(Box::new(move |owner: &mut Owner| {
-                    let screen = owner.session.as_ref().unwrap();
-                    let covers = screen.view.place.as_ref().map(|place| place.covers);
-                    let _ = reply.send(Ok((covers, screen.viewer)));
-                }))
-            });
-            known == Ok((Some(covers), Some(size)))
+            inside(self.giver, |owner| {
+                let screen = owner.session.as_ref().unwrap();
+                (screen.view.place.as_ref().map(|place| place.covers), screen.viewer)
+            }) == (Some(covers), Some(size))
         })
         .await;
+    }
+
+    async fn covers(&self, covers: bool) {
+        self.knows(covers, self.show(covers)).await;
     }
 }
 
@@ -326,5 +366,151 @@ fn both_computers_choose_the_monitor_of_an_extended_display_and_the_next_one_ope
         share.end(End::Viewer).await;
         left.shutdown().await;
         right.shutdown().await;
+    });
+}
+
+#[test]
+fn an_extended_display_goes_on_after_the_connection_was_lost() {
+    // Only a test build extends the screen of a Mac to another one.
+    if !env!("OINK_RELEASE_VERSION").ends_with("-test") {
+        return;
+    }
+    const KEY: &str = "12345678-90AB-CDEF-0123-456789ABCDEF";
+    crate::test_watchdog::run(module_path!(), "lost connection", Some(6), async {
+        let dir = tempfile::tempdir().unwrap();
+        let (left, right) = macs(dir.path()).await;
+        let share = Share::new(&left, &right, format!("{:032x}", 1), true);
+        share.open().await;
+        share.covers(true).await;
+
+        share.network(false);
+        until("both wait", || share.waits() == [true; 2]).await;
+        // Both learn later what has changed on the other side meanwhile.
+        let size = share.show(false);
+        let moved = inside(&left, |owner| {
+            let view = &mut owner.session.as_mut().unwrap().view;
+            view.source_display_key = Some(KEY.into());
+            let mut geometry = view.geometry;
+            geometry.revision += 1;
+            geometry.rect.x = -1600.;
+            lock(&owner.updates).geometry = Some((view.id.clone(), geometry));
+            owner.update_wake.notify_one();
+            geometry
+        });
+        until("the display stands elsewhere", || sessions(&left)[0].geometry == moved).await;
+        assert_eq!(share.waits(), [true; 2]);
+
+        share.network(true);
+        until("the viewer knows the new place and the key", || {
+            let shown = &sessions(&right)[0];
+            shown.geometry == moved && shown.source_display_key.as_deref() == Some(KEY) && share.goes_on()
+        })
+        .await;
+        share.knows(false, size).await;
+        share.covers(true).await;
+        share.end(End::Giver).await;
+        left.shutdown().await;
+        right.shutdown().await;
+    });
+}
+
+#[test]
+fn a_display_ends_as_before_where_nobody_waits_for_the_connection() {
+    if !env!("OINK_RELEASE_VERSION").ends_with("-test") {
+        return;
+    }
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Case {
+        GiverStops,
+        ViewerStops,
+        TooLate,
+        OtherRun,
+        EarlierVersion,
+        Removed,
+    }
+    use Case::{EarlierVersion, GiverStops, OtherRun, Removed, TooLate, ViewerStops};
+    crate::test_watchdog::run(module_path!(), "no connection", Some(6), async {
+        let dir = tempfile::tempdir().unwrap();
+        let (left, right) = macs(dir.path()).await;
+        let cases = [GiverStops, ViewerStops, TooLate, OtherRun, EarlierVersion, Removed];
+        for (case, number) in cases.into_iter().zip(1..) {
+            let share = Share::new(&left, &right, format!("{number:032x}"), true);
+            let id = share.view.id.clone();
+            share.open().await;
+            until("it goes on", || share.goes_on()).await;
+            if case == EarlierVersion {
+                for node in [&left, &right] {
+                    inside(node, |owner| owner.session.as_mut().unwrap().bound = None);
+                }
+            }
+            let began = Instant::now();
+            share.network(false);
+            if case != EarlierVersion {
+                until("both wait", || share.waits() == [true; 2]).await;
+            }
+            match case {
+                GiverStops => left.window_share_stop(id).unwrap(),
+                ViewerStops => right.window_share_stop(id).unwrap(),
+                TooLate => inside(&left, |owner| {
+                    let recovery = &mut owner.session.as_mut().unwrap().recovery;
+                    recovery.as_mut().unwrap().started -= resume::LIMIT;
+                }),
+                // The program of the other computer has started again.
+                OtherRun => inside(&left, |owner| {
+                    let run = &mut owner.session.as_mut().unwrap().bound;
+                    run.as_mut().unwrap().nonce = [9; 16];
+                }),
+                Removed => left.remove_member(right.id().into()).unwrap(),
+                EarlierVersion => until("both have ended it", || share.over()).await,
+            }
+            let node = if case == ViewerStops { &right } else { &left };
+            if case != OtherRun {
+                until("it has ended here without the other one", || {
+                    let ended = &sessions(node)[0];
+                    let stopped = matches!(case, GiverStops | ViewerStops);
+                    let error = (!stopped).then_some(request::INTERRUPTED);
+                    ended.state != WindowState::Ready && ended.error.as_deref() == error && !ended.interrupted
+                })
+                .await;
+            }
+            share.network(true);
+            if case != Removed {
+                until("the other one has ended it too", || share.over()).await;
+            }
+            assert!(began.elapsed() < resume::LIMIT / 2, "{case:?}");
+        }
+        left.shutdown().await;
+        right.shutdown().await;
+    });
+}
+
+#[test]
+fn a_computer_that_pauses_or_quits_does_not_let_the_other_one_wait() {
+    if !env!("OINK_RELEASE_VERSION").ends_with("-test") {
+        return;
+    }
+    crate::test_watchdog::run(module_path!(), "pause and quit", Some(6), async {
+        let dir = tempfile::tempdir().unwrap();
+        let (left, right) = macs(dir.path()).await;
+        for (number, quits) in [(1, false), (2, true)] {
+            let share = Share::new(&left, &right, format!("{number:032x}"), true);
+            share.open().await;
+            until("it goes on", || share.goes_on()).await;
+            let began = Instant::now();
+            if quits {
+                right.shutdown().await;
+            } else {
+                pause(&right, true).await;
+            }
+            until("the giver has its screen for itself", || {
+                sessions(&left)[0].state != WindowState::Ready
+            })
+            .await;
+            assert!(began.elapsed() < resume::LIMIT / 2);
+            if !quits {
+                pause(&right, false).await;
+            }
+        }
+        left.shutdown().await;
     });
 }

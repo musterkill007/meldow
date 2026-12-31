@@ -10,7 +10,7 @@ use crate::{
     config_module::ConfigModule,
     window_share::wire::{self, Action},
 };
-use oink_foundation::{DeviceId, window_share as display};
+use oink_foundation::{DeviceId, session::Boot, window_share as display};
 use oink_network::link::{
     InboundLow, InboundStream, LinkEntry, LinkId, LinkLayer, LinkLost, LinkPath, LinkState, PostError, QueueSpec,
     RecvStream, SendStream, StreamClosed, StreamDir, StreamId,
@@ -149,7 +149,8 @@ pub(crate) struct WindowStreams {
     config: ConfigModule,
     peers: HashMap<DeviceId, Peer>,
     wake: Arc<tokio::sync::Notify>,
-    closed: Vec<DeviceId>,
+    /// Whose lane has ended, and whether the peer wanted that: it is paused, or its program ends.
+    closed: Vec<(DeviceId, bool)>,
     paused: bool,
 }
 impl WindowStreams {
@@ -288,14 +289,20 @@ impl WindowStreams {
             })
     }
 
-    pub fn resume_peer(&self, peer: DeviceId) -> Option<oink_foundation::session::Boot> {
+    fn resumes(&self, peer: DeviceId, capability: &str) -> Option<Boot> {
         self.current(&self.links.links(), peer)
-            .filter(|l| {
-                l.path == LinkPath::Direct
-                    && l.remote_address.is_some()
-                    && l.agreement.contains(display::WINDOW_RESUME_CAPABILITY)
-            })
+            .filter(|l| l.path == LinkPath::Direct && l.remote_address.is_some() && l.agreement.contains(capability))
             .map(|l| l.peer_boot)
+    }
+    /// The run of a peer that keeps its single windows while the lane is away.
+    pub fn resume_peer(&self, peer: DeviceId) -> Option<Boot> {
+        self.resumes(peer, display::WINDOW_RESUME_CAPABILITY)
+    }
+    /// The same for an extended display. The peer has to be known as online too, or the lane
+    /// would refuse the key of the display.
+    pub fn display_resume(&self, peer: DeviceId, sending: bool) -> Option<Boot> {
+        self.resumes(peer, display::DISPLAY_RESUME_CAPABILITY)
+            .filter(|_| self.direction_supported(peer, sending))
     }
     /// A Mac shows every application in a process of its own, and processes cannot share a media
     /// connection.
@@ -337,7 +344,9 @@ impl WindowStreams {
             Action::AppMinimized { .. } => {
                 self.independent(peer, outbound) && self.agreed(peer, display::WINDOW_APPS_CAPABILITY)
             }
-            Action::AppResume { .. } => self.resume_peer(peer).is_some(),
+            Action::AppResume { .. } => [display::WINDOW_RESUME_CAPABILITY, display::DISPLAY_RESUME_CAPABILITY]
+                .into_iter()
+                .any(|capability| self.resumes(peer, capability).is_some()),
             Action::AppVisibility { .. } => self.independent(peer, !outbound),
             Action::ViewerPlace { .. } => self.agreed(peer, display::VIEWER_PLACE_CAPABILITY),
             Action::ShowOn { .. } => self.show_on(peer),
@@ -391,9 +400,9 @@ impl WindowStreams {
         if let Err(reason) = result {
             tracing::warn!(?reason, "window control send refused");
             if let Some(tx) = state.tx.take() {
-                self.links.close_stream(tx.id(), StreamCode::Cancelled);
+                self.closed.push((peer, tx.is_cancelled()));
+                self.links.close_stream(tx.id(), StreamCode::None);
             }
-            self.closed.push(peer);
         }
         result
     }
@@ -402,25 +411,13 @@ impl WindowStreams {
         for (&peer, state) in &mut self.peers {
             let mut fault = None;
             if let Some(rx) = state.rx.as_mut() {
-                loop {
-                    match rx.take() {
-                        Ok(Some(bytes)) => match super::wire::decode(
-                            &self.links,
-                            state.link,
-                            StreamKind::WindowShare,
-                            &bytes,
-                            wire::decode,
-                        ) {
-                            Ok(action) if !self.paused => delivered.push((peer, action)),
-                            Ok(_) => {}
-                            Err(code) => {
-                                fault = Some((rx.id(), code));
-                                break;
-                            }
-                        },
-                        Ok(None) => break,
-                        Err(_) => {
-                            fault = Some((rx.id(), StreamCode::Cancelled));
+                // A stream that has ended says nothing here. The event follows and says why.
+                while let Ok(Some(bytes)) = rx.take() {
+                    match super::wire::decode(&self.links, state.link, StreamKind::WindowShare, &bytes, wire::decode) {
+                        Ok(action) if !self.paused => delivered.push((peer, action)),
+                        Ok(_) => {}
+                        Err(code) => {
+                            fault = Some((rx.id(), code));
                             break;
                         }
                     }
@@ -430,7 +427,7 @@ impl WindowStreams {
                 tracing::warn!(?code, "window control receive stopped");
                 self.links.close_stream(id, code);
                 state.rx = None;
-                self.closed.push(peer);
+                self.closed.push((peer, false));
                 delivered.retain(|(p, _)| *p != peer);
             }
         }
@@ -439,7 +436,7 @@ impl WindowStreams {
         delivered.retain(|(peer, action)| self.permits(*peer, action, false));
         delivered
     }
-    pub fn take_closed(&mut self) -> Vec<DeviceId> {
+    pub fn take_closed(&mut self) -> Vec<(DeviceId, bool)> {
         std::mem::take(&mut self.closed)
     }
 }
@@ -450,7 +447,7 @@ impl StreamModule for WindowStreams {
             return;
         }
         if self.peers.contains_key(&peer) {
-            self.closed.push(peer);
+            self.closed.push((peer, false));
         }
         self.peers.insert(
             peer,
@@ -467,7 +464,7 @@ impl StreamModule for WindowStreams {
         if self.peers.get(&peer).is_some_and(|p| p.link == link) {
             tracing::info!(?reason, "window control peer disconnected");
             self.peers.remove(&peer);
-            self.closed.push(peer);
+            self.closed.push((peer, false));
         }
     }
     fn inbound(&mut self, stream: InboundStream) {
@@ -485,7 +482,7 @@ impl StreamModule for WindowStreams {
         }
         if let Some(old) = state.rx.take() {
             self.links.close_stream(old.id(), StreamCode::Cancelled);
-            self.closed.push(stream.peer);
+            self.closed.push((stream.peer, false));
         }
         let (mut rx, _) = stream.accept(
             QueueSpec::reliable(StreamKind::WindowShare).1,
@@ -516,7 +513,8 @@ impl StreamModule for WindowStreams {
         };
         if matched {
             tracing::warn!(?reason, direction=?stream.dir,"window control lane ended");
-            self.closed.push(*peer);
+            let wanted = reason == StreamClosed::Peer(StreamCode::Cancelled);
+            self.closed.push((*peer, wanted));
         }
     }
     fn pause_changed(&mut self, paused: bool) {
@@ -524,27 +522,23 @@ impl StreamModule for WindowStreams {
         if paused {
             for (&peer, state) in &mut self.peers {
                 if let Some(tx) = state.tx.take() {
-                    self.links.close_stream(tx.id(), StreamCode::Cancelled);
+                    tx.cancel();
                 }
-                self.closed.push(peer);
+                self.closed.push((peer, false));
             }
         }
     }
     fn facts_changed(&mut self, peer: DeviceId, capabilities_changed: bool) {
         if capabilities_changed && !self.supported(peer) {
-            self.closed.push(peer);
+            self.closed.push((peer, false));
         }
     }
 }
 impl Drop for WindowStreams {
     fn drop(&mut self) {
-        for state in self.peers.values_mut() {
-            for stream in [state.tx.take().map(|s| s.id()), state.rx.take().map(|s| s.id())]
-                .into_iter()
-                .flatten()
-            {
-                self.links.close_stream(stream, StreamCode::Cancelled);
-            }
+        for state in self.peers.values() {
+            state.tx.iter().for_each(SendStream::cancel);
+            state.rx.iter().for_each(RecvStream::cancel);
         }
     }
 }
