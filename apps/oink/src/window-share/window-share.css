@@ -21,6 +21,7 @@ html[data-view="viewer"], html[data-view="viewer"] body, html[data-view="viewer"
 .window-viewer__toolbar[hidden] { display: none; }
 .window-viewer__toolbar > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }
 .window-viewer__actions { display: flex; gap: 8px; flex: none; }
+.window-viewer__actions[hidden] { display: none; }
 
 /* The native picture and full-screen hit testing share this exact toolbar height. */
 .window-viewer__toolbar {

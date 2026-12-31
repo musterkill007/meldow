@@ -296,19 +296,27 @@ it('says that the connection is interrupted until clicks and keys work again, al
   const running = { ...session(), state: 'ready' as const, offer_sdp: null };
   native.attach.mockResolvedValue({ session: running, language: 'en',
     native: { sequence: 1, playing: true, presented_revision: 1, error: null } });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return { x: 0, y: 0, width: 1280, height: this.tagName === 'FOOTER' ? 44 : 720 } as DOMRect;
+  });
   const view = await openViewer();
   act(() => native.screen?.({ payload: true }));
   const stop = () => view.queryByRole('button', { name: 'Stop extended display' });
   expect(stop()).toBeNull();
   await publishSession({ ...running, interrupted: true });
   expect(view.getByRole('status').textContent).toBe('Connection interrupted. Reconnecting…');
+  expect(native.bounds.mock.calls.at(-1)?.[0]).toMatchObject({ overlay_height: 44 });
+  // A click that was meant for the picture must not end the display. The edge still shows the buttons.
+  expect(stop()).toBeNull();
+  act(() => native.toolbar?.({ payload: true }));
   expect(stop()).toBeTruthy();
+  act(() => native.toolbar?.({ payload: false }));
   native.bounds.mockClear();
   await publishSession(running);
   expect(view.queryByRole('status')).toBeNull();
   expect(stop()).toBeNull();
   // The input thread has let go of the picture and needs it once more.
-  expect(native.bounds).toHaveBeenCalled();
+  expect(native.bounds.mock.calls.at(-1)?.[0]).toMatchObject({ overlay_height: 0, media_ready: true });
 });
 
 it('logs the frames the page actually presented per window and stops with the session', async () => {

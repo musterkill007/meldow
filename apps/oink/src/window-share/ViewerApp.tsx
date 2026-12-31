@@ -329,7 +329,8 @@ export function ViewerApp() {
       </span>
       {!inputCompatible && <span role="status">{tr('请更新系统浏览器组件以启用窗口控制')}</span>}
       {interrupted && <span role="status">{tr('连接中断，正在恢复…')}</span>}
-      <span className="window-viewer__actions">
+      {/* The notice alone must not put a button under a click that is meant for the picture. */}
+      <span className="window-viewer__actions" hidden={interrupted && fullscreen && !controls}>
         {display && <Segmented<ViewerTransport> size="sm" aria-label={tr('传输分辨率')} value={transport} disabled={ended}
           onChange={setTransport}
           options={[{ value: 'follow', label: tr('跟随窗口') }, { value: 'fixed_1080p', label: tr('固定 1080p') }]} />}
