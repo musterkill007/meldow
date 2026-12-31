@@ -25,7 +25,11 @@ env:
   DELIVERY: ${{ inputs.delivery }}
 jobs:
   package:
-    if: github.event_name == 'workflow_dispatch' && github.repository_owner != 'oinkvm' && github.ref_type == 'branch' && (inputs.delivery == 'draft' || inputs.delivery == 'publish')
+    needs: verify-test
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && github.repository_owner != 'oinkvm' &&
+      github.ref_type == 'branch' && (inputs.delivery == 'draft' ||
+      (inputs.delivery == 'publish' && needs.verify-test.result == 'success'))
     timeout-minutes: 120
     strategy:
       fail-fast: false

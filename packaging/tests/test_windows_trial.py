@@ -79,7 +79,7 @@ class WindowsTrial(unittest.TestCase):
                               signatures=[dict(keyId=trial.EPOCH, ed25519=signature)]))
         with self.assertRaisesRegex(ValueError, 'manifest_expired'):
             self.read(path)
-        with patch.object(feed, 'sign', wraps=feed.sign) as sign:
+        with patch.object(feed, 'sign_with_key', wraps=feed.sign_with_key) as sign:
             trial.renew_manifest(self.site, key=PEM)
             sign.assert_called_once()
         renewed = self.read(path)
