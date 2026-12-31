@@ -71,4 +71,12 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put system screen_off_timeout 600000
 adb install -t aligned.apk
+# AVD boot completion can precede interface setup by several seconds. WebRTC
+# needs an address even when the emulator page travels over ADB reverse.
+for _ in {1..25}; do
+  if adb shell ip -4 route get 10.0.2.2 2>/dev/null | grep -q 'src '; then
+    break
+  fi
+  sleep 1
+done
 python3 -u "$here/drive.py"

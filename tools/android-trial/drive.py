@@ -56,12 +56,14 @@ def command(action, values):
 
 def record(data):
     # Never export a URL, SDP, page content or identifiers from the browser.
-    for key in ('stage', 'state', 'codec', 'rtc', 'step', 'fault', 'ice', 'preference'):
+    for key in ('stage', 'state', 'codec', 'rtc', 'step', 'fault', 'ice', 'preference',
+                'profile', 'recvProfiles', 'sendProfiles'):
         value = data.get(key)
         if isinstance(value, str) and len(value) < 55 and value.replace('_', '').isalnum():
             report[key] = value
     for key in ('connections', 'taps', 'scrolls', 'decoded', 'paused', 'live', 'visibility',
-                'webview', 'offered', 'answered', 'width', 'candidates', 'h264', 'h264Sender', 'desktopProfile'):
+                'webview', 'offered', 'answered', 'width', 'candidates', 'h264',
+                'h264Sender', 'send42e01f', 'recv42e01f'):
         if type(data.get(key)) is int:
             report[key] = data[key]
     (OUT / 'android.json').write_text(json.dumps(report, indent=2) + '\n')

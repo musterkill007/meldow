@@ -81,16 +81,24 @@
     const sendCodecs = window.RTCRtpSender?.getCapabilities?.('video')?.codecs || [];
     const recvCodecs = window.RTCRtpReceiver?.getCapabilities?.('video')?.codecs || [];
     const h264 = c => c.mimeType.toLowerCase() === 'video/h264';
-    const desktop = c => h264(c) && /(?:^|;)\s*packetization-mode=1(?:;|$)/i.test(c.sdpFmtpLine)
-      && /(?:^|;)\s*profile-level-id=42e01f(?:;|$)/i.test(c.sdpFmtpLine);
+    const profile = c => /(?:^|;)\s*profile-level-id=([a-f0-9]{6})(?:;|$)/i.exec(c.sdpFmtpLine)?.[1].toLowerCase();
+    const mode1 = c => /(?:^|;)\s*packetization-mode=1(?:;|$)/i.test(c.sdpFmtpLine);
+    const desktop = c => h264(c) && mode1(c) && profile(c) === '42e01f';
     const priority = c => desktop(c) ? 0 : h264(c) ? 1 : 2;
     const tr = pc.getTransceivers().find(t => t.sender === sender);
+    const candidates = sendCodecs.filter(c => (h264(c) || c.mimeType.toLowerCase() === 'video/vp8')
+      && recvCodecs.some(r => c.mimeType === r.mimeType && c.clockRate === r.clockRate && c.sdpFmtpLine === r.sdpFmtpLine));
     stats.h264 = Number(recvCodecs.some(h264));
     stats.h264Sender = Number(sendCodecs.some(h264));
-    stats.desktopProfile = Number(sendCodecs.some(desktop) && recvCodecs.some(desktop));
-    if (stats.h264 && stats.h264Sender && tr?.setCodecPreferences) {
+    stats.send42e01f = Number(sendCodecs.some(desktop));
+    stats.recv42e01f = Number(recvCodecs.some(desktop));
+    const profiles = codecs => [...new Set(codecs.filter(c => h264(c) && mode1(c)).map(profile).filter(Boolean))].join('_');
+    stats.recvProfiles = profiles(recvCodecs);
+    stats.sendProfiles = profiles(sendCodecs);
+    stats.preference = 'default';
+    if (candidates.some(h264) && tr?.setCodecPreferences) {
       try {
-        tr.setCodecPreferences([...sendCodecs].sort((a, b) => priority(a) - priority(b)));
+        tr.setCodecPreferences(candidates.sort((a, b) => priority(a) - priority(b)));
         stats.preference = 'h264';
       } catch (error) {
         stats.preference = error.name;
@@ -131,8 +139,13 @@
     stats.step = 'local_offer';
     await pc.setLocalDescription(await pc.createOffer());
     stats.step = 'candidates';
-    await wait(() => pc.iceGatheringState === 'complete', 10000);
-    stats.candidates = (pc.localDescription.sdp.match(/^a=candidate:/gm) || []).length;
+    const began = performance.now();
+    await wait(() => {
+      const sdp = pc.localDescription.sdp;
+      stats.candidates = (sdp.match(/^a=candidate:/gm) || []).length;
+      return stats.candidates > 0 && (pc.iceGatheringState === 'complete' ||
+        (performance.now() - began > 1200 && /^a=candidate:.* udp /im.test(sdp)));
+    }, 11000);
     stats.step = 'offer_sent';
     stats.offered++;
     return { id: 'd'.repeat(32), sdp: pc.localDescription.sdp };
@@ -186,7 +199,9 @@
     const all = await session.pc.getStats();
     all.forEach(s => {
       if (s.type === 'outbound-rtp' && s.kind === 'video') {
-        stats.codec = all.get(s.codecId)?.mimeType?.split('/')[1] || 'unknown';
+        const codec = all.get(s.codecId);
+        stats.codec = codec?.mimeType?.split('/')[1] || 'unknown';
+        if (codec && h264(codec)) stats.profile = profile(codec);
       }
     });
   }
