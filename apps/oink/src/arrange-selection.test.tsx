@@ -10,6 +10,7 @@ import type { Placement } from './api/types';
 import { cameraStore } from './arrange/cameraStore';
 import { profileHarness } from './arrange/profileHarness';
 import { setLanguage } from './i18n';
+import type { WindowSession } from './window-share/types';
 
 const backend = vi.hoisted(() => ({ harness: null as null | ReturnType<typeof import('./arrange/profileHarness').profileHarness> }));
 vi.mock('./api/store', async original => ({ ...await original<typeof import('./api/store')>(), start: vi.fn() }));
@@ -88,6 +89,28 @@ describe('selecting screens', () => {
     expect(pressed()).toEqual(['Alpha:main', 'Alpha:side']);
     const box = document.querySelector<HTMLElement>(`.scr--group[data-group="${A}"]`)!;
     expect(box.hasAttribute('data-screen-selected')).toBe(false);
+  });
+
+  it('keeps the monitor selected that is clicked next, so that the extended display can go there', async () => {
+    const h = setup(false);
+    // Looked up before a label changes.
+    const [main, side] = of('Alpha');
+    const rect = { x: 0, y: 0, width: 800, height: 600 };
+    const session: WindowSession = {
+      id: 'd'.repeat(32), peer: B, direction: 'viewer', state: 'ready', display: true, place: { monitor: 'side', covers: true },
+      source_window: { id: 1, pid: 1, app_name: 'Beta', title: '', rect }, geometry: { revision: 1, rect, width: 800, height: 600 },
+      offer_sdp: null, error: null,
+    };
+    await act(async () => { agent.receive({ type: 'window_share', data: { session } }); });
+    const move = () => screen.queryByRole('button', { name: 'Move the extended display here' });
+    click(side);
+    expect(move()).toBeNull();
+    click(main);
+    await act(async () => { fireEvent.click(move()!); });
+    expect(h.of('window_share_show_on').map(r => r.params)).toEqual([{ session_id: session.id, monitor: 'main' }]);
+    // Only another click on the same monitor clears the selection.
+    click(main);
+    expect(pressed()).toEqual([]);
   });
 
   it('releases the rigid selection on enabling single-display editing before the next drag', async () => {

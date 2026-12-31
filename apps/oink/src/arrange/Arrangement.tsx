@@ -367,7 +367,8 @@ export function Arrangement({ screens, emptyState, platform = 'mac', geometryScr
         }
         // Pressing inside a multi-computer group keeps it, so the group can be dragged.
         const collapse = mode === 'move' && grouped && !!selectedGroup?.has(s.id);
-        const wasSelected = mode === 'move' && isSelected(s);
+        // Another screen of the selected computer is a choice of its own.
+        const wasSelected = mode === 'move' && s.id === selectedId;
         if (!collapse && mode === 'move') onSelect(s.id);
         s = byId(s.id)!;
         const p = toVirtual(e.clientX, e.clientY);
@@ -499,7 +500,7 @@ export function Arrangement({ screens, emptyState, platform = 'mac', geometryScr
         if (!d.moved) {
             if (d.mode === 'screen') onScreenMove?.({ type: 'end', id: d.id, cancelled: true });
             // A click: inside a group it narrows the selection to this screen's unit;
-            // on what was already selected it clears the selection.
+            // on the screen that was already selected it clears the selection.
             if (!cancelled && d.mode !== 'resize') {
                 if (d.collapse) onSelect(d.id);
                 else if (d.wasSelected) onSelect(null);
