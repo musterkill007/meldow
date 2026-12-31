@@ -19,6 +19,7 @@ struct MenuLabels {
     select_all: String,
     window: String,
     minimize: String,
+    exit_full_screen: String,
     close_window: String,
     stop_display: String,
     send_back: String,
@@ -58,6 +59,28 @@ pub fn shell_set_language(app: AppHandle, language: UiLanguage) {
             tracing::error!(%error, "native menu language update failed");
         }
     });
+}
+
+#[cfg(target_os = "macos")]
+const EXIT_FULL_SCREEN: &str = "shell-exit-full-screen";
+
+/// Whether the window that has the keyboard is in full screen.
+#[cfg(target_os = "macos")]
+fn full_screen() -> bool {
+    use objc2_app_kit::{NSApplication, NSWindowStyleMask};
+    objc2::MainThreadMarker::new()
+        .and_then(|mtm| NSApplication::sharedApplication(mtm).keyWindow())
+        .is_some_and(|window| window.styleMask().contains(NSWindowStyleMask::FullScreen))
+}
+
+/// To be called when that has changed.
+#[cfg(target_os = "macos")]
+pub(crate) fn full_screen_changed(app: &AppHandle) {
+    let menus = app.menu().and_then(|menu| menu.items().ok()).unwrap_or_default();
+    let entry = menus.iter().find_map(|menu| menu.as_submenu()?.get(EXIT_FULL_SCREEN));
+    if let Some(entry) = entry.as_ref().and_then(|entry| entry.as_menuitem()) {
+        let _ = entry.set_enabled(full_screen());
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -114,6 +137,15 @@ pub fn install(app: &AppHandle, language: UiLanguage) -> tauri::Result<()> {
         ],
     )?;
     let menu = if viewer {
+        // A viewer in full screen has no title bar that leads out of it.
+        let exit = MenuItem::with_id(
+            app,
+            EXIT_FULL_SCREEN,
+            &labels.exit_full_screen,
+            full_screen(),
+            None::<&str>,
+        )?;
+        window.insert(&exit, 1)?;
         Menu::with_items(app, &[&product, &window])?
     } else {
         Menu::with_items(app, &[&product, &edit, &window])?
@@ -133,6 +165,9 @@ pub(crate) fn window_command(app: &AppHandle, id: &str) {
             let _ = window.close();
         }
         "shell-minimize" => crate::viewer::macos::minimize(app, &window),
+        EXIT_FULL_SCREEN => {
+            let _ = window.set_fullscreen(false);
+        }
         _ => {}
     }
 }
@@ -171,6 +206,7 @@ mod tests {
                 &labels.copy,
                 &labels.window,
                 &labels.minimize,
+                &labels.exit_full_screen,
                 &labels.close_window,
                 &labels.stop_display,
                 &labels.send_back,

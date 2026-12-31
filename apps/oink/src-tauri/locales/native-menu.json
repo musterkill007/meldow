@@ -12,6 +12,7 @@
     "select_all": "Select All",
     "window": "Window",
     "minimize": "Minimize",
+    "exit_full_screen": "Exit Full Screen",
     "close_window": "Close Window",
     "stop_display": "Stop Extended Display",
     "send_back": "Send All Windows Back"
@@ -29,6 +30,7 @@
     "select_all": "全选",
     "window": "窗口",
     "minimize": "最小化",
+    "exit_full_screen": "退出全屏",
     "close_window": "关闭窗口",
     "stop_display": "停止扩展屏",
     "send_back": "将所有窗口送回原电脑"

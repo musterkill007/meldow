@@ -312,6 +312,7 @@ fn tell_page(app: &AppHandle, label: &str, fullscreen: bool) {
 }
 
 fn follow(app: &AppHandle, window: &WebviewWindow, report: Report) {
+    crate::native_menu::full_screen_changed(app);
     let label = window.label();
     let watch = (report == Report::Entered).then(|| watch_toolbar(window));
     let next = {
