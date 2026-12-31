@@ -2214,9 +2214,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_picture_that_stays_gets_another_monitor_when_the_monitors_change() {
-        let monitor = |key: &str, x: f64| DisplayInfo {
+    pub(super) fn monitor(key: &str, x: f64) -> DisplayInfo {
+        DisplayInfo {
             key: key.into(),
             name: key.into(),
             bounds: oink_foundation::Rect::new(x, 0., 1000., 1000.),
@@ -2227,7 +2226,11 @@ mod tests {
             is_primary: x == 0.,
             is_builtin: false,
             is_virtual: false,
-        };
+        }
+    }
+
+    #[test]
+    fn a_picture_that_stays_gets_another_monitor_when_the_monitors_change() {
         let place = |monitor: &str, covers| ViewerPlace {
             monitor: monitor.into(),
             covers,

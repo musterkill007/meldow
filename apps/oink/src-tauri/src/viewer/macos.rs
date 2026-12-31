@@ -520,7 +520,7 @@ pub(crate) fn watch_displays(app: &AppHandle) -> Vec<Retained<ProtocolObject<dyn
         ("NSApplicationDidUnhideNotification", None),
         ("NSApplicationDidBecomeActiveNotification", None),
         ("NSApplicationDidChangeScreenParametersNotification", None),
-        ("NSWindowDidBecomeKeyNotification", Some(Report::Key)),
+        ("NSWindowDidBecomeKeyNotification", Some(Report::Called)),
         ("NSWindowDidEnterFullScreenNotification", Some(Report::Entered)),
         // The title bar goes back to the viewer after this.
         ("NSWindowWillExitFullScreenNotification", None),

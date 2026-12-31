@@ -116,8 +116,9 @@ impl Owner {
         tracing::info!(%monitor, here, "extended display is to move to a monitor");
         let (peer, before) = (view.peer, view.show_in.take());
         let there = view.place.as_ref().is_some_and(|place| place.monitor == monitor);
-        if there {
-            session.stand.begin(&monitor);
+        if let Some(place) = &view.place {
+            // A drag from just before is no wish any more.
+            session.stand.begin(&place.monitor);
         }
         if before.is_some() {
             // An earlier wish may have failed. Only a change tells the viewer of the next one.
@@ -201,9 +202,7 @@ mod tests {
         fn new() -> Self {
             Self {
                 stand: Stand::default(),
-                monitors: [LAPTOP, OUTER]
-                    .map(|key| crate::snapshot_tests::Displays::new(key).info())
-                    .into(),
+                monitors: [LAPTOP, OUTER].map(|key| super::super::tests::monitor(key, 0.)).into(),
                 now: Instant::now(),
             }
         }

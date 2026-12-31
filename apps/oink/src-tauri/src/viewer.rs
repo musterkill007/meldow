@@ -141,9 +141,7 @@ enum Report {
     /// macOS says that the viewer is minimized or hidden, and that it is back.
     Stowed,
     Back,
-    /// The window has the keyboard.
-    Key,
-    /// The person has called it to a monitor.
+    /// It has the keyboard, or the person has chosen a monitor for it.
     Called,
 }
 
@@ -182,8 +180,7 @@ fn after(away: &mut Option<Away>, report: Report) -> Option<Next> {
         (Some(Away::Gone { .. } | Away::Returning), Report::Stowed) => (Some(Away::Gone { reported: true }), None),
         // A window may get the keyboard before it is out of the Dock, and macOS
         // may refuse full screen until it is. That return has its own report.
-        (Some(Away::Gone { .. }), Report::Back)
-        | (Some(Away::Gone { reported: false }), Report::Key | Report::Called) => {
+        (Some(Away::Gone { .. }), Report::Back) | (Some(Away::Gone { reported: false }), Report::Called) => {
             (Some(Away::Returning), Some(Next::FullScreen))
         }
         _ => (*away, None),
@@ -2246,10 +2243,10 @@ pub(crate) mod tests {
     #[test]
     fn a_viewer_returns_to_full_screen_once_it_is_out_of_the_dock() {
         use Report::*;
-        let (follows, away) = minimized(&[Exited, PutAway, Stowed, Key]);
+        let (follows, away) = minimized(&[Exited, PutAway, Stowed, Called]);
         assert_eq!(follows, [Some(Next::PutAway), None, None, None]);
         assert_eq!(away, Some(Away::Gone { reported: true }));
-        let (follows, away) = minimized(&[Exited, PutAway, Stowed, Key, Back, Key, Entered]);
+        let (follows, away) = minimized(&[Exited, PutAway, Stowed, Called, Back, Called, Entered]);
         assert_eq!(follows[4..], [Some(Next::FullScreen), None, Some(Next::TellPage(true))]);
         assert_eq!(away, None);
     }
@@ -2258,10 +2255,10 @@ pub(crate) mod tests {
     fn a_viewer_returns_to_full_screen_from_the_side_where_stage_manager_puts_it() {
         use Report::*;
         // The keyboard may go to the window once more before it is put away.
-        let (follows, away) = minimized(&[Exited, Key, PutAway]);
+        let (follows, away) = minimized(&[Exited, Called, PutAway]);
         assert_eq!(follows, [Some(Next::PutAway), None, None]);
         assert_eq!(away, Some(Away::Gone { reported: false }));
-        let (follows, away) = minimized(&[Exited, PutAway, Key, Entered, Exited]);
+        let (follows, away) = minimized(&[Exited, PutAway, Called, Entered, Exited]);
         assert_eq!(follows[2..4], [Some(Next::FullScreen), Some(Next::TellPage(true))]);
         // The next way out is the person's own. The window stays in sight.
         assert_eq!((follows[4], away), (Some(Next::TellPage(false)), None));
@@ -2270,10 +2267,10 @@ pub(crate) mod tests {
     #[test]
     fn a_viewer_that_macos_reports_late_as_put_away_returns_to_full_screen_as_well() {
         use Report::*;
-        let (follows, away) = minimized(&[Exited, PutAway, Key, Stowed]);
+        let (follows, away) = minimized(&[Exited, PutAway, Called, Stowed]);
         assert_eq!(follows[2..], [Some(Next::FullScreen), None]);
         assert_eq!(away, Some(Away::Gone { reported: true }));
-        let (follows, away) = minimized(&[Exited, PutAway, Key, Stowed, Back, Entered]);
+        let (follows, away) = minimized(&[Exited, PutAway, Called, Stowed, Back, Entered]);
         assert_eq!(follows[4..], [Some(Next::FullScreen), Some(Next::TellPage(true))]);
         assert_eq!(away, None);
     }
@@ -2282,7 +2279,7 @@ pub(crate) mod tests {
     fn a_refused_change_of_full_screen_ends_the_absence_of_a_viewer_in_sight() {
         use Report::*;
         // On the way back. The viewer stays in its window.
-        let (follows, away) = minimized(&[Exited, PutAway, Key, Still { full_screen: false }]);
+        let (follows, away) = minimized(&[Exited, PutAway, Called, Still { full_screen: false }]);
         assert_eq!((follows[3], away), (Some(Next::TellPage(false)), None));
         // On the way out. It stays in full screen, and the next way out is the
         // person's own.
@@ -2290,7 +2287,7 @@ pub(crate) mod tests {
         assert_eq!(follows, [Some(Next::TellPage(true)), Some(Next::TellPage(false))]);
         assert_eq!(away, None);
         // Put away once more meanwhile. Its return has another try.
-        let (follows, away) = minimized(&[Exited, PutAway, Key, Stowed, Still { full_screen: false }, Back]);
+        let (follows, away) = minimized(&[Exited, PutAway, Called, Stowed, Still { full_screen: false }, Back]);
         assert_eq!(follows[4..], [None, Some(Next::FullScreen)]);
         assert_eq!(away, Some(Away::Returning));
     }
@@ -2324,23 +2321,7 @@ pub(crate) mod tests {
         assert_eq!(refused(false), (vec![Some(Next::Move)], Some(Away::Returning)));
         assert_eq!(refused(true), (vec![full_screen], None));
         // It comes into sight for this, and that is no return to full screen.
-        assert_eq!(moved(&[Back, Key]), (vec![None, None], Some(Away::Moving)));
-    }
-
-    #[test]
-    fn a_viewer_that_was_put_away_is_in_full_screen_on_the_monitor_to_which_it_is_called() {
-        use Report::*;
-        // From the side, where Stage Manager says nothing of its return.
-        let (follows, away) = minimized(&[Exited, PutAway, Called, Entered]);
-        assert_eq!(follows[2..], [Some(Next::FullScreen), Some(Next::TellPage(true))]);
-        assert_eq!(away, None);
-        // Out of hiding. That has a report of its own.
-        let (follows, away) = minimized(&[Exited, PutAway, Stowed, Called, Back]);
-        assert_eq!(follows[3..], [None, Some(Next::FullScreen)]);
-        assert_eq!(away, Some(Away::Returning));
-        // One that was a window stays a window.
-        let mut away = None;
-        assert_eq!((after(&mut away, Called), away), (None, None));
+        assert_eq!(moved(&[Back, Called]), (vec![None, None], Some(Away::Moving)));
     }
 
     #[test]
