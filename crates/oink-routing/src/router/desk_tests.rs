@@ -76,6 +76,8 @@ struct Desk {
     routers: [Router; 2],
     displays: [Vec<DisplayInfo>; 2],
     cursor: [Point; 2],
+    /// Where each computer keeps its hidden pointer while the mouse is away.
+    parked: [Point; 2],
     source: usize,
     now: Micros,
     /// The buttons and keys that the system of each computer gets to see.
@@ -130,6 +132,7 @@ impl Desk {
             routers,
             displays,
             cursor,
+            parked: Default::default(),
             source,
             now: 1_000_000,
             seen: Default::default(),
@@ -202,6 +205,7 @@ impl Desk {
                         }
                         Output::Inject(InjectEvent::MoveTo { pos } | InjectEvent::MoveToWithDelta { pos, .. })
                         | Output::RestoreLocal { at: pos } => self.cursor[from] = pos,
+                        Output::SetMode(CaptureMode::Remote { park }) => self.parked[from] = park,
                         Output::Inject(event @ (InjectEvent::Button { .. } | InjectEvent::Key { .. })) => {
                             self.seen[from].push(event)
                         }
@@ -331,6 +335,16 @@ fn the_picture_continues_the_desk_for_both_mice() {
     assert_eq!(desk.push(M, 40., 0.), "virtual > windows");
     desk.start(W, -900., 600.);
     assert_eq!(desk.push(M, 0., 40.), "virtual > laptop");
+}
+
+/// The other mouse can use the picture meanwhile.
+#[test]
+fn a_mouse_that_leaves_the_picture_parks_its_pointer_on_a_real_screen() {
+    let mut desk = Desk::new(W, left_of_windows());
+    desk.show(Some("external"));
+    desk.start(W, -900., 600.);
+    assert_eq!(desk.push(W, 0., 40.), "virtual > laptop");
+    assert_eq!(desk.parked[W], windows().center());
 }
 
 #[test]

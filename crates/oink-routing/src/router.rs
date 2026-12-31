@@ -4625,11 +4625,15 @@ impl Router {
     }
 
     /// 焦点在远端时本机光标停靠的位置：参考屏中央。
+    /// Never on a virtual display while there is another one: its picture is in use on
+    /// another computer, and what hides the pointer would take the clicks there.
     fn park_point(&self) -> Point {
         let key = self.ref_display.as_deref();
+        let real = |d: &&DisplayInfo| !self.layout.is_virtual_display(&ScreenId::new(self.me(), &d.key));
         self.displays
             .iter()
-            .find(|d| Some(d.key.as_str()) == key)
+            .find(|d| Some(d.key.as_str()) == key && real(d))
+            .or_else(|| self.displays.iter().find(real))
             .or_else(|| self.displays.first())
             .map_or(Point::default(), |d| d.bounds.center())
     }
