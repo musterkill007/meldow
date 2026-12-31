@@ -113,9 +113,12 @@ const localErrors:Partial<Record<UpdateError,MessageKey>>={
 };
 
 // A download that fails inside Meldow can still succeed in a browser, which
-// uses the person's own network settings. The release page has the packages.
-const RELEASES='https://github.com/musterkill007/meldow/releases/latest';
-const openReleases=()=>{void shell.openUrl(RELEASES).catch(()=>agent.fail('unavailable'));};
+// uses the person's own network settings. GitHub's latest link skips Test releases.
+const RELEASES='https://github.com/musterkill007/meldow/releases';
+function openReleases(version?:string) {
+  const page=version&&/^\d+\.\d+\.\d+-test$/.test(version)?`/tag/v${version}`:'?q=Test';
+  void shell.openUrl(RELEASES+page).catch(()=>agent.fail('unavailable'));
+}
 
 /** The update flow as a modal inside the main window. While the window is `covered`, the dialog does not open by itself. */
 export function UpgradeDialog({container,covered=false}:{container:HTMLElement|null;covered?:boolean}) {
@@ -179,7 +182,7 @@ export function UpgradeDialog({container,covered=false}:{container:HTMLElement|n
   // A failure is closed, not cancelled: its only action tries again.
   const dismiss=progress?tr('隐藏'):action&&!networkFailure?tr('取消'):tr('关闭');
   return <Dialog {...({contained:true} as Partial<DialogProps>)} open={open&&!dragging} onOpenChange={changeOpen} container={container} size={400} title={dialogTitle(update?.candidate)} actions={<>
-    {networkFailure&&<Button variant="ghost" leading={<Icon name="external"/>} onClick={openReleases}>{tr('发布页')}</Button>}
+    {networkFailure&&<Button variant="ghost" leading={<Icon name="external"/>} onClick={()=>openReleases(update?.candidate?.version)}>{tr('发布页')}</Button>}
     <Button onClick={dismissDialog}>{dismiss}</Button>
     {action}
   </>}>

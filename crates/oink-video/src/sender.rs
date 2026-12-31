@@ -1,10 +1,10 @@
-//! One extended display's video track. Oink's authenticated link carries the SDP;
-//! only encrypted WebRTC media uses the peer connection's UDP sockets.
+//! WebRTC video for extended displays, independent windows and the phone viewer.
+//! Desktop signaling uses the paired link. A phone starts with a silent track.
 
 #[cfg(any(target_os = "macos", windows))]
 mod native;
 #[cfg(any(target_os = "macos", windows))]
-pub use native::{Sender, VideoCounters, WindowSender};
+pub use native::{PhoneChannel, PhoneSender, Sender, VideoCounters, WindowSender};
 
 #[cfg(all(any(target_os = "macos", windows), feature = "test-support"))]
 pub use native::EncodedInput;

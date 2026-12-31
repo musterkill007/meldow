@@ -179,6 +179,8 @@ mod platform {
         fn oink_window_icon_png(window: u32, expected_pid: i32, edge: u32) -> *mut c_char;
         fn oink_window_observed(window: u32, expected_pid: i32) -> *mut c_char;
         fn oink_window_shown(window: u32, expected_pid: i32) -> *mut c_char;
+        fn oink_phone_window(window: u32, expected_pid: i32) -> *mut c_char;
+        fn oink_phone_window_focused(window: u32, expected_pid: i32) -> bool;
         fn oink_window_absence(window: u32, expected_pid: i32) -> i32;
         fn oink_window_unminimize(window: u32, expected_pid: i32);
         fn oink_leave_full_screen(x: f64, y: f64, width: f64, height: f64) -> bool;
@@ -652,6 +654,23 @@ mod platform {
         // SAFETY: The native lookup checks both IDs and transfers one owned string.
         parse_window(unsafe { take_string(oink_window_observed(window.id, window.pid)) })
             .filter(|info| info.id == window.id && info.pid == window.pid)
+    }
+
+    /// Use the document frame when Stage Manager shelves a background window.
+    /// Screen recording alone still permits viewing an on-screen window.
+    pub fn phone_window(window: &WindowInfo) -> Option<WindowInfo> {
+        if !window.valid() {
+            return None;
+        }
+        // SAFETY: native code checks ownership and transfers just the owned JSON string.
+        parse_window(unsafe { take_string(oink_phone_window(window.id, window.pid)) })
+            .filter(|info| info.id == window.id && info.pid == window.pid)
+    }
+
+    /// Check the exact foreground window, without bringing it to the front.
+    pub fn phone_window_focused(window: &WindowInfo) -> bool {
+        // SAFETY: Only plain IDs are passed to a read-only native query.
+        window.valid() && unsafe { oink_phone_window_focused(window.id, window.pid) }
     }
 
     /// Where the window stands on the screen. Cheap enough to ask during a drag.
@@ -1145,6 +1164,10 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 pub(crate) use platform::CursorSampler;
+// The desktop-independent filter includes just this window unless the
+// caller explicitly requests overlay tracking with CaptureSession::look.
+#[cfg(target_os = "macos")]
+pub(crate) use platform::start_window as start_window_only;
 #[cfg(target_os = "macos")]
 pub(crate) fn start_sender_display(
     display: u32,
@@ -1155,6 +1178,8 @@ pub(crate) fn start_sender_display(
 ) -> Result<CaptureSession> {
     start_display(display, geometry, on_frame, on_error)
 }
+#[cfg(windows)]
+pub use platform::observed_window as phone_window;
 #[cfg(target_os = "macos")]
 pub use platform::{
     CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus, gather_dialog,
@@ -1163,6 +1188,8 @@ pub use platform::{
     start_window, unminimize_window, window_at_point, window_focused, window_geometry, window_info, window_on,
     window_scale, window_takes, windows,
 };
+#[cfg(target_os = "macos")]
+pub use platform::{phone_window, phone_window_focused};
 
 #[cfg(windows)]
 #[path = "capture/windows/mod.rs"]
@@ -1175,7 +1202,7 @@ pub use platform::{
     window_geometry, window_info, window_on, window_scale, window_takes, windows,
 };
 #[cfg(windows)]
-pub(crate) use platform::{CursorSampler, start_sender_display};
+pub(crate) use platform::{CursorSampler, start_sender_display, start_window_only};
 #[cfg(all(test, not(windows)))]
 #[path = "capture/windows/encoder/bitstream.rs"]
 mod windows_bitstream;
@@ -1297,6 +1324,24 @@ pub use unavailable::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn phone_does_not_encode_the_stage_manager_thumbnail_as_the_document() {
+        unsafe extern "C" {
+            fn oink_phone_frame_source(on_screen: bool, can_inspect: bool, focused: bool, hidden: bool) -> u32;
+        }
+        // SAFETY: A pure native decision on four booleans, no window access.
+        let source = |s, a, f, h| unsafe { oink_phone_frame_source(s, a, f, h) };
+        let [wait, server, document] = [0, 1, 2];
+        assert_eq!(source(true, true, false, false), document);
+        assert_eq!(source(false, true, false, false), document);
+        assert_eq!(source(true, true, true, false), server);
+        assert_eq!(source(true, false, false, false), server);
+        assert_eq!(source(false, false, false, false), wait);
+        assert_eq!(source(true, true, true, true), wait);
+        assert_eq!(source(true, true, false, true), wait);
+    }
+
     #[test]
     fn window_geometry_uses_physical_pixels_without_changing_input_points() {
         let mut window = WindowInfo {

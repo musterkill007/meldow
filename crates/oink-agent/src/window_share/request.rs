@@ -68,7 +68,7 @@ pub(super) fn verify_remote_source(node: &Node, peer: DeviceId) -> Result<(), St
     preflight(node.allows_display_request(peer), || verify_local_source(node))
 }
 
-pub(super) fn source_paused(node: &Node) -> bool {
+pub(crate) fn source_paused(node: &Node) -> bool {
     // Require a live group before any source, including a local click, can
     // begin capture. A backend in teardown cannot vouch for the pause state.
     let Ok(config) = node.link_config() else { return true };

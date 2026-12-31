@@ -124,7 +124,10 @@ def verify(raw, signature, key):
 
 
 def sign(raw, epoch, public_key):
-    secret = os.environ.get(KEY_ENV[epoch])
+    return sign_with_key(raw, public_key, os.environ.get(KEY_ENV[epoch]))
+
+
+def sign_with_key(raw, public_key, secret):
     require(bool(secret), 'secret_unavailable')
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -189,10 +192,14 @@ def repository(config):
 
 
 def origin(config):
-    """A host of its own, or the project site that GitHub Pages serves below the repository name."""
+    """A dedicated host, a Pages project, or the configured repository's Test feed branch."""
     value = config.get('feed_origin')
     require(isinstance(value, str) and value.startswith('https://'), 'origin_unconfigured')
     host, slash, path = value.removeprefix('https://').partition('/')
+    if host == 'raw.githubusercontent.com':
+        require(config.get('product') == 'app.meldow.test' and path == repository(config) + '/meldow-test-feed',
+                'origin_unconfigured')
+        return value
     require('.' in host and len(host) <= 253 and host != 'hachiwii.com' and not host.endswith('.hachiwii.com')
             and not host.rsplit('.', 1)[-1].isdigit()
             and all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)

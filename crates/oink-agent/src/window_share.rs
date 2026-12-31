@@ -28,6 +28,8 @@ mod places {
 }
 pub(crate) use places::settle;
 mod request;
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) use request::source_paused;
 mod resume;
 mod screen;
 mod snapshot;

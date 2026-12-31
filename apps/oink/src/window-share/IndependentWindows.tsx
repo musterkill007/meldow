@@ -66,7 +66,7 @@ function name(win: SharedWindow) {
   return win.title.trim() || win.app_name.trim() || tr('未命名窗口');
 }
 
-function WindowLabel({ win, load }: { win: SharedWindow; load: ReturnType<typeof createIconLoader> }) {
+export function WindowLabel({ win, load }: { win: SharedWindow; load: ReturnType<typeof createIconLoader> }) {
   const title = name(win);
   return <><IndependentWindowIcon win={win} load={load}/><div className="iw-label">
     <bdi title={title}>{title}</bdi>

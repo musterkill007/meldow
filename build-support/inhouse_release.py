@@ -15,16 +15,21 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from identity import IDENTITY
+from identity import IDENTITY, artifact_stem
 from provenance import digest, source_tree_sha256
 import source_archive
+import sparkle
 from versioning import release_version
 
-SUFFIX = {'macos': '.zip', 'windows': '.msi'}
+PLATFORM_FIELDS = {
+    'macos': ('signing_certificate_sha1', 'distribution', 'notarized', 'update_policy', 'sparkle', 'disk_image'),
+    'windows': ('updater_included', 'collector_included', 'minimumWindowsBuild', 'upgrade_code',
+                'protocol_baseline', 'update_test_feed', 'update_test_fail_health'),
+}
 
 
 def packaged(platform, packages):
-    """Reduce each packager's own record to the fields both platforms share."""
+    """Keep the app identity and update eligibility with the staged installers."""
     if platform == 'macos':
         directory = packages
         record = json.loads((directory / 'local-build.json').read_bytes())
@@ -43,41 +48,71 @@ def packaged(platform, packages):
                 or len(record['artifacts']) != 1):
             raise ValueError('expected one unsigned Windows installer without a test feed')
         artifact = record['artifacts'][0]
-    item = dict(platform=platform, product=record['product'], version=record['version'], build=record['build'],
-                source_commit=record['source_commit'], source_tree_sha256=record['source_tree_sha256'],
-                signing=record['signing'], artifact={key: artifact[key] for key in ('name', 'size', 'sha256')})
-    if platform == 'macos':
-        item['signing_certificate_sha1'] = record['signing_certificate_sha1']
+    common = ('product', 'version', 'build', 'source_commit', 'source_tree_sha256', 'signing',
+              'architecture', 'minimum_os')
+    item = {key: record[key] for key in common + PLATFORM_FIELDS[platform]}
+    item.update(platform=platform, artifact=artifact)
     return directory, item
 
 
-def verified(item, directory, build, commit):
-    """Return the package file once its record matches this checkout and its bytes."""
+def installers(item):
+    if item['platform'] == 'macos':
+        return item['artifact'], item['disk_image']
+    return (item['artifact'],)
+
+
+def verified_files(item, directory, build, commit):
+    """Check both the packager output and the files collected from Actions."""
     expected = dict(product=IDENTITY['name'], version=release_version(IDENTITY['version'], commit, build),
                     build=build, source_commit=commit, source_tree_sha256=source_tree_sha256())
-    if any(item.get(key) != value for key, value in expected.items()):
+    if (IDENTITY['bundle_id'] != 'app.meldow.test' or not commit
+            or any(item.get(key) != value for key, value in expected.items())):
         raise ValueError('package differs from this checkout, commit or build')
-    artifact = item['artifact']
-    name = artifact['name']
-    path = directory / name
-    if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', name) or Path(name).suffix != SUFFIX[item['platform']]
-            or path.is_symlink() or not path.is_file() or path.stat().st_size != artifact['size']
-            or digest(path) != artifact['sha256']):
-        raise ValueError('package file differs from its record')
-    return path
+    if item['platform'] == 'macos':
+        if (item['architecture'] != 'arm64' or item['minimum_os'] != IDENTITY['macos_minimum']
+                or item['distribution'] != 'local-test' or item['notarized'] is not False
+                or item['signing'] != 'self-signed'
+                or item['signing_certificate_sha1'] != IDENTITY['macos']['signing_certificate_sha1']
+                or item['update_policy'] != 'sparkle'
+                or item['sparkle'] != dict(version=sparkle.VERSION, archive_sha256=sparkle.SHA256,
+                                           public_key_configured=True)):
+            raise ValueError('expected the project-signed Test app with Sparkle enabled')
+        stem = artifact_stem(item['version'], 'macos', 'arm64') + '-local'
+        names = (stem + '.zip', stem + '.dmg')
+    elif item['platform'] == 'windows':
+        if (item['architecture'] != 'x64' or item['minimum_os'] != IDENTITY['windows_minimum']
+                or item['minimumWindowsBuild'] != IDENTITY['minimumWindowsBuild']
+                or item['upgrade_code'] != IDENTITY['windows']['upgrade_code'] or item['protocol_baseline'] != 1
+                or item['signing'] != 'unsigned' or item['update_test_feed'] is not None
+                or item['update_test_fail_health'] is not False or item['updater_included'] is not True
+                or item['collector_included'] is not True):
+            raise ValueError('expected the Test MSI with the update worker')
+        names = (artifact_stem(item['version'], 'windows', 'x64') + '.msi',)
+    else:
+        raise ValueError('unknown package platform')
+    paths = []
+    for artifact, name in zip(installers(item), names, strict=True):
+        path = directory / name
+        if (artifact['name'] != name or path.is_symlink() or not path.is_file()
+                or not artifact['size'] or path.stat().st_size != artifact['size']
+                or digest(path) != artifact['sha256']):
+            raise ValueError('package file differs from its record')
+        paths.append(path)
+    return paths
 
 
 def stage(platform, packages, output, build, commit):
     directory, item = packaged(platform, packages)
-    path = verified(item, directory, build, commit)
+    paths = verified_files(item, directory, build, commit)
     output.mkdir(parents=True, exist_ok=False)
-    shutil.copy2(path, output / path.name)
+    for path in paths:
+        shutil.copy2(path, output / path.name)
     (output / f'package-{platform}.json').write_text(json.dumps(item, indent=2) + '\n')
 
 
 def release_notes(version, commit, items, archive, instructions):
     certificate = items['macos']['signing_certificate_sha1']
-    files = [items[platform]['artifact'] for platform in SUFFIX] + [archive]
+    files = [asset for item in items.values() for asset in installers(item)] + [archive]
     lines = [f"# {IDENTITY['name']} {version}", '',
              f'Test build of commit `{commit}`. Mac signing certificate (SHA-1): `{certificate}`.', '',
              f'提交 `{commit}` 的测试版。Mac 签名证书（SHA-1）：`{certificate}`。', '',
@@ -89,14 +124,14 @@ def release_notes(version, commit, items, archive, instructions):
 def assemble(downloads, output, build, commit, notes):
     items = {}
     paths = []
-    for platform in SUFFIX:
+    for platform in PLATFORM_FIELDS:
         records = list(downloads.rglob(f'package-{platform}.json'))
         if len(records) != 1:
             raise ValueError('both platform packages are required')
         item = json.loads(records[0].read_bytes())
         if item.get('platform') != platform:
             raise ValueError('package record names another platform')
-        paths.append(verified(item, records[0].parent, build, commit))
+        paths.extend(verified_files(item, records[0].parent, build, commit))
         items[platform] = item
     instructions = notes.read_text(encoding='utf-8')
     version = items['macos']['version']
@@ -107,9 +142,9 @@ def assemble(downloads, output, build, commit, notes):
     for path in paths:
         shutil.copy2(path, output / path.name)
     with (output / 'SHA256SUMS').open('a', encoding='ascii', newline='\n') as checksums:
-        for platform in SUFFIX:
-            artifact = items[platform]['artifact']
-            checksums.write(f"{artifact['sha256']}  {artifact['name']}\n")
+        for item in items.values():
+            for artifact in installers(item):
+                checksums.write(f"{artifact['sha256']}  {artifact['name']}\n")
     (output / 'notes.md').write_text(release_notes(version, commit, items, archive, instructions), encoding='utf-8')
     return version, [output / path.name for path in paths] + [output / archive['name'], output / 'SHA256SUMS']
 
@@ -132,7 +167,7 @@ def main():
     p.add_argument('operation', choices=['stage', 'draft'])
     p.add_argument('--build', default=os.environ.get('BUILD'))
     p.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
-    p.add_argument('--platform', choices=list(SUFFIX))
+    p.add_argument('--platform', choices=list(PLATFORM_FIELDS))
     p.add_argument('--packages', type=Path)
     p.add_argument('--downloads', type=Path)
     p.add_argument('--output', type=Path, required=True)

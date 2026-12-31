@@ -8,15 +8,18 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / 'build-support')]
+sys.path[:0] = [str(ROOT / 'packaging/macos'), str(ROOT / 'build-support')]
 import inhouse_release as inhouse
+import release_dmg
 from provenance import digest
 
 COMMIT = 'a' * 40
 TREE = 'b' * 64
 BUILD = 77
 VERSION = inhouse.release_version(inhouse.IDENTITY['version'], COMMIT, BUILD)
-CERTIFICATE = 'AB' * 20
+CERTIFICATE = inhouse.IDENTITY['macos']['signing_certificate_sha1']
+MAC = f'Meldow-Test-{VERSION}-macos-arm64-local'
+WINDOWS = f'Meldow-Test-{VERSION}-windows-x64.msi'
 
 
 class InhouseRelease(unittest.TestCase):
@@ -43,12 +46,20 @@ class InhouseRelease(unittest.TestCase):
 
     def write_mac(self, **changes):
         record = dict(self.common, signing='self-signed', signing_certificate_sha1=CERTIFICATE, notarized=False,
-                      archive=self.artifact(self.mac, f'Meldow-{VERSION}-macos-arm64-local.zip', b'mac package'))
+                      architecture='arm64', minimum_os=inhouse.IDENTITY['macos_minimum'], distribution='local-test',
+                      update_policy='sparkle', sparkle=dict(version=inhouse.sparkle.VERSION,
+                                                           archive_sha256=inhouse.sparkle.SHA256,
+                                                           public_key_configured=True),
+                      archive=self.artifact(self.mac, MAC + '.zip', b'mac package'),
+                      disk_image=self.artifact(self.mac, MAC + '.dmg', b'disk image'))
         (self.mac / 'local-build.json').write_text(json.dumps({**record, **changes}))
 
     def write_windows(self, **changes):
         record = dict(self.common, signing='unsigned', update_test_feed=None, update_test_fail_health=False,
-                      artifacts=[self.artifact(self.windows, f'Meldow-{VERSION}-windows-x64.msi', b'windows package')])
+                      architecture='x64', minimum_os=inhouse.IDENTITY['windows_minimum'],
+                      minimumWindowsBuild=inhouse.IDENTITY['minimumWindowsBuild'], protocol_baseline=1,
+                      upgrade_code=inhouse.IDENTITY['windows']['upgrade_code'], updater_included=True,
+                      collector_included=True, artifacts=[self.artifact(self.windows, WINDOWS, b'windows package')])
         (self.windows / 'release.json').write_text(json.dumps({**record, **changes}))
 
     def stage(self, platform):
@@ -59,12 +70,20 @@ class InhouseRelease(unittest.TestCase):
         return output
 
     def test_stage_copies_the_package_with_one_shared_record(self):
-        for platform, suffix in inhouse.SUFFIX.items():
+        for platform, names in [('macos', [MAC + '.zip', MAC + '.dmg']), ('windows', [WINDOWS])]:
             output = self.stage(platform)
             item = json.loads((output / f'package-{platform}.json').read_text())
             self.assertEqual({key: item[key] for key in self.common}, self.common)
-            self.assertEqual(item['artifact']['sha256'], digest(output / item['artifact']['name']))
-            self.assertEqual(sorted(path.suffix for path in output.iterdir()), sorted(['.json', suffix]))
+            self.assertEqual([asset['name'] for asset in inhouse.installers(item)], names)
+            for asset in inhouse.installers(item):
+                self.assertEqual(asset['sha256'], digest(output / asset['name']))
+            self.assertCountEqual((path.name for path in output.iterdir()), [f'package-{platform}.json', *names])
+            if platform == 'macos':
+                self.assertEqual(item['update_policy'], 'sparkle')
+                self.assertTrue(item['sparkle']['public_key_configured'])
+            else:
+                self.assertTrue(item['updater_included'] and item['collector_included'])
+                self.assertEqual(item['minimumWindowsBuild'], inhouse.IDENTITY['minimumWindowsBuild'])
             with self.assertRaises(FileExistsError):
                 inhouse.stage(platform, self.mac if platform == 'macos' else self.root / 'windows', output, BUILD, COMMIT)
         self.assertEqual(item['signing'], 'unsigned')
@@ -78,6 +97,57 @@ class InhouseRelease(unittest.TestCase):
         self.write_mac()
         _, item = inhouse.packaged('macos', self.mac)
         self.assertEqual((item['signing'], item['signing_certificate_sha1']), ('self-signed', CERTIFICATE))
+
+    def test_dmg_rejects_non_test_or_changed_zip_before_extraction(self):
+        receipt = self.mac / 'local-build.json'
+        record = json.loads(receipt.read_bytes())
+        record.pop('disk_image')
+        (self.mac / (MAC + '.dmg')).unlink()
+        with patch.object(release_dmg.subprocess, 'run') as command:
+            for change in (dict(product='Meldow'), dict(version='1.0.0'), dict(distribution='public'),
+                           dict(source_commit=None), dict(signing_certificate_sha1='CD' * 20),
+                           dict(update_policy='disabled'), dict(archive={**record['archive'], 'sha256': '0' * 64})):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    receipt.write_text(json.dumps({**record, **change}))
+                    release_dmg.package(self.mac)
+            command.assert_not_called()
+
+    def test_dmg_checks_signed_bundle_and_preserves_archive(self):
+        receipt = self.mac / 'local-build.json'
+        record = json.loads(receipt.read_bytes())
+        image = record.pop('disk_image')
+        (self.mac / image['name']).unlink()
+        receipt.write_text(json.dumps(record))
+        archive = self.mac / record['archive']['name']
+        channel = ('https://example.test/feed.xml', 'test key')
+
+        def unpack(args, *, check):
+            self.assertTrue(check)
+            self.assertEqual(args[:-1], ['/usr/bin/ditto', '-x', '-k', archive])
+            resources = args[-1] / 'Meldow Test.app/Contents/Resources'
+            resources.mkdir(parents=True)
+            metadata = {k: v for k, v in record.items() if k != 'archive'}
+            (resources / 'meldow-build.json').write_text(json.dumps(metadata))
+
+        def create(app, path, scratch):
+            self.assertEqual(app, scratch / 'unpacked/Meldow Test.app')
+            self.assertEqual(path, scratch / image['name'])
+            path.write_bytes(b'disk image')
+
+        with patch.object(release_dmg, 'verify_policy', return_value=channel), \
+                patch.object(release_dmg.subprocess, 'run', side_effect=unpack), \
+                patch.object(release_dmg, 'verify_published_app') as signature, \
+                patch.object(release_dmg, 'verify_local') as policy, \
+                patch.object(release_dmg.dmg, 'create', side_effect=create) as create_image:
+            release_dmg.package(self.mac)
+            with self.assertRaises(FileExistsError):
+                release_dmg.package(self.mac)
+            app = create_image.call_args.args[0]
+            signature.assert_called_once_with(app, 'app.meldow.test', CERTIFICATE)
+            policy.assert_called_once_with(app, CERTIFICATE, channel)
+        self.assertEqual(json.loads(receipt.read_bytes()), {**record, 'disk_image': image})
+        self.assertEqual(digest(archive), record['archive']['sha256'])
+        self.assertEqual(digest(self.mac / image['name']), image['sha256'])
 
     def test_only_one_plain_unsigned_windows_installer_is_accepted(self):
         for changes in (dict(signing='signed'), dict(update_test_feed='http://127.0.0.1:1/'),
@@ -93,13 +163,39 @@ class InhouseRelease(unittest.TestCase):
 
     def test_a_package_of_another_commit_build_or_tree_is_rejected(self):
         directory, item = inhouse.packaged('macos', self.mac)
-        self.assertEqual(inhouse.verified(item, directory, BUILD, COMMIT).name, item['artifact']['name'])
+        self.assertEqual(inhouse.verified_files(item, directory, BUILD, COMMIT),
+                         [directory / (MAC + '.zip'), directory / (MAC + '.dmg')])
         for build, commit in ((BUILD + 1, COMMIT), (BUILD, 'c' * 40)):
             with self.subTest(build=build, commit=commit), self.assertRaisesRegex(ValueError, 'checkout, commit or build'):
-                inhouse.verified(item, directory, build, commit)
+                inhouse.verified_files(item, directory, build, commit)
         for key, value in (('product', 'Oink'), ('version', inhouse.IDENTITY['version']), ('source_tree_sha256', 'c' * 64)):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'checkout, commit or build'):
-                inhouse.verified({**item, key: value}, directory, BUILD, COMMIT)
+                inhouse.verified_files({**item, key: value}, directory, BUILD, COMMIT)
+
+    def test_stage_requires_update_eligible_test_apps(self):
+        for change in (dict(distribution='public'), dict(signing_certificate_sha1='CD' * 20),
+                       dict(update_policy='disabled'), dict(sparkle={'public_key_configured': False})):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'Sparkle'):
+                self.write_mac(**change)
+                self.stage('macos')
+        for change in (dict(upgrade_code='another'), dict(updater_included=False),
+                       dict(collector_included=False), dict(minimumWindowsBuild=0)):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'update worker'):
+                self.write_windows(**change)
+                self.stage('windows')
+
+    def test_disk_image_is_required_and_rechecked_after_download(self):
+        image = self.mac / (MAC + '.dmg')
+        image.unlink()
+        with self.assertRaisesRegex(ValueError, 'differs from its record'):
+            self.stage('macos')
+        self.write_mac()
+        staged = self.stage('macos')
+        self.stage('windows')
+        (staged / image.name).write_bytes(b'disk swap!')
+        with self.assertRaisesRegex(ValueError, 'differs from its record'):
+            inhouse.assemble(self.root / 'staged', self.root / 'release', BUILD, COMMIT, self.root / 'notes.txt')
+        self.assertFalse((self.root / 'release').exists())
 
     def test_a_changed_renamed_or_linked_file_is_rejected(self):
         directory, item = inhouse.packaged('macos', self.mac)
@@ -107,12 +203,14 @@ class InhouseRelease(unittest.TestCase):
         for artifact in (dict(item['artifact'], size=1), dict(item['artifact'], sha256='0' * 64),
                          dict(item['artifact'], name='../' + path.name), dict(item['artifact'], name='Meldow.msi')):
             with self.subTest(artifact=artifact), self.assertRaisesRegex(ValueError, 'differs from its record'):
-                inhouse.verified({**item, 'artifact': artifact}, directory, BUILD, COMMIT)
+                inhouse.verified_files({**item, 'artifact': artifact}, directory, BUILD, COMMIT)
+        with self.assertRaisesRegex(ValueError, 'differs from its record'):
+            inhouse.verified_files({**item, 'disk_image': item['artifact']}, directory, BUILD, COMMIT)
         original = self.root / 'elsewhere.zip'
         path.rename(original)
         path.symlink_to(original)
         with self.assertRaisesRegex(ValueError, 'differs from its record'):
-            inhouse.verified(item, directory, BUILD, COMMIT)
+            inhouse.verified_files(item, directory, BUILD, COMMIT)
 
     def export(self, output, commit, *, version, tree):
         output.mkdir()
@@ -121,7 +219,7 @@ class InhouseRelease(unittest.TestCase):
         return archive
 
     def test_draft_assets_list_both_packages_and_the_source(self):
-        for platform in inhouse.SUFFIX:
+        for platform in inhouse.PLATFORM_FIELDS:
             self.stage(platform)
         notes = self.root / 'notes.txt'
         notes.write_text('## English\n\nInstructions.\n', encoding='utf-8')
@@ -130,7 +228,7 @@ class InhouseRelease(unittest.TestCase):
             version, files = inhouse.assemble(self.root / 'staged', output, BUILD, COMMIT, notes)
         export.assert_called_once_with(output, COMMIT, version=inhouse.IDENTITY['version'], tree=TREE)
         self.assertEqual(version, VERSION)
-        names = [f'Meldow-{VERSION}-macos-arm64-local.zip', f'Meldow-{VERSION}-windows-x64.msi',
+        names = [MAC + '.zip', MAC + '.dmg', WINDOWS,
                  f"Meldow-{inhouse.IDENTITY['version']}-source-{COMMIT[:12]}.tar.gz"]
         self.assertEqual([path.name for path in files], [*names, 'SHA256SUMS'])
         sums = (output / 'SHA256SUMS').read_text(encoding='ascii').splitlines()
@@ -174,13 +272,22 @@ class InhouseRelease(unittest.TestCase):
         self.assertEqual(create[create.index('--target') + 1], COMMIT)
         self.assertEqual(create[-1], str(files[0]))
 
-    def test_workflow_signs_the_mac_package_and_only_the_draft_job_can_write(self):
+    def test_workflow_isolates_packaging_from_draft_and_test_publication(self):
         workflow = (ROOT / '.github/workflows/inhouse-packages.yml').read_text()
         triggers = workflow.split('on:\n', 1)[1].split('permissions:\n', 1)[0]
         self.assertEqual([line for line in triggers.splitlines() if line.startswith('  ') and line[2] != ' '],
                          ['  workflow_dispatch:'])
-        self.assertEqual(workflow.count('contents: write'), 1)
+        self.assertEqual(workflow.count('contents: write'), 2)
         self.assertIn('  draft:\n    needs: package', workflow)
+        packaging, publishing = workflow.split('\n  draft:\n', 1)
+        self.assertNotIn('contents: write', packaging)
+        draft, publish_test = publishing.split('\n  publish-test:\n', 1)
+        self.assertIn('contents: write', draft)
+        self.assertIn('contents: write', publish_test)
+        self.assertLess(packaging.index('rm -f "$RUNNER_TEMP/inhouse-signing.p12"'),
+                        packaging.index('packaging/macos/release_dmg.py'))
+        self.assertLess(packaging.index('packaging/macos/release_dmg.py'),
+                        packaging.index('inhouse_release.py stage'))
         self.assertIn("github.repository_owner != 'oinkvm'", workflow)
         self.assertIn('--signing-certificate', workflow)
         self.assertNotIn('--public-version', workflow)
@@ -189,7 +296,7 @@ class InhouseRelease(unittest.TestCase):
             self.assertIn('secrets.' + secret, workflow)
         self.assertEqual(workflow.count('persist-credentials: false'), workflow.count('uses: actions/checkout@'))
         instructions = (ROOT / '.github/inhouse-release-notes.txt').read_text(encoding='utf-8')
-        for heading in ('## English', '## 简体中文'):
+        for heading in ('## English', '## 简体中文', 'DMG', 'ZIP'):
             self.assertIn(heading, instructions)
         self.assertEqual(instructions.count('xattr -dr com.apple.quarantine "/Applications/Meldow Test.app"'), 2)
 

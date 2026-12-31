@@ -14,8 +14,8 @@ mod window;
 
 pub(crate) use cursor::CursorSampler;
 pub use icon::application_icon_png;
-pub(crate) use session::start_sender_display;
 pub use session::{CaptureSession, start_display, start_window};
+pub(crate) use session::{start_sender_display, start_window_only};
 pub use window::{
     absence, ensure_window_focus, gather_dialog, leave_full_screen, left_drag_point, move_window_to_display,
     observed_window, park_window, resize_window, restore_window, unminimize_window, window_at_point, window_geometry,

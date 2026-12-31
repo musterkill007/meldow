@@ -1,0 +1,101 @@
+name: Android window trial
+on:
+  push:
+    branches: [meldow-test-android]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-window-trial-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  PYTHONUTF8: '1'
+  CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+  CARGO_BUILD_JOBS: '4'
+  MELDOW_HOME: ${{ github.workspace }}/target/home
+jobs:
+  picker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.14.1'
+          cache: npm
+      - run: npm install --global npm@11.11.0 && npm ci
+      - name: Independently decode the invitation matrix
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zbar-tools
+          node --input-type=module <<'JS'
+          import {phoneQrMatrix} from './apps/oink/src/window-share/phoneQrMatrix.ts';
+          import {execFileSync} from 'node:child_process';
+          import {randomBytes} from 'node:crypto';
+          for(let i=0;i<12;i++){
+            const link='http://192.0.2.250:59999/#'+randomBytes(32).toString('base64url');
+            const art=phoneQrMatrix(link).map(row=>'0000'+row+'0000');
+            const edge=Array(4).fill('0'.repeat(45));
+            const pixels=[...edge,...art,...edge].map(r=>[...r].map(b=>(b==='1'?'0 ':'255 ').repeat(6)).join('').concat('\n').repeat(6)).join('');
+            const result=execFileSync('zbarimg',['--raw','-q','-'],{input:'P2\n270 270\n255\n'+pixels,encoding:'utf8'});
+            if(result.trim()!==link) throw new Error('QR round trip failed');
+          }
+          JS
+      - run: npm run -w apps/oink typecheck
+      - run: npm run -w apps/oink test -- PhoneQr PhoneShare IndependentWindow
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Exercise the shipped viewer in an isolated Android WebView
+        run: bash tools/android-trial/android.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: android-trial-results
+          path: ${{ runner.temp }}/android-trial-results/
+          if-no-files-found: ignore
+          retention-days: 5
+  desktop:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
+        with:
+          toolchain: '1.99.0'
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          key: android-window
+          cache-on-failure: true
+      - name: Produce a formatting patch without touching the source on the host
+        shell: bash
+        run: |
+          cargo fmt --all
+          git diff --output=rustfmt.patch -- '*.rs'
+          git restore --worktree -- '*.rs'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phone-format
+          path: rustfmt.patch
+          retention-days: 3
+      - name: Check the WebRTC transport and capture boundaries
+        run: cargo test --locked -p oink-video --lib phone --quiet
+      - name: Check the desktop phone session
+        run: cargo test --locked -p oink-agent --features phone-trial --lib phone --quiet
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.14.1'
+      - name: Receivers on an isolated desktop
+        run: node tools/android-trial/desktop.mjs

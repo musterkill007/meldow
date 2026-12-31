@@ -221,6 +221,8 @@ pub(crate) struct Inner {
     pub rt: tokio::runtime::Handle,
     pub(crate) projection: crate::projection::State,
     pub(crate) window_share: OnceLock<crate::window_share::Handle>,
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) phone: crate::phone::Host,
     /// 桌面壁纸缩略图。
     pub(crate) wallpaper: crate::wallpaper::State,
     tasks: Mutex<Vec<JoinHandle<()>>>,
@@ -472,6 +474,8 @@ impl Node {
                 rt: tokio::runtime::Handle::current(),
                 projection: crate::projection::State::default(),
                 window_share: OnceLock::new(),
+                #[cfg(any(target_os = "macos", windows))]
+                phone: crate::phone::Host::default(),
                 wallpaper: crate::wallpaper::State::new(opts.display_backend),
                 tasks: Mutex::new(Vec::new()),
                 log_listener: Mutex::new(None),
@@ -571,6 +575,8 @@ impl Node {
     /// 请求宿主优雅退出（IPC stop 使用，先应答再通知宿主）。
     pub fn request_stop(&self) {
         self.inner.stop.send_replace(true);
+        #[cfg(any(target_os = "macos", windows))]
+        self.inner.phone.stop();
         if let Some(main) = self.inner.main_commands.get() {
             let _ = main.send(crate::threads::MainCommand::Wake);
         }

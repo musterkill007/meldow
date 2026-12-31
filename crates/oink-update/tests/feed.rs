@@ -292,6 +292,8 @@ fn rfc8032_empty_message_vector() {
 
 #[test]
 fn human_version_cannot_decrease_even_when_build_increases() {
+    assert_eq!(verify_version("0.4.23-test", "0.4.22-test"), Ok(()));
+    assert_eq!(verify_version("0.4.22-test", "0.4.23-test"), Err(Error::Replay));
     assert_eq!(verify_version("0.1.0", "0.1.0-beta.test"), Ok(()));
     assert_eq!(verify_version("0.1.0+build.42", "0.1.0+build.41"), Ok(()));
     assert_eq!(verify_version("0.2.0", "0.1.0"), Ok(()));

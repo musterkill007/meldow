@@ -1,0 +1,8 @@
+{
+  "channel": "stable",
+  "severity": "normal",
+  "notes": {
+    "zh-Hans": "Meldow Test 0.4.24 已可下载。点「下载更新」，完成后点「重启升级」。Mac 和 Windows 请更新到相同版本。",
+    "en": "Meldow Test 0.4.24 is available. Choose Download update, then Restart to update. Use the same Test version on both computers."
+  }
+}

@@ -4,6 +4,7 @@
 mod window;
 
 pub use window::start_window;
+pub(crate) use window::start_window_only;
 
 use super::{
     CursorSampler,

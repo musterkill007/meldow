@@ -19,6 +19,19 @@ NOW = 1800000000
 
 
 class MeldowTrustTests(unittest.TestCase):
+    def test_raw_feed_is_bound_to_the_configured_test_repository(self):
+        base = 'https://raw.githubusercontent.com'
+        origin = base + '/example/meldow/meldow-test-feed'
+        config = dict(repository='example/meldow', product='app.meldow.test', feed_origin=origin)
+        self.assertEqual(feed.origin(config), origin)
+        for other in (base, base + '/example', base + '/example/meldow/main',
+                      base + '/example/other/meldow-test-feed', base + '/other/meldow/meldow-test-feed',
+                      base + '/example/meldow/path/../meldow-test-feed', origin + '/', origin + '?x', origin + '#x'):
+            with self.subTest(url=other), self.assertRaisesRegex(ValueError, 'origin_unconfigured'):
+                feed.origin({**config, 'feed_origin': other})
+        with self.assertRaisesRegex(ValueError, 'origin_unconfigured'):
+            feed.origin({**config, 'product': 'app.meldow.workspace'})
+
     def test_default_unconfigured_feeds_never_resolve_an_origin(self):
         with patch.object(feed, 'configuration', return_value={
                 'windows': [{'enabled': False, 'epoch': EPOCH['epoch']}],
