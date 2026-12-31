@@ -993,6 +993,13 @@ impl AgentApi for Node {
             .ok_or_else(|| unavailable("Window sharing is not running"))?
             .viewer_place(session_id, area, covers)
     }
+    fn window_share_show_on(&self, session_id: String, monitor: String) -> ApiResult<()> {
+        self.inner
+            .window_share
+            .get()
+            .ok_or_else(|| unavailable("Window sharing is not running"))?
+            .show_on(session_id, monitor)
+    }
     fn window_share_stop(&self, session_id: String) -> ApiResult<()> {
         self.inner
             .window_share

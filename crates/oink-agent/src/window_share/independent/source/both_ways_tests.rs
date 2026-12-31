@@ -1,5 +1,6 @@
-//! One computer gives its screen, and shows a window of the other one meanwhile. The nodes and
-//! their connection are real, the screen, the window and the pictures are not.
+//! One computer gives its screen, and shows a window of the other one meanwhile or has its picture
+//! moved to another monitor there. The nodes and their connection are real, the screens, the window
+//! and the pictures are not.
 use super::*;
 use crate::{
     api::AgentApi,
@@ -17,6 +18,13 @@ enum End {
     Giver,
     Viewer,
     Pause,
+}
+
+/// Everything goes from one Mac to another in a test build, whatever system runs the tests.
+async fn mac(dir: &std::path::Path, name: &str, displays: &Arc<Displays>) -> Node {
+    let mut net = oink_test_support::network_config(dir.join(name), name, 0);
+    net.os = "macos".into();
+    start_with_clip(&net, displays, None).await
 }
 
 fn sessions(node: &Node) -> Vec<WindowSession> {
@@ -159,13 +167,8 @@ fn a_screen_and_a_window_in_opposite_directions_begin_and_end_in_every_order() {
     }
     crate::test_watchdog::run(module_path!(), "both ways", Some(6), async {
         let dir = tempfile::tempdir().unwrap();
-        let mac = |name: &str| {
-            let mut net = oink_test_support::network_config(dir.path().join(name), name, 0);
-            net.os = "macos".into();
-            net
-        };
-        let left = start_with_clip(&mac("left"), &Displays::new("left"), None).await;
-        let right = start_with_clip(&mac("right"), &Displays::new("right"), None).await;
+        let left = mac(dir.path(), "left", &Displays::new("left")).await;
+        let right = mac(dir.path(), "right", &Displays::new("right")).await;
         pair(&left, &right).await;
         active(&left, &right).await;
         until("both can give single windows", || {
@@ -204,6 +207,104 @@ fn a_screen_and_a_window_in_opposite_directions_begin_and_end_in_every_order() {
             assert!(second.goes_on());
             second.end(end).await;
         }
+        left.shutdown().await;
+        right.shutdown().await;
+    });
+}
+
+#[test]
+fn both_computers_choose_the_monitor_of_an_extended_display_and_the_next_one_opens_there() {
+    // Only a test build extends the screen of a Mac to another one.
+    if !env!("OINK_RELEASE_VERSION").ends_with("-test") {
+        return;
+    }
+    crate::test_watchdog::run(module_path!(), "monitor", Some(6), async {
+        let dir = tempfile::tempdir().unwrap();
+        let desk = Displays::new("laptop");
+        desk.attach(DisplayInfo {
+            key: "outer".into(),
+            bounds: oink_foundation::Rect::new(-450., -1080., 1920., 1080.),
+            is_primary: false,
+            is_builtin: false,
+            ..desk.info()
+        });
+        let left = mac(dir.path(), "left", &Displays::new("left")).await;
+        let right = mac(dir.path(), "right", &desk).await;
+        pair(&left, &right).await;
+        active(&left, &right).await;
+        until("the left one can give its screen to two monitors", || {
+            left.window_share_peers().unwrap().contains(&right.id().into())
+                && right.link_config().unwrap().local_displays().displays.len() == 2
+        })
+        .await;
+        let area = |monitor: &str| {
+            let displays = right.link_config().unwrap().local_displays();
+            monitor::bounds(&displays.displays, monitor)
+        };
+        let wishes: Arc<Mutex<Vec<Option<WindowRect>>>> = Arc::default();
+        let seen = wishes.clone();
+        right.subscribe(Arc::new(move |event: &ApiEvent| {
+            if let ApiEvent::WindowShare { session } = event {
+                lock(&seen).push(session.show_in);
+            }
+        }));
+
+        let share = Share::new(&left, &right, format!("{:032x}", 1), true);
+        let id = &share.view.id;
+        let show_in = || sessions(&right)[0].show_in;
+        let stands = async |monitor: &str, covers: bool| {
+            let place = ViewerPlace {
+                monitor: monitor.into(),
+                covers,
+            };
+            let area = area(monitor).unwrap();
+            right.window_share_viewer_place(id.clone(), area, covers).unwrap();
+            until("both know where the picture is", || {
+                [&left, &right]
+                    .iter()
+                    .all(|node| sessions(node)[0].place.as_ref() == Some(&place))
+            })
+            .await;
+        };
+        let remembers = async |monitor: &str| {
+            let left = left.id().to_string();
+            until("the choice is remembered", || {
+                right.settings().display_monitors.get(&left).map(String::as_str) == Some(monitor)
+            })
+            .await;
+        };
+        share.open().await;
+        assert_eq!(show_in(), None, "nobody has chosen a monitor yet");
+        stands("laptop", true).await;
+
+        // The one that gives the screen has the arrangement in front of it.
+        left.window_share_show_on(id.clone(), "outer".into()).unwrap();
+        until("the wish has arrived", || show_in() == area("outer")).await;
+        remembers("outer").await;
+        stands("laptop", false).await;
+        assert_eq!(show_in(), area("outer"), "it is still on its way");
+        stands("outer", true).await;
+        assert_eq!(show_in(), None);
+
+        // The one that shows it. The second time the picture has not moved.
+        let gone = right.window_share_show_on(id.clone(), "gone".into());
+        assert_eq!(gone, Err(unavailable(monitor::MISSING)));
+        lock(&wishes).clear();
+        for _ in 0..2 {
+            right.window_share_show_on(id.clone(), "laptop".into()).unwrap();
+        }
+        assert_eq!(*lock(&wishes), [area("laptop"), None, area("laptop")]);
+        remembers("laptop").await;
+        right.window_share_show_on(id.clone(), "outer".into()).unwrap();
+        assert_eq!(show_in(), None, "it is there");
+        remembers("outer").await;
+        share.end(End::Giver).await;
+
+        let share = Share::new(&left, &right, format!("{:032x}", 2), true);
+        share.open().await;
+        let opens = sessions(&right).into_iter().find(|s| s.id == share.view.id).unwrap();
+        assert_eq!(opens.show_in, area("outer"));
+        share.end(End::Viewer).await;
         left.shutdown().await;
         right.shutdown().await;
     });

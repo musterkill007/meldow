@@ -189,6 +189,9 @@ impl WindowStreams {
     pub fn display_refresh(&self, peer: DeviceId) -> bool {
         self.agreed(peer, oink_foundation::window_share::REFRESH_CAPABILITY)
     }
+    pub fn show_on(&self, peer: DeviceId) -> bool {
+        self.agreed(peer, oink_foundation::window_share::SHOW_ON_CAPABILITY)
+    }
     pub fn display_key(&self, peer: DeviceId) -> bool {
         self.extends(peer) && self.agreed(peer, oink_foundation::window_share::DISPLAY_KEY_CAPABILITY)
     }
@@ -337,6 +340,7 @@ impl WindowStreams {
             Action::AppResume { .. } => self.resume_peer(peer).is_some(),
             Action::AppVisibility { .. } => self.independent(peer, !outbound),
             Action::ViewerPlace { .. } => self.agreed(peer, display::VIEWER_PLACE_CAPABILITY),
+            Action::ShowOn { .. } => self.show_on(peer),
             Action::Offer { .. } if outbound => self.can_give(peer),
             Action::RequestDisplay { .. } if outbound => self.display_source(peer),
             Action::RequestDisplay { .. } => self.display_request(peer),

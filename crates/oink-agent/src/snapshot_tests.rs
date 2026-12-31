@@ -19,6 +19,7 @@ use std::{
 
 pub(crate) struct Displays {
     info: Mutex<DisplayInfo>,
+    attached: Mutex<Vec<DisplayInfo>>,
     fail: std::sync::atomic::AtomicBool,
     changes: Mutex<Vec<ChangeHandler>>,
     wallpaper_changes: Mutex<Vec<ChangeHandler>>,
@@ -39,6 +40,7 @@ impl Displays {
                 is_virtual: false,
             }),
             fail: std::sync::atomic::AtomicBool::new(false),
+            attached: Mutex::default(),
             changes: Mutex::new(Vec::new()),
             wallpaper_changes: Mutex::new(Vec::new()),
         })
@@ -49,6 +51,12 @@ impl Displays {
     fn change_wallpaper(&self) {
         lock(&self.info).pixel_width += 2;
         for callback in lock(&self.wallpaper_changes).clone() {
+            callback();
+        }
+    }
+    pub(crate) fn attach(&self, display: DisplayInfo) {
+        lock(&self.attached).push(display);
+        for callback in lock(&self.changes).clone() {
             callback();
         }
     }
@@ -70,7 +78,9 @@ impl DisplayBackend for Displays {
         if self.fail.load(std::sync::atomic::Ordering::Acquire) {
             return Err(DisplayError::Platform("fake completed enumeration failure".into()));
         }
-        Ok(vec![self.info()])
+        let mut displays = vec![self.info()];
+        displays.extend(lock(&self.attached).iter().cloned());
+        Ok(displays)
     }
     fn watch(&self, callback: ChangeHandler) -> Result<(), DisplayError> {
         lock(&self.changes).push(callback);

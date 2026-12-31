@@ -6,6 +6,9 @@ use super::*;
 /// monitor only two seconds later.
 const SETTLED: Duration = Duration::from_secs(3);
 
+const UNSUPPORTED: &str = "display_move_unsupported: update Meldow on the computer that shows the picture";
+pub(super) const MISSING: &str = "display_monitor_missing: choose a monitor that is connected";
+
 /// Tells a picture that the person has moved from one that the system had to put elsewhere.
 #[derive(Default)]
 pub(super) struct Stand {
@@ -63,7 +66,59 @@ impl Node {
     }
 }
 
+impl Handle {
+    /// Moves the picture of the running extended display to another monitor of the computer that
+    /// shows it. Both computers can ask for it.
+    pub fn show_on(&self, id: String, monitor: String) -> ApiResult<()> {
+        if !valid_session_id(&id) || !valid_monitor_key(&monitor) {
+            return Err(invalid("Invalid monitor"));
+        }
+        self.request(|reply| Command::ShowOn { id, monitor, reply })
+    }
+}
+
 impl Owner {
+    pub(super) fn show_on(&mut self, id: String, monitor: String) -> ApiResult<()> {
+        let view = self.session.as_ref().map(|session| &session.view);
+        let Some(view) = view.filter(|view| view.id == id && view.state == WindowState::Ready) else {
+            return Err(unavailable(request::INTERRUPTED));
+        };
+        if view.direction == WindowDirection::Viewer {
+            return self.choose_monitor(monitor);
+        }
+        let peer = view.peer;
+        if self.streams.extends(peer) && !self.streams.show_on(peer) {
+            return Err(unavailable(UNSUPPORTED));
+        }
+        let sent = self.streams.send(peer, &Action::ShowOn { id, monitor });
+        sent.map_err(|_| unavailable(request::INTERRUPTED))
+    }
+
+    /// Viewer only: the person wants the picture on this monitor, now and the next time.
+    pub(super) fn choose_monitor(&mut self, monitor: String) -> ApiResult<()> {
+        let own = self.node.link_config()?.local_displays();
+        let Some(area) = bounds(&own.displays, &monitor) else {
+            return Err(unavailable(MISSING));
+        };
+        let view = self.session.as_mut().map(|session| &mut session.view);
+        let Some(view) = view.filter(|view| view.direction == WindowDirection::Viewer) else {
+            return Err(unavailable(request::INTERRUPTED));
+        };
+        tracing::info!(%monitor, "extended display is to move to a monitor");
+        let (peer, before) = (view.peer, view.show_in.take());
+        let there = view.place.as_ref().is_some_and(|place| place.monitor == monitor);
+        if before.is_some() {
+            // An earlier wish may have failed. Only a change tells the viewer of the next one.
+            self.publish();
+        }
+        if !there && let Some(session) = self.session.as_mut() {
+            session.view.show_in = Some(area);
+            self.publish();
+        }
+        self.remember_monitor(peer, monitor);
+        Ok(())
+    }
+
     /// Where the extended display of `peer` is to open, if the person has moved one here before
     /// and that monitor is there.
     pub(super) fn wanted_monitor(&self, peer: DeviceId) -> Option<WindowRect> {

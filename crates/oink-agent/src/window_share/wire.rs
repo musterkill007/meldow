@@ -76,6 +76,12 @@ pub(crate) enum Action {
         id: String,
         place: ViewerPlace,
     },
+    /// Source → viewer: the person wants the picture on this monitor of the
+    /// viewer's computer.
+    ShowOn {
+        id: String,
+        monitor: String,
+    },
     Input {
         input: WindowInput,
     },
@@ -99,6 +105,7 @@ impl Action {
             | Self::Geometry { id, .. }
             | Self::ViewerSize { id, .. }
             | Self::ViewerPlace { id, .. }
+            | Self::ShowOn { id, .. }
             | Self::Close { id, .. } => id,
             Self::Input { input } => &input.session_id,
         }
@@ -137,6 +144,7 @@ impl Action {
                 } => geometry.valid() && source_display_key.as_deref().is_none_or(valid_source_display_key),
                 Self::ViewerSize { size, .. } => size.valid(),
                 Self::ViewerPlace { place, .. } => place.valid(),
+                Self::ShowOn { monitor, .. } => valid_monitor_key(monitor),
                 Self::Input { input } => input.valid(),
                 Self::Close { reason, .. } => reason.as_ref().is_none_or(|r| r.len() <= 1024),
             }
@@ -315,6 +323,27 @@ mod tests {
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn a_wish_for_a_monitor_names_one_and_needs_its_own_agreement() {
+        let action = |monitor: &str| Action::ShowOn {
+            id: "a".repeat(32),
+            monitor: monitor.into(),
+        };
+        for monitor in [
+            "12345678-90AB-CDEF-0123-456789ABCDEF",
+            r"\\?\DISPLAY#TEST001#5&abc&0&UID7#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+        ] {
+            let action = action(monitor);
+            assert_eq!(decode(encode(&action).unwrap()).unwrap(), action);
+        }
+        for monitor in ["", &"x".repeat(513)] {
+            assert!(encode(&action(monitor)).is_err());
+        }
+        // An earlier version closes the connection over an action that it does not know.
+        assert!(!v1::registry::BASELINE.contains(&SHOW_ON_CAPABILITY));
+        assert!(v1::registry::CAPABILITIES.contains(&SHOW_ON_CAPABILITY));
     }
 
     #[test]

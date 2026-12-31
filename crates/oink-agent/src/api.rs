@@ -1960,6 +1960,12 @@ pub trait AgentApi: Send + Sync {
             message: "Window sharing unavailable".into(),
         })
     }
+    /// Moves the extended display to a monitor of the computer that shows it.
+    fn window_share_show_on(&self, _session_id: String, _monitor: String) -> ApiResult<()> {
+        Err(ApiError::Unsupported {
+            message: "Window sharing unavailable".into(),
+        })
+    }
     fn window_share_stop(&self, _session_id: String) -> ApiResult<()> {
         Err(ApiError::Unsupported {
             message: "Window sharing unavailable".into(),
@@ -2331,6 +2337,10 @@ pub enum Request {
         session_id: String,
         area: oink_foundation::window_share::WindowRect,
         covers: bool,
+    },
+    WindowShareShowOn {
+        session_id: String,
+        monitor: String,
     },
     WindowShareStop {
         session_id: String,
@@ -2739,6 +2749,7 @@ pub fn dispatch<A: AgentApi + ?Sized>(api: &A, req: Request) -> ApiResult<Reply>
             area,
             covers,
         } => unit(api.window_share_viewer_place(session_id, area, covers)),
+        R::WindowShareShowOn { session_id, monitor } => unit(api.window_share_show_on(session_id, monitor)),
         R::WindowShareStop { session_id } => unit(api.window_share_stop(session_id)),
         R::LayoutProfiles => api
             .layout_profile_command(crate::layout_profiles::types::Command::Query)

@@ -504,6 +504,9 @@ impl AgentApi for RemoteApi {
             covers,
         })
     }
+    fn window_share_show_on(&self, session_id: String, monitor: String) -> ApiResult<()> {
+        self.call(Request::WindowShareShowOn { session_id, monitor })
+    }
     fn window_share_stop(&self, session_id: String) -> ApiResult<()> {
         self.call(Request::WindowShareStop { session_id })
     }

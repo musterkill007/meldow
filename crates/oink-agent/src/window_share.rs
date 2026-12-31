@@ -302,6 +302,12 @@ enum Command {
         area: WindowRect,
         covers: bool,
     },
+    /// Either side: the person has chosen the monitor for the extended display.
+    ShowOn {
+        id: String,
+        monitor: String,
+        reply: Reply<()>,
+    },
     /// Source side: the extended display finished resizing.
     Resized {
         id: String,
@@ -1136,6 +1142,9 @@ impl Owner {
                     self.tell_places();
                 }
             }
+            Command::ShowOn { id, monitor, reply } => {
+                let _ = reply.send(self.show_on(id, monitor));
+            }
             Command::Resized { id, result } => self.resized(id, result).await,
             Command::Answered { id, result } => {
                 if !self.session.as_ref().is_some_and(|s| {
@@ -1249,8 +1258,11 @@ impl Owner {
         if let Some(session) = self.session.as_mut()
             && let Some(place) = session.new_place(&own.displays)
         {
-            // It has opened.
-            session.view.show_in = None;
+            // It has opened, or has arrived where the person wants it.
+            let there = monitor::bounds(&own.displays, &place.monitor);
+            if session.view.place.is_none() || session.view.show_in == there {
+                session.view.show_in = None;
+            }
             session.view.place = Some(place.clone());
             let (peer, id) = (session.view.peer, session.view.id.clone());
             self.publish();
@@ -1366,6 +1378,11 @@ impl Owner {
                     publish_place(&self.node, &session.view);
                     self.resize_deadline = Some(tokio::time::Instant::now() + RESIZE_SETTLE);
                     self.publish();
+                }
+            }
+            Action::ShowOn { monitor, .. } => {
+                if let Err(error) = self.choose_monitor(monitor) {
+                    tracing::warn!(?error, "extended display stays on its monitor");
                 }
             }
             Action::Answer { sdp, .. } => {

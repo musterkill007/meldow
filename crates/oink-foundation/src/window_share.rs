@@ -41,6 +41,8 @@ pub const WINDOW_RESUME_CAPABILITY: &str = "meldow.window-resume/1";
 pub const WINDOW_GROUPS_CAPABILITY: &str = "meldow.window-groups/1";
 /// The viewer reports which of its monitors shows the picture.
 pub const VIEWER_PLACE_CAPABILITY: &str = "meldow.display-place/1";
+/// The source may tell the viewer which of its monitors is to show the picture.
+pub const SHOW_ON_CAPABILITY: &str = "meldow.display-show-on/1";
 /// The viewer takes a window that is still under the pointer's button, and the
 /// icon of a window's application.
 pub const WINDOW_CARRY_CAPABILITY: &str = "meldow.window-carry/1";
@@ -184,8 +186,13 @@ pub struct ViewerPlace {
 }
 impl ViewerPlace {
     pub fn valid(&self) -> bool {
-        !self.monitor.is_empty() && self.monitor.len() <= 512
+        valid_monitor_key(&self.monitor)
     }
+}
+
+/// The key of any monitor in a computer's display inventory.
+pub fn valid_monitor_key(key: &str) -> bool {
+    (1..=512).contains(&key.len())
 }
 
 fn unknown_refresh(hz: &u32) -> bool {

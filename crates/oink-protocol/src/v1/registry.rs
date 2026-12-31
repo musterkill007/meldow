@@ -142,6 +142,7 @@ pub const CAPABILITIES: &[&str] = &[
     "meldow.window-groups/1",
     "meldow.window-resume/1",
     "meldow.display-place/1",
+    "meldow.display-show-on/1",
     "meldow.window-carry/1",
     "meldow.window-apps/1",
 ];

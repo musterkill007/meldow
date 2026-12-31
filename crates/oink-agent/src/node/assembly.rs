@@ -381,6 +381,7 @@ fn offer_profile(components: super::Components) -> oink_network::negotiation::Of
             oink_foundation::window_share::DISPLAY_KEY_CAPABILITY,
             oink_foundation::window_share::DISPLAY_REQUEST_CAPABILITY,
             oink_foundation::window_share::VIEWER_PLACE_CAPABILITY,
+            oink_foundation::window_share::SHOW_ON_CAPABILITY,
             oink_foundation::window_share::INDEPENDENT_CAPABILITY,
             oink_foundation::window_share::INDEPENDENT_MAC_VIEWER_CAPABILITY,
             oink_foundation::window_share::WINDOW_GROUPS_CAPABILITY,
@@ -447,6 +448,7 @@ pub(crate) fn application_profile() -> oink_network::negotiation::OfferProfile {
                 oink_foundation::window_share::DISPLAY_KEY_CAPABILITY,
                 oink_foundation::window_share::DISPLAY_REQUEST_CAPABILITY,
                 oink_foundation::window_share::VIEWER_PLACE_CAPABILITY,
+                oink_foundation::window_share::SHOW_ON_CAPABILITY,
                 crate::computer_use::CAPABILITY,
                 "oink.wallpaper/1",
                 "oink.layout.projection/1",
@@ -489,7 +491,9 @@ pub(crate) fn application_profile() -> oink_network::negotiation::OfferProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oink_foundation::window_share::{MAC_VIEWER_CAPABILITY, VIEWER_PLACE_CAPABILITY, WINDOWS_SOURCE_CAPABILITY};
+    use oink_foundation::window_share::{
+        MAC_VIEWER_CAPABILITY, SHOW_ON_CAPABILITY, VIEWER_PLACE_CAPABILITY, WINDOWS_SOURCE_CAPABILITY,
+    };
 
     #[test]
     fn independent_window_roles_require_a_test_build_and_companions() {
@@ -522,6 +526,7 @@ mod tests {
             MAC_VIEWER_CAPABILITY,
             WINDOWS_SOURCE_CAPABILITY,
             VIEWER_PLACE_CAPABILITY,
+            SHOW_ON_CAPABILITY,
         ] {
             assert!(user.capabilities.iter().any(|id| id == capability));
             assert!(oink_protocol::v1::registry::CAPABILITIES.contains(&capability));
