@@ -45,6 +45,7 @@ export const en = {
   "独立窗口需要屏幕录制权限。": "Allow Screen Recording to use separate windows.",
   "无法打开共享窗口": "Could not open the shared window",
   "窗口连接已中断": "The window connection was lost",
+  "画面没能接通，请重试。": "The picture did not come through. Try again.",
   "窗口共享已结束": "Window sharing has ended",
   "正在连接共享窗口…": "Connecting to the shared window…",
   "停止共享窗口": "Stop sharing window",

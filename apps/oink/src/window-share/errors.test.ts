@@ -37,6 +37,7 @@ it.each([
     'This computer’s desktop is already extended. Drag the window onto the extended display.'],
   ['independent_gives_windows', '请先送回独立窗口，再扩展桌面。', 'Return the separate windows before extending the desktop.'],
   ['independent_other_peer', '正在和另一台电脑共享，请先停止。', 'Sharing with another computer is in progress. Stop it first.'],
+  ['window video connection timed out', '画面没能接通，请重试。', 'The picture did not come through. Try again.'],
 ])('says in both languages what %s asks for', (marker, zh, en) => {
   setLanguage('zh-Hans');
   expect(shareErrorText(marker + ': backend detail')).toBe(zh);
