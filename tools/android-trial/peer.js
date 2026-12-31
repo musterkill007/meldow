@@ -228,6 +228,17 @@
     stage = 'scroll';
     await report({ action: 'swipe', points: [...point('stage', 32), ...point('stage', -32)] });
     await wait(() => stats.scrolls > 0);
+    stage = 'input_reasons';
+    const notices = new Set();
+    for (const reason of ['focus', 'covered', 'geometry', 'busy', 'permission', 'stale', 'delivery']) {
+      const previous = id('notice').textContent;
+      session.send({ type: 'error', reason });
+      await wait(() => id('notice').textContent && id('notice').textContent !== previous);
+      notices.add(id('notice').textContent);
+      check(state() === 'live', 'input_refusal_ended_video');
+    }
+    stats.reasons = notices.size;
+    check(stats.reasons === 7, 'ambiguous_refusals');
     stage = 'manual_view_only';
     await tap('control');
     await wait(() => id('control').getAttribute('aria-pressed') === 'false');

@@ -165,8 +165,8 @@
     clearTimeout(s.timeout);
     cancelFrame();
     s.fresh = false;
-    show('paused', paused, t('在电脑上恢复共享窗口后，画面会自动更新。',
-      'Restore the shared window on your computer to continue.'));
+    show('paused', paused, t('在电脑上切换到所选窗口的桌面，或恢复最小化的窗口。画面会自动出现。',
+      'Switch to the selected window’s desktop or restore it on your computer. The picture will appear automatically.'));
   }
 
   function resume(s) {
@@ -176,13 +176,26 @@
     s.timeout = setTimeout(() => lost(s), 15000);
   }
 
+  const inputIssue = new Map([
+    ['busy', t('电脑刚有键鼠输入。请松开按键，稍等片刻再试。', 'Release the computer’s keys and buttons, then try again.')],
+    ['focus', t('请先把共享窗口切到电脑前台。', 'Bring the shared window to the front on your computer.')],
+    ['covered', t('点按位置被其他窗口挡住了。请移开遮挡后重试。', 'Move other windows away from this spot and try again.')],
+    ['geometry', t('窗口位置或尺寸已变化。等画面更新后再点。', 'The window moved or resized. Tap again after it updates.')],
+    ['permission', t('请在电脑上检查 Meldow 的键鼠控制权限。', 'Check Meldow’s keyboard and mouse access on the computer.')],
+    ['stale', t('操作已过期，请重新点按。', 'This input expired. Please tap again.')],
+    ['delivery', t('电脑未能把操作送到这个窗口。', 'The computer could not deliver input to this window.')],
+    ['readonly', t('当前仅可查看。请在电脑上允许触摸操作后重新扫码。', 'View only. Allow touch input on the computer and scan again.')],
+  ]);
+
   function receive(s, data) {
     if (current !== s || typeof data !== 'string' || data.length > 8192) return;
     let m;
     try { m = JSON.parse(data); } catch { return; }
     if (m?.type === 'ended') return finish();
     if (m?.type === 'error') {
-      if (m.reason === 'blocked') {
+      if (inputIssue.has(m.reason)) {
+        notice(inputIssue.get(m.reason));
+      } else if (m.reason === 'blocked') {
         notice(t('仅可操作电脑前台、无遮挡的窗口。电脑正在使用时请稍后再试。',
           'Keep the window in front and unobstructed. Try again when the computer is idle.'));
       } else if (m.reason === 'closed') {
@@ -202,6 +215,14 @@
       s.control = m.control === true;
       s.authenticated = true;
       s.lastPong = performance.now();
+      // A window on another desktop may not have its first sample yet.
+      clearTimeout(s.timeout);
+      if (!s.fresh) s.timeout = setTimeout(() => {
+        if (s !== current || s.fresh || document.hidden || s.paused) return;
+        show('connecting', t('等待窗口画面', 'Waiting for the window'),
+          t('请在电脑上恢复所选窗口，或切换到它所在的桌面。', 'Restore the selected window or switch to its desktop.'));
+        s.timeout = setTimeout(() => lost(s), 30000);
+      }, 4500);
       s.heartbeat = setInterval(() => {
         if (document.hidden || current !== s) return;
         if (performance.now() - s.lastPong > 12000 || !send(s, { type: 'ping' })) lost(s);
@@ -365,7 +386,7 @@
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
     } catch {
-      notice(t('请在 Chrome 中打开以使用全屏。', 'Open in Chrome to use full screen.'));
+      notice(t('请在支持全屏的浏览器中打开。', 'Open in a browser with full screen support.'));
     }
   };
   document.onfullscreenchange = () => {
@@ -451,7 +472,7 @@
     finish(expired, rescan);
   } else if (!window.RTCPeerConnection) {
     finish(t('浏览器不支持视频连接', 'This browser cannot connect'),
-      t('请使用新版 Chrome 重新扫码。', 'Scan again using the latest Chrome.'));
+      t('请使用支持 WebRTC 的浏览器重新扫码。', 'Scan again with a browser that supports WebRTC.'));
   } else if (document.hidden) {
     show('paused', paused);
   } else {

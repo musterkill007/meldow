@@ -38,9 +38,18 @@ pub(crate) fn addresses() -> Vec<Ipv4Addr> {
     ips
 }
 
+fn problem(code: &'static str) -> ApiError {
+    ApiError::Unavailable { message: code.into() }
+}
+
 fn unavailable() -> ApiError {
-    ApiError::Unavailable {
-        message: "phone_window_unavailable".into(),
+    problem("phone_window_unavailable")
+}
+
+fn network_changed(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => !ip.is_loopback() && !addresses().contains(&ip),
+        IpAddr::V6(_) => true,
     }
 }
 
@@ -50,9 +59,7 @@ pub(crate) fn windows(node: &Node) -> ApiResult<Vec<WindowInfo>> {
     if crate::agent_api::permission_state(node, crate::api::PermissionKind::ScreenRecording)
         != oink_foundation::input::PermissionState::Granted
     {
-        return Err(ApiError::InvalidState {
-            message: "screen_recording_permission_required".into(),
-        });
+        return Err(problem("screen_recording_permission_required"));
     }
     capture::windows().map_err(|_| unavailable())
 }
@@ -97,21 +104,17 @@ impl Host {
         if current.as_ref().is_some_and(|active| {
             matches!(
                 lock(&active.status).state,
-                PhoneState::Waiting | PhoneState::Connecting | PhoneState::Live | PhoneState::Paused
+                PhoneState::Waiting | PhoneState::Connecting | PhoneState::WaitingWindow | PhoneState::Live | PhoneState::Paused
             )
         }) {
-            return Err(ApiError::InvalidState {
-                message: "phone_busy".into(),
-            });
+            return Err(problem("phone_busy"));
         }
         let ip = addresses()
             .into_iter()
             .find(|ip| ip.to_string() == address)
-            .ok_or_else(unavailable)?;
+            .ok_or_else(|| problem("phone_address_changed"))?;
         if control && !input::available() {
-            return Err(ApiError::InvalidState {
-                message: "accessibility_required".into(),
-            });
+            return Err(problem("phone_control_unavailable"));
         }
         let selected = windows(node)?
             .into_iter()
@@ -123,10 +126,13 @@ impl Host {
             selected,
             control,
         };
-        if !source.allowed() || source.snapshot(1).ok().flatten().is_none() {
-            return Err(unavailable());
+        // Authorize the selected ID and owner now. Visibility is transient:
+        // the picker itself can move the selected app off the current Space.
+        // No capture begins until an authenticated viewer has a usable frame.
+        if !source.allowed() {
+            return Err(problem("phone_sharing_paused"));
         }
-        let (active, task) = invitation(ip, source).map_err(|_| unavailable())?;
+        let (active, task) = invitation(ip, source).map_err(|_| problem("phone_bind_failed"))?;
         let status = lock(&active.status).clone();
         *current = Some(active);
         node.inner.rt.spawn(task);
@@ -145,7 +151,7 @@ enum Source {
         control: bool,
     },
     #[cfg(all(test, feature = "phone-trial"))]
-    Fixture,
+    Fixture(Arc<std::sync::atomic::AtomicBool>),
 }
 
 impl Source {
@@ -157,7 +163,7 @@ impl Source {
         match self {
             Self::Desktop { selected, .. } => &selected.app_name,
             #[cfg(all(test, feature = "phone-trial"))]
-            Self::Fixture => "Meldow",
+            Self::Fixture(_) => "Meldow",
         }
     }
 
@@ -173,7 +179,7 @@ impl Source {
                     && owner.input_backend().session_locked() != Some(true)
             }),
             #[cfg(all(test, feature = "phone-trial"))]
-            Self::Fixture => true,
+            Self::Fixture(_) => true,
         }
     }
 
@@ -183,6 +189,12 @@ impl Source {
         match self {
             Self::Desktop { selected, .. } => {
                 let Some(window) = capture::phone_window(selected) else {
+                    // AX may not list a window on another Space. On a Mac the
+                    // WindowServer record still verifies the original ID and PID.
+                    #[cfg(target_os = "macos")]
+                    if capture::shown_window(selected).is_some() {
+                        return Ok(None);
+                    }
                     anyhow::ensure!(
                         !matches!(capture::absence(selected), capture::Absence::Closed),
                         "window closed"
@@ -196,7 +208,9 @@ impl Source {
                 Ok(capture::window_geometry(&window, revision).map(|geometry| (window, geometry)))
             }
             #[cfg(all(test, feature = "phone-trial"))]
-            Self::Fixture => Ok(Some(trial::picture(revision))),
+            Self::Fixture(ready) => Ok(ready
+                .load(std::sync::atomic::Ordering::Acquire)
+                .then(|| trial::picture(revision))),
         }
     }
 }
@@ -216,6 +230,7 @@ fn invitation(ip: Ipv4Addr, source: Source) -> anyhow::Result<(Active, impl Futu
     let key = key()?;
     let status = Arc::new(Mutex::new(PhoneStatus {
         state: PhoneState::Waiting,
+        page_opened: false,
         url: Some(format!("http://{}/#{key}", listener.local_addr()?)),
         title: Some(source.title().into()),
         control: source.control(),
@@ -240,25 +255,31 @@ fn invitation(ip: Ipv4Addr, source: Source) -> anyhow::Result<(Active, impl Futu
 
 impl Invitation {
     async fn run(&mut self, listener: std::net::TcpListener) -> anyhow::Result<PhoneState> {
+        let bound = listener.local_addr()?.ip();
         let listener = tokio::net::TcpListener::from_std(listener)?;
+        let status = self.status.clone();
         let (tx, mut rx) = tokio::sync::mpsc::channel(4);
         let mut revoked = self.cancel.clone();
         let source = self.source.clone();
         let monitor = async move {
             let mut check = tokio::time::interval(Duration::from_millis(250));
+            let mut network = tokio::time::interval(Duration::from_secs(2));
             loop {
                 tokio::select! {
-                    _ = revoked.changed() => break,
+                    _ = revoked.changed() => break PhoneState::Ended,
                     _ = check.tick() => {
-                        if !source.allowed() { break; }
+                        if !source.allowed() { break PhoneState::Ended; }
+                    }
+                    _ = network.tick() => {
+                        if network_changed(bound) { break PhoneState::NetworkChanged; }
                     }
                 }
             }
         };
         let outcome = tokio::select! {
             biased;
-            _ = monitor => Ok(PhoneState::Ended),
-            result = http::serve(listener, tx) => result.map(|()| PhoneState::Ended),
+            state = monitor => Ok(state),
+            result = http::serve(listener, tx, status) => result.map(|()| PhoneState::Ended),
             result = self.connections(&mut rx) => result,
         };
         // A blocking start or resize can outlive the future that awaited it.

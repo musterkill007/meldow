@@ -601,13 +601,79 @@ char *oink_window_shown(uint32_t windowID, int32_t expectedPID) {
     }
 }
 
-// A phone must not restore or move the window just to obtain a picture.
-// On-screen includes an obscured window, but not a minimized or hidden one.
+// The focused AX object can be a different proxy on every query. Compare the
+// actual window number in the verified process, without activating that process.
+static BOOL phone_focus(AXUIElementRef app, OinkGetWindow getWindow, CGWindowID wid) {
+    if (!ax_bool(app, kAXFrontmostAttribute)) return NO;
+    CFTypeRef focused = NULL;
+    AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &focused);
+    CGWindowID current = 0;
+    BOOL matches = focused && CFGetTypeID(focused) == AXUIElementGetTypeID()
+        && getWindow(focused, &current) == kAXErrorSuccess && current == wid;
+    if (focused) CFRelease(focused);
+    return matches;
+}
+
+bool oink_phone_window_focused(uint32_t windowID, int32_t expectedPID) {
+    @autoreleasepool {
+        OinkGetWindow getWindow = window_id_function();
+        NSDictionary *record = owned_window_record(windowID, expectedPID);
+        if (!getWindow || !AXIsProcessTrusted() || ![record[(id)kCGWindowIsOnscreen] boolValue]
+            || transparent(record) || !on_window_layer(record)) return false;
+        AXUIElementRef app = AXUIElementCreateApplication(expectedPID);
+        AXUIElementSetMessagingTimeout(app, 0.04f);
+        BOOL focused = phone_focus(app, getWindow, windowID);
+        CFRelease(app);
+        return focused;
+    }
+}
+
+// WindowServer can report the Stage Manager thumbnail instead of the original
+// document. A different Space can lack an on-screen flag altogether. Neither
+// means that the person has minimized the window or hidden the app.
+enum { OinkPhoneWait, OinkPhoneServer, OinkPhoneDocument };
+uint32_t oink_phone_frame_source(bool onScreen, bool canInspect, bool focused, bool hidden) {
+    if (hidden) return OinkPhoneWait;
+    if (onScreen && (focused || !canInspect)) return OinkPhoneServer;
+    return canInspect ? OinkPhoneDocument : OinkPhoneWait;
+}
+
+// Query only the selected process, off the main thread. A busy app must not
+// tie up the phone's control channel or cause a resize to a strip thumbnail.
+static BOOL phone_document(AXUIElementRef app, OinkGetWindow getWindow, CGWindowID wid, CGRect *frame) {
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 0.08;
+    CFArrayRef windows = copy_ax_windows(app);
+    BOOL found = NO;
+    for (id candidate in (__bridge NSArray *)windows) {
+        if (NSProcessInfo.processInfo.systemUptime >= deadline) break;
+        AXUIElementRef window = (__bridge AXUIElementRef)candidate;
+        AXUIElementSetMessagingTimeout(window, 0.04f);
+        CGWindowID number = 0;
+        if (getWindow(window, &number) != kAXErrorSuccess || number != wid) continue;
+        found = !ax_away(app, window) && ax_rect(window, frame);
+        break;
+    }
+    if (windows) CFRelease(windows);
+    return found;
+}
+
 char *oink_phone_window(uint32_t windowID, int32_t expectedPID) {
     @autoreleasepool {
         NSDictionary *record = owned_window_record(windowID, expectedPID);
-        if (![record[(id)kCGWindowIsOnscreen] boolValue] || transparent(record)) return NULL;
-        return window_json(record, OinkServerFrame);
+        if (!record || !on_window_layer(record) || transparent(record)) return NULL;
+        NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:expectedPID];
+        if (!owner || !shareable_owner(expectedPID, owner.bundleIdentifier)) return NULL;
+        BOOL shown = [record[(id)kCGWindowIsOnscreen] boolValue];
+        OinkGetWindow getWindow = window_id_function();
+        AXUIElementRef app = getWindow && AXIsProcessTrusted() ? AXUIElementCreateApplication(expectedPID) : NULL;
+        if (app) AXUIElementSetMessagingTimeout(app, 0.04f);
+        BOOL focused = shown && app && phone_focus(app, getWindow, windowID);
+        uint32_t source = oink_phone_frame_source(shown, app != NULL, focused, owner.hidden);
+        CGRect frame = CGRectZero;
+        BOOL document = source == OinkPhoneDocument && phone_document(app, getWindow, windowID, &frame);
+        if (app) CFRelease(app);
+        if (source == OinkPhoneServer) return window_json(record, OinkServerFrame);
+        return document ? json_string(window_object(record, frame), NULL) : NULL;
     }
 }
 

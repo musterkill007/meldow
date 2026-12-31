@@ -2668,8 +2668,10 @@ pub enum PhoneState {
     Off,
     Waiting,
     Connecting,
+    WaitingWindow,
     Live,
     Paused,
+    NetworkChanged,
     Expired,
     Ended,
     Error,
@@ -2679,6 +2681,8 @@ pub enum PhoneState {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PhoneStatus {
     pub state: PhoneState,
+    #[serde(default)]
+    pub page_opened: bool,
     pub url: Option<String>,
     pub title: Option<String>,
     pub control: bool,

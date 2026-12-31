@@ -177,36 +177,15 @@ impl Invitation {
 
     // true ends the invitation, false gives this browser a short reconnect window.
     async fn stream(&self, sender: &Arc<PhoneSender>, channel: &PhoneChannel) -> Result<bool> {
-        let source = self.source.clone();
-        let capture = sender.clone();
-        let cancel = self.cancel.clone();
-        let (window, geometry) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let (window, geometry) = source.snapshot(1)?.context("window unavailable")?;
-            ensure!(!*cancel.borrow() && source.allowed(), "grant revoked");
-            match source {
-                Source::Desktop { .. } => capture.start(&window, geometry)?,
-                #[cfg(all(test, feature = "phone-trial"))]
-                Source::Fixture => {}
-            }
-            Ok((window, geometry))
-        })
-        .await??;
-
-        #[cfg(all(test, feature = "phone-trial"))]
-        let _feed = if matches!(self.source, Source::Fixture) {
-            Some(trial::feed(sender, geometry))
-        } else {
-            None
-        };
-
-        lock(&self.status).state = PhoneState::Live;
         let mut view = View {
-            window,
-            geometry,
+            target: None,
             visible: true,
             minimized: false,
             touched: None,
+            last_error: None,
         };
+        #[cfg(all(test, feature = "phone-trial"))]
+        let mut _feed = None;
         let mut check = tokio::time::interval(CHECK);
         check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut heard = Instant::now();
@@ -217,27 +196,52 @@ impl Invitation {
                         return Ok(false);
                     }
                     let source = self.source.clone();
-                    let revision = view.geometry.revision + 1;
+                    let revision = view.target.as_ref().map_or(1, |(_, g)| g.revision + 1);
                     let image = tokio::task::spawn_blocking(move || source.snapshot(revision)).await?;
                     let Ok(image) = image else {
                         let _ = channel.send(r#"{"type":"error","reason":"closed"}"#).await;
                         return Ok(true);
                     };
-                    let minimized = image.is_none();
-                    if let Some((current, geometry)) = image
-                        && (view.geometry.rect != geometry.rect || !view.dimensions(geometry.width, geometry.height))
-                    {
-                        let capture = sender.clone();
-                        tokio::task::spawn_blocking(move || capture.resize(geometry)).await??;
-                        view.geometry = geometry;
-                        view.window = current;
+                    let Some((current, geometry)) = image else {
+                        if !view.minimized {
+                            view.minimized = true;
+                            view.update_visibility(self, sender);
+                            if channel.send(r#"{"type":"paused"}"#).await.is_err() { return Ok(false); }
+                        }
+                        continue;
+                    };
+                    let restoring = std::mem::take(&mut view.minimized);
+                    if restoring && channel.send(r#"{"type":"resumed"}"#).await.is_err() {
+                        return Ok(false);
                     }
-                    if minimized != view.minimized {
-                        view.minimized = minimized;
-                        if minimized { self.show(sender, false); }
-                        let kind = if minimized { "paused" } else { "resumed" };
-                        if channel.send(&json!({"type": kind}).to_string()).await.is_err() { return Ok(false); }
-                        if !minimized { self.show(sender, view.visible); }
+                    if let Some((_, old)) = &view.target {
+                        if old.rect != geometry.rect || (old.width, old.height) != (geometry.width, geometry.height) {
+                            let capture = sender.clone();
+                            tokio::task::spawn_blocking(move || capture.resize(geometry)).await??;
+                            view.target = Some((current, geometry));
+                        }
+                        if restoring { view.update_visibility(self, sender); }
+                    } else {
+                        // A hidden source holds only its selection. Start the one
+                        // authorized window on its first usable desktop frame.
+                        let capture = sender.clone();
+                        let cancel = self.cancel.clone();
+                        let source = self.source.clone();
+                        #[cfg(all(test, feature = "phone-trial"))]
+                        if matches!(source, Source::Fixture(_)) {
+                            _feed = Some(trial::feed(sender, geometry));
+                        }
+                        let window = tokio::task::spawn_blocking(move || -> Result<_> {
+                            ensure!(!*cancel.borrow() && source.allowed(), "grant revoked");
+                            match source {
+                                Source::Desktop { .. } => capture.start(&current, geometry)?,
+                                #[cfg(all(test, feature = "phone-trial"))]
+                                Source::Fixture(_) => {}
+                            }
+                            Ok(current)
+                        }).await??;
+                        view.target = Some((window, geometry));
+                        view.update_visibility(self, sender);
                     }
                 }
                 message = channel.recv() => {
@@ -252,62 +256,90 @@ impl Invitation {
                         }
                         Message::Visibility { visible } => {
                             view.visible = visible;
-                            self.show(sender, visible && !view.minimized);
+                            view.update_visibility(self, sender);
                             continue;
                         }
                         Message::Tap {x, y, width, height} => (x, y, width, height, None),
                         Message::Scroll {x, y, width, height, dy} => (x, y, width, height, Some(dy)),
                     };
-                    if !view.apply(self, tap).await && channel.send(r#"{"type":"error","reason":"blocked"}"#).await.is_err() {
-                        return Ok(false);
+                    if let Err(reason) = view.apply(self, tap).await {
+                        // Record only coarse reason changes. No titles, addresses,
+                        // window identifiers, input values or credentials.
+                        let changed = view.last_error != Some(reason);
+                        if changed {
+                            tracing::info!(reason, "phone input withheld");
+                            view.last_error = Some(reason);
+                        }
+                        if changed || tap.4.is_none() {
+                            let message = json!({"type":"error","reason": reason});
+                            if channel.send(&message.to_string()).await.is_err() { return Ok(false); }
+                        }
+                    } else {
+                        view.last_error = None;
                     }
                 }
             }
         }
     }
-
-    fn show(&self, sender: &PhoneSender, visible: bool) {
-        sender.set_visible(visible);
-        lock(&self.status).state = if visible { PhoneState::Live } else { PhoneState::Paused };
-    }
 }
 
 struct View {
-    window: WindowInfo,
-    geometry: WindowGeometry,
+    target: Option<(WindowInfo, WindowGeometry)>,
     visible: bool,
     minimized: bool,
     touched: Option<Instant>,
+    last_error: Option<&'static str>,
 }
 
 impl View {
-    fn dimensions(&self, width: u32, height: u32) -> bool {
-        (width, height) == (self.geometry.width, self.geometry.height)
+    fn update_visibility(&self, invite: &Invitation, sender: &PhoneSender) {
+        let ready = self.target.is_some() && !self.minimized;
+        sender.set_visible(self.visible && ready);
+        lock(&invite.status).state = if !ready {
+            PhoneState::WaitingWindow
+        } else if !self.visible {
+            PhoneState::Paused
+        } else {
+            PhoneState::Live
+        };
     }
 
-    async fn apply(&mut self, invite: &Invitation, (x, y, w, h, dy): (f64, f64, u32, u32, Option<f64>)) -> bool {
-        if !invite.source.control() || !self.visible || self.minimized || !self.dimensions(w, h) {
-            return false;
+    async fn apply(
+        &mut self,
+        invite: &Invitation,
+        (x, y, w, h, dy): (f64, f64, u32, u32, Option<f64>),
+    ) -> Result<(), &'static str> {
+        if !invite.source.control() {
+            return Err("readonly");
+        }
+        let Some((window, geometry)) = &self.target else {
+            return Err("stale");
+        };
+        if !self.visible || self.minimized {
+            return Err("stale");
+        }
+        if (w, h) != (geometry.width, geometry.height) {
+            return Err("geometry");
         }
         let now = Instant::now();
         if self
             .touched
             .is_some_and(|last| now.duration_since(last) < Duration::from_millis(30))
         {
-            return true;
+            return Err("stale");
         }
         self.touched = Some(now);
         let source = invite.source.clone();
         let cancel = invite.cancel.clone();
-        let window = self.window.clone();
-        let geometry = self.geometry;
+        let window = window.clone();
+        let geometry = *geometry;
         tokio::task::spawn_blocking(move || {
             input::apply(&window, geometry, x, y, dy, || {
                 !*cancel.borrow() && now.elapsed() < Duration::from_millis(250) && source.allowed()
             })
         })
         .await
-        .unwrap_or(false)
+        .unwrap_or(Err("delivery"))
     }
 }
 

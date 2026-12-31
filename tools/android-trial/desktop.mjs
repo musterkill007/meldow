@@ -134,9 +134,11 @@ async function exercise(url) {
   await waitFor(async () => {
     const state = await evaluate(() => document.body?.dataset.state);
     if (['live', 'connecting', 'retrying', 'error', 'ended', 'paused'].includes(state)) metrics.state = state;
+    if (state === 'paused') metrics.waitedForWindow = true;
     return state === 'live';
   }, 33000);
 
+  requireStep(metrics.waitedForWindow === true);
   stage = 'decode';
   await waitFor(() => metrics.h264 && metrics.offer === 200 && metrics.answer >= 200 && metrics.answer < 300);
   const samples = await cdp('Runtime.evaluate', {

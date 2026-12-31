@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, Select, Switch, Tooltip, toast, type DialogProps } from 'oink-ui';
-import { api, call } from '../api/client';
+import { ApiFailure, api, call } from '../api/client';
 import { agent } from '../api/store';
 import type { PermissionItem } from '../api/types';
 import { tr } from '../i18n';
@@ -11,7 +11,8 @@ import type { SharedWindow } from './types';
 import './phone-share.css';
 
 interface PhoneStatus {
-  state: 'off' | 'waiting' | 'connecting' | 'live' | 'paused' | 'expired' | 'ended' | 'error';
+  state: 'off' | 'waiting' | 'connecting' | 'live' | 'waiting_window' | 'paused' | 'network_changed' | 'expired' | 'ended' | 'error';
+  page_opened?: boolean;
   title?: string | null;
   url?: string | null;
   control: boolean;
@@ -27,7 +28,7 @@ interface Props {
 
 function active(status?: PhoneStatus) {
   return status?.state === 'waiting' || status?.state === 'connecting' ||
-    status?.state === 'live' || status?.state === 'paused';
+    status?.state === 'live' || status?.state === 'waiting_window' || status?.state === 'paused';
 }
 
 function statusText(state?: PhoneStatus['state']) {
@@ -35,8 +36,23 @@ function statusText(state?: PhoneStatus['state']) {
     case 'waiting': return tr('等待手机扫码');
     case 'connecting': return tr('正在连接');
     case 'live': return tr('手机共享中');
+    case 'waiting_window': return tr('等待显示窗口');
     case 'paused': return tr('手机共享已暂停');
     default: return tr('连接安卓手机');
+  }
+}
+
+// Native errors may contain private information. Translate known identifiers only.
+function startError(error: unknown) {
+  switch (error instanceof ApiFailure ? error.detail : undefined) {
+    case 'phone_address_changed': return tr('网络地址已更改，请确认新地址后重新生成二维码。');
+    case 'phone_bind_failed': return tr('无法在此地址连接手机。请检查本地网络权限或选择其他地址。');
+    case 'phone_window_unavailable': return tr('找不到这个窗口。请在电脑上打开它，再刷新窗口列表。');
+    case 'phone_sharing_paused': return tr('请先解锁电脑并恢复本机共享。');
+    case 'phone_control_unavailable': return tr('请允许键鼠控制，或关闭触摸操作后仅查看。');
+    case 'phone_busy': return tr('请先停止当前手机共享，再选择其他窗口。');
+    case 'screen_recording_permission_required': return tr('共享窗口需要屏幕录制权限。');
+    default: return tr('无法生成二维码，请刷新后重试。');
   }
 }
 
@@ -82,7 +98,7 @@ export function PhoneShare({ container, permissions, paused, open, onOpenChange 
     };
   }, [open, pending, reload, sharing]);
 
-  const change = async (win?: SharedWindow, control = false, address = '', again = false) => {
+  const change = async (win?: SharedWindow, control = false, checkAddress?: () => Promise<string>, again = false) => {
     if (busy.current) return;
     busy.current = true;
     ++generation.current;
@@ -90,6 +106,8 @@ export function PhoneShare({ container, permissions, paused, open, onOpenChange 
     setError(undefined);
     try {
       if (win) {
+        const address = await checkAddress?.();
+        if (!address) return;
         const next = await call<PhoneStatus>('phone_start', { id: win.id, pid: win.pid, control, address });
         setStatus(next);
       } else {
@@ -98,9 +116,8 @@ export function PhoneShare({ container, permissions, paused, open, onOpenChange 
         if (!again) onOpenChange(false);
       }
       setFailed(false);
-    } catch {
-      // Never forward IPC errors, which may contain a private pairing URL.
-      const message = win ? tr('无法共享此窗口。请确认窗口仍打开，并检查本地网络权限。') : tr('无法停止手机共享，请重试。');
+    } catch (reason) {
+      const message = win ? startError(reason) : tr('无法停止手机共享，请重试。');
       if (open) setError(message);
       else toast.danger({ title: message });
     } finally {
@@ -137,7 +154,7 @@ export function PhoneShare({ container, permissions, paused, open, onOpenChange 
       description={sharing ? undefined : tr('选择一个窗口，手机只能看到这个窗口。请在同一可信局域网内使用。')}
       actions={<>
         {sharing && <Button disabled={disabled} loading={pending === 'stop'} onClick={() => void change()}>{tr('停止共享')}</Button>}
-        {sharing && <Button disabled={disabled} onClick={() => void change(undefined, false, '', true)}>{tr('切换窗口')}</Button>}
+        {sharing && <Button disabled={disabled} onClick={() => void change(undefined, false, undefined, true)}>{tr('切换窗口')}</Button>}
         <Button variant={sharing ? 'accent' : undefined} disabled={disabled} onClick={close}>{sharing ? tr('完成') : tr('取消')}</Button>
       </>}>
       <div className="iw-manager ph-manager">
@@ -149,6 +166,7 @@ export function PhoneShare({ container, permissions, paused, open, onOpenChange 
           : sharing ? <Session status={status}/>
           : paused ? <p role="status">{tr('请在右上角的“已暂停”菜单中选择“恢复本机共享”。')}</p>
           : <>
+            {status.state === 'network_changed' && <p role="status">{tr('网络已切换，旧二维码已失效。请重新选择窗口。')}</p>}
             {status.state === 'expired' && <p role="status">{tr('二维码已过期，请重新选择窗口。')}</p>}
             {status.state === 'ended' && <p role="status">{tr('手机共享已结束。')}</p>}
             {status.state === 'error' && <p role="alert">{tr('手机连接失败，请检查网络并重新选择窗口。')}</p>}
@@ -161,6 +179,9 @@ export function PhoneShare({ container, permissions, paused, open, onOpenChange 
 
 function Session({ status }: { status: PhoneStatus }) {
   const pairing = status.state === 'waiting' || status.state === 'connecting';
+  const waiting = status.state === 'waiting_window';
+  // Show only the numeric endpoint for the single-use invitation.
+  const endpoint = status.url?.match(/^http:\/\/((?:\d{1,3}\.){3}\d{1,3}:\d{1,5})\//)?.[1];
   return <>
     <div className="ph-current">
       <bdi title={status.title ?? undefined}>{status.title || tr('共享窗口')}</bdi>
@@ -168,27 +189,35 @@ function Session({ status }: { status: PhoneStatus }) {
     </div>
     {pairing && status.url ? <div className="ph-code">
       <PhoneQr value={status.url}/>
-      <p>{tr('让安卓手机连接同一可信局域网，扫码后用 Chrome 打开。')}</p>
+      <p>{tr('手机和电脑连到同一可信网络后，扫码用手机自带浏览器打开。')}</p>
+      {endpoint && <small className="ph-address">{endpoint}</small>}
+      <p role="status">{status.page_opened ? tr('已收到页面请求，正在等待手机连接。') : tr('还没有收到手机的访问请求。')}</p>
       <small>{tr('二维码 3 分钟内有效，请勿转发。')}</small>
-    </div> : <p role="status">{status.state === 'paused'
+    </div> : waiting ? <p role="status">{tr('手机已连接。请在电脑上恢复所选窗口，或切换到它所在的桌面，画面会自动显示。')}</p>
+      : <p role="status">{status.state === 'paused'
       ? tr('请在手机上返回共享页面，恢复后再操作。')
       : status.state === 'live' ? tr('安卓手机已连接。关闭此面板不会停止共享。') : tr('正在连接')}</p>}
-    {status.control && <p>{tr('要从手机操作，请先将共享窗口置于电脑前台，并暂停使用本机键鼠。')}</p>}
+    {status.control && !waiting && <p>{tr('要从手机操作，请先将共享窗口置于电脑前台，并暂停使用本机键鼠。')}</p>}
   </>;
 }
 
 interface PickerProps {
   permissions: readonly PermissionItem[];
   pending?: number | 'stop';
-  onShare: (win: SharedWindow, control: boolean, address: string) => Promise<void>;
+  onShare: (win: SharedWindow, control: boolean, checkAddress: () => Promise<string>) => Promise<void>;
+}
+
+function selectAddress(addresses: readonly string[], previous: string) {
+  return addresses.includes(previous) ? previous : addresses.length === 1 ? addresses[0] : '';
 }
 
 function Picker({ permissions, pending, onShare }: PickerProps) {
   const [load] = useState(createIconLoader);
   const [control, setControl] = useState(false);
   const [address, setAddress] = useState('');
-  const [data, setData] = useState<{ addresses: string[]; windows: SharedWindow[] }>();
-  const [failure, setFailure] = useState(false);
+  const [addresses, setAddresses] = useState<string[] | null>();
+  const [windows, setWindows] = useState<SharedWindow[] | null>();
+  const failure = addresses === null || windows === null;
   const [revision, setRevision] = useState(0);
   const [granting, setGranting] = useState(false);
   const lacks = (kind: PermissionItem['kind']) =>
@@ -198,19 +227,54 @@ function Picker({ permissions, pending, onShare }: PickerProps) {
 
   useEffect(() => {
     let current = true;
-    setFailure(false);
-    setData(undefined);
+    setWindows(undefined);
     if (missing) return;
-    void Promise.all([call<string[]>('phone_addresses'), call<SharedWindow[]>('phone_windows')])
-      .then(([addresses, windows]) => {
-        if (!current) return;
-        setAddress(previous => addresses.includes(previous) ? previous : addresses[0] ?? '');
-        setData({ addresses, windows });
-      }).catch(() => {
-        if (current) setFailure(true);
-      });
+    void call<SharedWindow[]>('phone_windows')
+      .then(list => { if (current) setWindows(list); })
+      .catch(() => { if (current) setWindows(null); });
     return () => { current = false; };
   }, [revision, missing]);
+
+  // A Wi-Fi change can leave the picker open. Check just the network,
+  // without asking each desktop app for its windows again.
+  useEffect(() => {
+    if (missing || disabled) return;
+    let current = true;
+    let running = false;
+    let timer: number | undefined;
+    const refresh = async () => {
+      if (running) return;
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      running = true;
+      const next = await call<string[]>('phone_addresses').catch(() => null);
+      running = false;
+      if (!current) return;
+      setAddresses(previous => previous && next && previous.join() === next.join() ? previous : next);
+      if (next) setAddress(previous => selectAddress(next, previous));
+      timer = window.setTimeout(refresh, 3000);
+    };
+    void refresh();
+    window.addEventListener('online', refresh);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [revision, missing, disabled]);
+
+  // Revalidate on click as well, including switches between polling ticks.
+  const checkAddress = async () => {
+    const next = await call<string[]>('phone_addresses').catch(() => null);
+    const selected = next ? selectAddress(next, address) : '';
+    setAddresses(next);
+    setAddress(selected);
+    return selected;
+  };
 
   const grant = async () => {
     if (!missing) return;
@@ -225,10 +289,11 @@ function Picker({ permissions, pending, onShare }: PickerProps) {
     }
   };
   return <>
-    {data && data.addresses.length > 1 && <div className="ph-line">
+    {!missing && addresses && addresses.length > 0 && <div className="ph-line">
       <b>{tr('本机局域网地址')}</b>
-      <Select size="sm" aria-label={tr('本机局域网地址')} disabled={disabled} value={address} onChange={setAddress}
-        options={data.addresses.map(value => ({ value, label: value }))}/>
+      {addresses.length === 1 ? <bdi className="ph-address">{address}</bdi>
+        : <Select size="sm" aria-label={tr('本机局域网地址')} disabled={disabled} value={address || null}
+            placeholder={tr('请选择地址')} onChange={setAddress} options={addresses.map(value => ({ value, label: value }))}/>}
     </div>}
     {missing !== 'screen_recording' && <div className="ph-line">
       <div>
@@ -244,17 +309,18 @@ function Picker({ permissions, pending, onShare }: PickerProps) {
     </div> : <section>
       <div className="iw-list-heading">
         <h3>{tr('可发送的窗口')}</h3>
-        <Button size="sm" variant="ghost" disabled={disabled || (!failure && !data)} onClick={() => setRevision(n => n + 1)}>{tr('刷新')}</Button>
+        <Button size="sm" variant="ghost" disabled={disabled || (!failure && (!windows || !addresses))} onClick={() => setRevision(n => n + 1)}>{tr('刷新')}</Button>
       </div>
       {failure ? <p role="alert">{tr('无法获取窗口或网络地址，请刷新。')}</p>
-        : !data ? <p role="status">{tr('正在查找窗口…')}</p>
-        : !data.addresses.length ? <p role="status">{tr('找不到局域网地址，请连接网络后刷新。')}</p>
-        : !data.windows.length ? <p>{tr('在这台电脑上打开要发送的窗口，然后刷新列表。')}</p>
-        : <div className="iw-list">{data.windows.map(win => <div className="iw-row" key={win.pid + ':' + win.id}>
+        : !windows || !addresses ? <p role="status">{tr('正在查找窗口…')}</p>
+        : !addresses.length ? <p role="status">{tr('找不到局域网地址，请连接网络后刷新。')}</p>
+        : !address ? <p role="status">{tr('请选择和手机在同一网络的地址。')}</p>
+        : !windows.length ? <p>{tr('在这台电脑上打开要发送的窗口，然后刷新列表。')}</p>
+        : <div className="iw-list">{windows.map(win => <div className="iw-row" key={win.pid + ':' + win.id}>
           <WindowLabel win={win} load={load}/>
           <Button size="sm" disabled={disabled} loading={pending === win.id}
             aria-label={tr('共享「{0}」给手机', win.title || win.app_name || tr('未命名窗口'))}
-            onClick={() => void onShare(win, control, address)}>{tr('生成二维码')}</Button>
+            onClick={() => void onShare(win, control, checkAddress)}>{tr('生成二维码')}</Button>
         </div>)}</div>}
     </section>}
   </>;

@@ -31,6 +31,8 @@
 .ph-code > svg { max-width: 100%; height: auto; }
 .ph-code p { color: var(--ok-text); }
 .ph-code small { font-size: 12px; }
+.ph-address { font-variant-numeric: tabular-nums; direction: ltr; }
+.ph-code [role="status"] { color: var(--ok-text-2); font-size: 12px; }
 @media (max-height: 640px) {
   .ph-manager .iw-list { max-height: 140px; }
   .ph-manager { gap: 9px; }

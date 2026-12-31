@@ -61,7 +61,7 @@ def record(data):
         value = data.get(key)
         if isinstance(value, str) and len(value) < 55 and value.replace('_', '').isalnum():
             report[key] = value
-    for key in ('connections', 'taps', 'scrolls', 'decoded', 'paused', 'live', 'visibility',
+    for key in ('connections', 'taps', 'scrolls', 'reasons', 'decoded', 'paused', 'live', 'visibility',
                 'webview', 'offered', 'answered', 'width', 'candidates', 'h264',
                 'h264Sender', 'send42e01f', 'recv42e01f'):
         if type(data.get(key)) is int:
