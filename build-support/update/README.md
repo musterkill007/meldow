@@ -1,5 +1,53 @@
 # Meldow platform update feeds
 
+## Meldow Test
+
+Use a branch with the Test product identity, Test signing workflow and the
+pinned Test public keys. Start from `meldow-test-updates` to keep the Android
+viewer. A branch made from the public release checkout alone builds a different
+app. Preserve the Test bundle ID, MSI upgrade code and user data directories.
+
+Before each build, advance `inhouse_version` in `packaging/identity.json` to an
+unused numeric version. The tag will be `v<inhouse_version>-test`. Pick a higher
+build than all previous Test builds, including drafts and jobs still running.
+Review the English and Simplified Chinese notes in `.github/test-update-notes.json`.
+
+For a draft, run **In-house test packages** on the desired Test branch.
+For an update, bring the reviewed changes to `meldow-test-updates` and select
+that branch. The CLI passes options
+from the selected ref even when the default branch has an older form.
+
+```sh
+gh workflow run inhouse-packages.yml --ref meldow-test-updates -f build="$BUILD" -f delivery=publish
+```
+
+| Delivery | Result |
+| --- | --- |
+| `draft` (default) | Build a private draft with DMG, ZIP, MSI, source and checksums. Clients do not receive this build. |
+| `publish` | Build and verify the draft, publish a GitHub prerelease and sign both Test feeds. With two releases available, hosted desktops try an upgrade from the previous release. |
+| `verify` | Exercise the last two published builds on hosted desktops without publishing. Omit the build number. |
+| `renew` | Renew the Windows manifest without replacing the installers. Omit the build number. |
+
+The `meldow-test-updates` environment permits only the branch of the same
+name. Only the read-only signing job uses this environment. The publishing
+job receives signed metadata and verifies it without the signing keys. The
+Mac and Windows update keys are independent of the production keys. The
+workflow writes only two signed files to the `meldow-test-feed` branch.
+Clients read the raw HTTPS URLs for this repository and branch. The stable
+channel name inside those files belongs to `app.meldow.test`. The production
+site, its signing environment and its renewal job remain independent.
+
+Install a published Test DMG or MSI once when migrating from a manual-only
+build. The app checks automatically and asks before downloading and restarting.
+Mac updates use the ZIP that supplied the signed app in the DMG.
+The Windows signed catalog retains up to 32 installers for rollback. Keep old
+prereleases available. An installation with neither a cached rollback MSI nor
+a signed entry for its current build requires a fresh manual install. A draft
+by itself has no signed entry. Every publication refreshes the 30-day
+Windows manifest. During a longer gap run `delivery=renew` before it expires.
+
+## Public distribution on the default branch
+
 Meldow ships with reporting disabled. Release owners control the update policy
 in `packaging/update-trust.json`. The product identifier is
 `app.meldow.workspace`. Each platform has an independent public key, epoch and

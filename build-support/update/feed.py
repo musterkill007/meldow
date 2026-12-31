@@ -123,8 +123,11 @@ def verify(raw, signature, key):
                  '-rawin', '-in', str(folder / 'data'), '-sigfile', str(folder / 'sig')])
 
 
-def sign(raw, epoch, public_key, *, secret_env=None):
-    secret = os.environ.get(KEY_ENV[epoch] if secret_env is None else secret_env)
+def sign(raw, epoch, public_key):
+    return sign_with_key(raw, public_key, os.environ.get(KEY_ENV[epoch]))
+
+
+def sign_with_key(raw, public_key, secret):
     require(bool(secret), 'secret_unavailable')
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)

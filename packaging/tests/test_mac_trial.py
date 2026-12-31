@@ -69,8 +69,7 @@ class TestMacTrial(unittest.TestCase):
         path = argv[-1]
         body = path.read_bytes()
         # Simulate the pinned native signer's format while exercising actual Ed25519 verification.
-        with patch.dict(os.environ, PUBLIC_TEST_KEY=PEM):
-            signature = trial.feed.sign(body, 'fixture', PUB, secret_env='PUBLIC_TEST_KEY')
+        signature = trial.feed.sign_with_key(body, PUB, PEM)
         if path == self.archive:
             return base64.b64encode(bytes(64)) if self.bad_zip_signature else signature.encode()
         self.assertEqual(path.suffix, '.xml')
@@ -79,8 +78,8 @@ class TestMacTrial(unittest.TestCase):
         return b''
 
     def write(self):
-        with patch.dict(os.environ, {trial.SECRET: base64.b64encode(SEED).decode()}):
-            return trial.write_appcast(self.site, self.record, self.archive, NOTES, self.root / 'cache')
+        return trial.write_appcast(self.site, self.record, self.archive, NOTES, self.root / 'cache',
+                                   key=base64.b64encode(SEED).decode())
 
     def test_first_and_next_test_updates_are_full_signed_zips(self):
         path = self.write()
@@ -138,7 +137,7 @@ class TestMacTrial(unittest.TestCase):
     def test_no_fallback_to_another_secret_or_channel(self):
         with patch.dict(os.environ, {trial.mac_release.SECRET: base64.b64encode(SEED).decode()}, clear=True):
             with self.assertRaisesRegex(ValueError, 'test_sparkle_secret_unavailable'):
-                trial.write_appcast(self.site, self.record, self.archive, NOTES, self.root / 'cache')
+                trial.write_appcast(self.site, self.record, self.archive, NOTES, self.root / 'cache', key='')
         self.config['feed_origin'] = 'https://example.github.io/meldow'
         with self.assertRaisesRegex(ValueError, 'test_appcast_identity'):
             self.write()

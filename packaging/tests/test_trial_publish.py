@@ -31,6 +31,9 @@ class TrialPublication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'test_history_missing'):
                 publish.previous(site, True)
             publish.previous(site, False)
+            for path in publish.FILES:
+                publish.feed.write(site / path, b'candidate')
+            self.enterContext(patch.object(publish, 'remote_file', return_value=b'different'))
             with patch.object(publish, 'history', return_value=[{}]), patch.object(publish, 'head', return_value='f'*40), \
                     patch.object(publish, 'publish_packages') as packages, patch.object(publish, 'api') as api:
                 with self.assertRaisesRegex(ValueError, 'test_feed_changed'):
@@ -47,7 +50,15 @@ class TrialPublication(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/inhouse-packages.yml').read_text()
         self.assertIn('environment: meldow-test-updates', workflow)
         self.assertIn('default: draft', workflow)
+        before, sign = workflow.split('\n  sign-test:\n', 1)
+        sign, after = sign.split('\n  publish-test:\n', 1)
+        self.assertIn("github.ref == 'refs/heads/meldow-test-updates'", sign)
+        self.assertIn('contents: read', sign)
+        self.assertNotIn('contents: write', sign)
+        self.assertIn('contents: write', after)
+        self.assertNotIn('environment: meldow-test-updates', before + after)
         for secret in (publish.mac_trial.SECRET, publish.windows_trial.SECRET):
+            self.assertIn('secrets.' + secret, sign)
             self.assertEqual(workflow.count('secrets.' + secret), 1)
         for secret in (publish.feed.KEY_ENV['meldow-win-1'], 'MELDOW_SPARKLE_ED25519_PRIVATE_KEY',
                        'MELDOW_UPDATE_FEED_WRITER_TOKEN'):
@@ -56,7 +67,8 @@ class TrialPublication(unittest.TestCase):
     def test_publish_is_unavailable_to_main_tags_and_draft_runs(self):
         base = dict(GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/meldow-test-updates',
                     GITHUB_REPOSITORY=publish.feed.configuration()['repository'], DELIVERY='publish', RUNNER_TEMP='.')
-        for change in (dict(GITHUB_REF='refs/heads/main'), dict(GITHUB_REF='refs/tags/meldow-test-updates'),
+        for change in (dict(GITHUB_REF='refs/heads/main'), dict(GITHUB_REF='refs/heads/meldow-test-other'),
+                       dict(GITHUB_REF='refs/tags/meldow-test-updates'),
                        dict(GITHUB_EVENT_NAME='push'), dict(DELIVERY='draft')):
             with self.subTest(change=change), patch.dict(os.environ, {**base, **change}), \
                     patch.object(sys, 'argv', ['trial_publish', 'fetch']), patch.object(publish, 'previous') as fetch:

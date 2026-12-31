@@ -46,10 +46,10 @@ class WindowsTrial(unittest.TestCase):
         return feed.manifest(path.read_bytes(), self.epoch, 'stable')
 
     def test_upgrade_keeps_the_signed_first_install_for_rollback(self):
-        path = trial.write_manifest(self.site, *self.package(22), NOTES)
+        path = trial.write_manifest(self.site, *self.package(22), NOTES, key=os.environ[trial.SECRET])
         self.assertEqual(path, self.site / 'windows/v1/meldow-win-1/stable/manifest.json')
         first = self.read(path)
-        trial.write_manifest(self.site, *self.package(23), NOTES)
+        trial.write_manifest(self.site, *self.package(23), NOTES, key=os.environ[trial.SECRET])
         second = self.read(path)
         self.assertGreater(second['sequence'], first['sequence'])
         self.assertEqual(trial.verify(path.read_bytes(), *self.package(23)), second['releases'][-1])
@@ -69,18 +69,18 @@ class WindowsTrial(unittest.TestCase):
                 feed.verify(data + b'changed', package['ed25519'], self.epoch['public_key'])
 
     def test_expired_signed_history_can_be_renewed_without_resigning_the_msi(self):
-        path = trial.write_manifest(self.site, *self.package(22), NOTES)
+        path = trial.write_manifest(self.site, *self.package(22), NOTES, key=os.environ[trial.SECRET])
         first = self.read(path)
         now = int(time.time())
         expired = dict(first, generatedAt=feed.iso(now - 40 * 86400), expiresAt=feed.iso(now - 10 * 86400))
         payload = feed.encode(expired)
-        signature = feed.sign(payload, trial.EPOCH, self.epoch['public_key'], secret_env=trial.SECRET)
+        signature = feed.sign_with_key(payload, self.epoch['public_key'], PEM)
         feed.write(path, dict(envelopeSchema=1, payload=base64.b64encode(payload).decode(),
                               signatures=[dict(keyId=trial.EPOCH, ed25519=signature)]))
         with self.assertRaisesRegex(ValueError, 'manifest_expired'):
             self.read(path)
         with patch.object(feed, 'sign', wraps=feed.sign) as sign:
-            trial.renew_manifest(self.site)
+            trial.renew_manifest(self.site, key=PEM)
             sign.assert_called_once()
         renewed = self.read(path)
         self.assertEqual(renewed['releases'], first['releases'])
@@ -88,54 +88,54 @@ class WindowsTrial(unittest.TestCase):
         self.assertEqual(feed.timestamp(renewed['expiresAt']) - feed.timestamp(renewed['generatedAt']), 30 * 86400)
 
     def test_changed_history_and_replayed_build_or_version_are_rejected_before_signing(self):
-        path = trial.write_manifest(self.site, *self.package(22), NOTES)
+        path = trial.write_manifest(self.site, *self.package(22), NOTES, key=os.environ[trial.SECRET])
         original = path.read_bytes()
-        with patch.object(feed, 'sign') as sign:
+        with patch.object(feed, 'sign_with_key') as sign:
             for build, version in [(21, '0.4.23-test'), (22, '0.4.24-test'), (23, '0.4.9-test'), (23, '0.4.22-test')]:
                 with self.subTest(build=build, version=version), self.assertRaisesRegex(ValueError, 'not_monotonic'):
-                    trial.write_manifest(self.site, *self.package(build, version), NOTES)
+                    trial.write_manifest(self.site, *self.package(build, version), NOTES, key=os.environ[trial.SECRET])
             self.assertEqual(path.read_bytes(), original)
             changed = feed.loads(original)
             changed['payload'] = base64.b64encode(b'{}').decode()
             feed.write(path, changed)
             with self.assertRaises(ValueError):
-                trial.renew_manifest(self.site)
+                trial.renew_manifest(self.site, key=PEM)
             with self.assertRaises(ValueError):
-                trial.write_manifest(self.site, *self.package(23), NOTES)
+                trial.write_manifest(self.site, *self.package(23), NOTES, key=os.environ[trial.SECRET])
             sign.assert_not_called()
 
     def test_catalog_retains_the_newest_entries_within_client_limit(self):
         self.assertEqual(trial.MAX_RELEASES, 32)
         with patch.object(trial, 'MAX_RELEASES', 2):
             for build in (8, 9, 10):
-                path = trial.write_manifest(self.site, *self.package(build), NOTES)
+                path = trial.write_manifest(self.site, *self.package(build), NOTES, key=os.environ[trial.SECRET])
             self.assertEqual([r['build'] for r in self.read(path)['releases']], [9, 10])
 
     def test_no_unsigned_bootstrap_on_renewal_or_forwarding_to_another_origin(self):
-        with patch.object(feed, 'sign') as sign:
+        with patch.object(feed, 'sign_with_key') as sign:
             with self.assertRaisesRegex(ValueError, 'test_history_missing'):
-                trial.renew_manifest(self.site)
+                trial.renew_manifest(self.site, key=PEM)
             with patch.dict(self.config, feed_origin='https://example.github.io/meldow'), \
                     self.assertRaisesRegex(ValueError, 'test_product'):
-                trial.write_manifest(self.site, *self.package(22), NOTES)
+                trial.write_manifest(self.site, *self.package(22), NOTES, key=os.environ[trial.SECRET])
             with patch.dict(self.epoch, enabled=False), self.assertRaisesRegex(ValueError, 'test_product'):
-                trial.write_manifest(self.site, *self.package(22), NOTES)
+                trial.write_manifest(self.site, *self.package(22), NOTES, key=os.environ[trial.SECRET])
             sign.assert_not_called()
 
     def test_no_fallback_to_the_other_key_or_to_unverified_assets(self):
         with patch.dict(os.environ, {trial.SECRET: '', feed.KEY_ENV[trial.EPOCH]: PEM}):
             with self.assertRaisesRegex(ValueError, 'secret_unavailable'):
-                trial.write_manifest(self.site, *self.package(22), NOTES)
-        with patch.object(feed, 'sign') as sign:
+                trial.write_manifest(self.site, *self.package(22), NOTES, key=os.environ[trial.SECRET])
+        with patch.object(feed, 'sign_with_key') as sign:
             for change in (dict(product='Meldow'), dict(upgrade_code='wrong'), dict(updater_included=False),
                            dict(collector_included=False), dict(architecture='arm64'), dict(update_test_feed='fixture'),
                            dict(version='0.4.22'), dict(version='0.4.022-test'), dict(version='0.4.22-beta.1')):
                 record, msi = self.package(22)
                 with self.subTest(change=change), self.assertRaises(ValueError):
-                    trial.write_manifest(self.site, {**record, **change}, msi, NOTES)
+                    trial.write_manifest(self.site, {**record, **change}, msi, NOTES, key=os.environ[trial.SECRET])
             record, msi = self.package(22)
             msi.write_bytes(b'x' * record['artifact']['size'])
             with self.assertRaisesRegex(ValueError, 'asset_digest'):
-                trial.write_manifest(self.site, record, msi, NOTES)
+                trial.write_manifest(self.site, record, msi, NOTES, key=os.environ[trial.SECRET])
             sign.assert_not_called()
         self.assertFalse(self.site.exists())

@@ -33,13 +33,17 @@ def head():
     return next((item['object']['sha'] for item in refs if item['ref'] == 'refs/heads/' + BRANCH), None)
 
 
+def remote_file(path, parent):
+    file = api(f'contents/{path}?ref={parent}')
+    feed.require(file['type'] == 'file' and file['encoding'] == 'base64', 'test_feed_missing')
+    return base64.b64decode(file['content'])
+
+
 def previous(site, renew):
     parent = head()
     if parent:
         for path in FILES:
-            file = api(f'contents/{path}?ref={parent}')
-            feed.require(file['type'] == 'file' and file['encoding'] == 'base64', 'test_feed_missing')
-            feed.write(site / path, base64.b64decode(file['content']))
+            feed.write(site / path, remote_file(path, parent))
         history(site, allow_expired=True)
     else:
         feed.require(not renew, 'test_history_missing')
@@ -108,8 +112,13 @@ def publish_packages(work, site):
 
 def deploy(work, site, renew):
     entries = history(site)
-    parent = feed.read(work / 'parent.json')['sha']
-    feed.require(head() == parent, 'test_feed_changed')
+    parent = feed.read(site.parent / 'parent.json')['sha']
+    current = head()
+    if current != parent:
+        # A retry after the ref moved can only repeat the read-back check.
+        feed.require(current and all(remote_file(path, current) == (site / path).read_bytes()
+                                     for path in FILES), 'test_feed_changed')
+        return readback(site)
     if not renew:
         publish_packages(work, site)
     tree = api('git/trees', dict(tree=[
@@ -123,6 +132,10 @@ def deploy(work, site, renew):
     else:
         api('git/refs', dict(ref='refs/heads/' + BRANCH, sha=commit['sha']))
     print('Committed both signed Test feeds', commit['sha'])
+    readback(site)
+
+
+def readback(site):
     # A cached previous feed can remain visible briefly. Verify what the
     # clients actually request, including the no-redirect Windows endpoint.
     pending = set(FILES)
@@ -141,6 +154,9 @@ def deploy(work, site, renew):
 
 
 def main():
+    # Package provenance runs Git. Never pass signing keys to its subprocesses.
+    seed = os.environ.pop(mac_trial.SECRET, '')
+    pem = os.environ.pop(windows_trial.SECRET, '')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=['fetch', 'mac', 'windows', 'deploy', 'plan'])
     args = parser.parse_args()
@@ -150,7 +166,7 @@ def main():
     repo = feed.workflow_repository()
     renew = os.environ['DELIVERY'] == 'renew'
     feed.require(os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch' and
-                 os.environ['GITHUB_REF'].startswith('refs/heads/meldow-test-') and
+                 os.environ['GITHUB_REF'] == 'refs/heads/meldow-test-updates' and
                  (os.environ['DELIVERY'] in ('publish', 'renew') or
                   (os.environ['DELIVERY'] == 'verify' and args.operation == 'plan')) and
                  config['product'] == IDENTITY['bundle_id'] == 'app.meldow.test' and
@@ -170,15 +186,15 @@ def main():
     elif args.operation == 'mac':
         feed.require(not renew, 'unexpected_mac_signature')
         record, archive = package(work, 'macos')
-        mac_trial.write_appcast(site, record, archive, feed.read(NOTES), work / 'trial-sparkle')
+        mac_trial.write_appcast(site, record, archive, feed.read(NOTES), work / 'trial-sparkle', key=seed)
     elif args.operation == 'windows':
         if renew:
-            windows_trial.renew_manifest(site)
+            windows_trial.renew_manifest(site, key=pem)
         else:
             record, msi = package(work, 'windows')
-            windows_trial.write_manifest(site, record, msi, feed.read(NOTES))
+            windows_trial.write_manifest(site, record, msi, feed.read(NOTES), key=pem)
     else:
-        deploy(work, site, renew)
+        deploy(work, work / 'signed/trial-site', renew)
 
 
 if __name__ == '__main__':

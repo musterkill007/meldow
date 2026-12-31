@@ -54,8 +54,8 @@ jobs:
             exit 1
           fi
           grep -q '"bundle_id": "app.meldow.test"' packaging/identity.json
-          if [[ "$DELIVERY" == publish && "$GITHUB_REF" != refs/heads/meldow-test-* ]]; then
-            echo '::error::Only a meldow-test-* branch can publish Test updates'
+          if [[ "$DELIVERY" == publish && "$GITHUB_REF" != refs/heads/meldow-test-updates ]]; then
+            echo '::error::Publish Test updates from meldow-test-updates only'
             exit 1
           fi
       - name: Check the self-signed certificate before compiling
@@ -163,18 +163,18 @@ jobs:
         run: |
           python -m unittest discover -s packaging/tests -p 'test_*trial*.py' -v
           python -m unittest discover -s packaging/tests -p 'test_inhouse_release.py' -v
-  publish-test:
+  sign-test:
     needs: [draft, verify-test]
     if: >-
       !cancelled() && github.event_name == 'workflow_dispatch' &&
-      github.repository == 'musterkill007/meldow' && startsWith(github.ref, 'refs/heads/meldow-test-') &&
+      github.repository == 'musterkill007/meldow' && github.ref == 'refs/heads/meldow-test-updates' &&
       ((inputs.delivery == 'publish' && needs.draft.result == 'success' && needs.verify-test.result == 'success') ||
        (inputs.delivery == 'renew' && needs.draft.result == 'skipped'))
     runs-on: macos-26
     environment: meldow-test-updates
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -202,6 +202,42 @@ jobs:
         env:
           MELDOW_TEST_WINDOWS_ED25519_PEM: ${{ secrets.MELDOW_TEST_WINDOWS_ED25519_PEM }}
         run: python build-support/update/trial_publish.py windows
+      - name: Hand off only the two signed feeds and previous commit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-test-feeds
+          if-no-files-found: error
+          retention-days: 2
+          overwrite: true
+          path: |
+            ${{ runner.temp }}/parent.json
+            ${{ runner.temp }}/trial-site/mac/v1/meldow-mac-1/stable/appcast.xml
+            ${{ runner.temp }}/trial-site/windows/v1/meldow-win-1/stable/manifest.json
+  publish-test:
+    needs: sign-test
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/meldow-test-updates' &&
+      needs.sign-test.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.6'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.delivery == 'publish'
+        with:
+          pattern: inhouse-*-${{ inputs.build }}
+          path: ${{ runner.temp }}/downloaded
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-test-feeds
+          path: ${{ runner.temp }}/signed
       - name: Check the Test assets and deploy both signed feeds together
         env:
           GH_TOKEN: ${{ github.token }}
@@ -209,7 +245,7 @@ jobs:
   check-upgrade:
     needs: publish-test
     if: >-
-      !cancelled() && startsWith(github.ref, 'refs/heads/meldow-test-') &&
+      !cancelled() && github.ref == 'refs/heads/meldow-test-updates' &&
       (inputs.delivery == 'verify' || (inputs.delivery == 'publish' && needs.publish-test.result == 'success'))
     strategy:
       fail-fast: false

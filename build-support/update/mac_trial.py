@@ -1,6 +1,5 @@
 """Build and verify the signed Sparkle feed for the separate Meldow Test app."""
 import base64
-import os
 from pathlib import Path
 import plistlib
 import re
@@ -90,9 +89,9 @@ def verify(raw, record, archive):
     return expected
 
 
-def write_appcast(site, record, archive, notes, cache):
+def write_appcast(site, record, archive, notes, cache, *, key):
     """Consume the Test seed once. Never pass it to subprocesses via the environment."""
-    secret = os.environ.pop(SECRET, '').strip().encode()
+    secret = key.strip().encode()
     feed.require(len(base64.b64decode(secret, validate=True)) == 32, 'test_sparkle_secret_unavailable')
     config = _configuration()
     metadata = _metadata(config, record, archive)

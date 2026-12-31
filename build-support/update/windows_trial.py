@@ -63,18 +63,14 @@ def _catalog(site):
     return path, epoch, repository, previous['sequence'], entries
 
 
-def _sign(raw, epoch):
-    return feed.sign(raw, EPOCH, epoch['public_key'], secret_env=SECRET)
-
-
-def _publish(path, epoch, previous_sequence, entries):
+def _publish(path, epoch, previous_sequence, entries, key):
     now = int(time.time())
     sequence = previous_sequence + 1
     feed.require(0 < sequence < 2**64, 'test_sequence')
     raw = feed.encode(dict(schema=1, product=feed.PRODUCT, keyEpoch=EPOCH, channel=CHANNEL, sequence=sequence,
                            generatedAt=feed.iso(now), expiresAt=feed.iso(now + LIFETIME), releases=entries))
     envelope = feed.encode(dict(envelopeSchema=1, payload=base64.b64encode(raw).decode(),
-                                signatures=[dict(keyId=EPOCH, ed25519=_sign(raw, epoch))]))
+                                signatures=[dict(keyId=EPOCH, ed25519=feed.sign_with_key(raw, epoch['public_key'], key))]))
     feed.manifest(envelope, epoch, CHANNEL)
     feed.write(path, envelope)
     return path
@@ -120,7 +116,7 @@ def verify(raw, record, msi):
     return current
 
 
-def write_manifest(site, record, msi, notes):
+def write_manifest(site, record, msi, notes, *, key):
     """Append a verified Test release before deploying the feed with its published prerelease."""
     path, epoch, repository, sequence, entries = _catalog(site)
     annotations = validate_annotations(notes)
@@ -129,17 +125,17 @@ def write_manifest(site, record, msi, notes):
         last = entries[-1]
         feed.require(entry['build'] > last['build'] and _version(entry['version']) > _version(last['version']),
                      'test_release_not_monotonic')
-    signature = _sign(raw, epoch)
+    signature = feed.sign_with_key(raw, epoch['public_key'], key)
     feed.verify(raw, signature, epoch['public_key'])
     entry['package']['ed25519'] = signature
     # A first manual installation has no local rollback package. Retain its signed
     # download alongside newer builds within the Windows client's catalog limit.
     entries.append({**entry, **annotations})
-    return _publish(path, epoch, sequence, entries[-MAX_RELEASES:])
+    return _publish(path, epoch, sequence, entries[-MAX_RELEASES:], key)
 
 
-def renew_manifest(site):
+def renew_manifest(site, *, key):
     """Refresh the 30-day window without signing a new MSI or changing the catalog."""
     path, epoch, _, sequence, entries = _catalog(site)
     feed.require(entries, 'test_history_missing')
-    return _publish(path, epoch, sequence, entries)
+    return _publish(path, epoch, sequence, entries, key)
