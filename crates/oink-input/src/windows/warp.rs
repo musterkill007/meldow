@@ -58,6 +58,17 @@ pub(super) fn accepted_refresh(before: POINT, target: POINT) -> Acceptance {
     Acceptance(BASE.with_borrow_mut(|base| base.register_refresh(point(before), point(target))))
 }
 
+/// A move of the router in local mode. It is never taken back.
+pub(super) fn accepted_local(before: POINT, target: POINT) {
+    BASE.with_borrow_mut(|base| {
+        base.register_local(
+            point(before),
+            point(target),
+            super::hook::time_us(std::time::Instant::now()),
+        );
+    });
+}
+
 /// A move of a viewer. It is never taken back.
 pub(super) fn accepted_viewer(before: POINT, target: POINT) {
     BASE.with_borrow_mut(|base| {

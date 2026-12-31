@@ -4,10 +4,11 @@
 
 use oink_foundation::Point;
 
-/// An origin this near to a viewer's place is forgotten for good. One step of a
-/// hand is shorter than half of this and never ends nearer to a farther origin.
+/// An origin this near to where a viewer or the router has put the pointer is
+/// forgotten for good. One step of a hand is shorter than half of this and never
+/// ends nearer to a farther origin.
 #[cfg(any(windows, all(test, debug_assertions)))]
-const VIEWER_REACH_PX: f64 = 500.;
+const NEAR_PX: f64 = 500.;
 
 #[derive(Default, Debug)]
 pub struct WarpBase {
@@ -73,7 +74,7 @@ impl WarpBase {
     #[cfg(any(windows, all(test, debug_assertions)))]
     fn forget_origins_near(&mut self, place: Point) {
         self.motion_origins
-            .retain(|p| (p.x - place.x).hypot(p.y - place.y) >= VIEWER_REACH_PX);
+            .retain(|p| (p.x - place.x).hypot(p.y - place.y) >= NEAR_PX);
     }
 
     fn register_placement(&mut self, before: Point, target: Point, keep_origins: bool) -> Registration {
@@ -231,6 +232,15 @@ impl Accounting {
         // Preserve the real pre-refresh flight base and its original clock.
         // cursor::nudge tags both legs, including their reentrant hook echoes.
         (self.base.register_refresh(before, target), self.stale)
+    }
+
+    /// The router moves the pointer in local mode. It corrects where Windows has
+    /// taken it, such as at the border of a picture that stands higher on the desk,
+    /// or another computer's mouse leads it. The place it comes from is so near then
+    /// that the own mouse would stick at it.
+    pub(crate) fn register_local(&mut self, before: Point, target: Point, now_us: u64) {
+        self.register(before, target, now_us);
+        self.base.forget_origins_near(target);
     }
 
     /// A viewer moves the pointer. Late steps can still come from the place where
@@ -426,6 +436,24 @@ mod tests {
                 "{step}"
             );
         }
+    }
+
+    /// Windows has taken the pointer a few pixels into the picture, and the router
+    /// puts it back to where the picture begins.
+    #[test]
+    fn a_hand_goes_on_from_where_the_router_has_put_the_pointer_in_local_mode() {
+        let at = |x: f64| Point::new(x, 500.);
+        let late = crate::stale_step::STALE_WINDOW_US + 10_000_000;
+        for step in [2., 8., 60.] {
+            let mut accounting = Accounting::default();
+            accounting.register_local(at(1920. + step / 2.), at(1920.), 0);
+            for dx in [step, -step] {
+                assert_eq!(accounting.stale_base_for(at(1920. + dx), at(1920.), late), None, "{dx}");
+            }
+        }
+        let mut accounting = Accounting::default();
+        accounting.register_local(at(0.), at(1920.), 0);
+        assert_eq!(accounting.stale_base_for(at(8.), at(1920.), late), Some(at(0.)));
     }
 
     #[test]

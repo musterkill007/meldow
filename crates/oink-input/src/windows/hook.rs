@@ -2685,10 +2685,14 @@ fn account_own_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
     // State is busy, and is still passed to Windows. MOVE|DOWN has a movement
     // callback as well as a button callback; only the movement changes the base.
     if msg == WM_MOUSEMOVE && inject::own_mouse_tag(info.dwExtraInfo) {
+        let (lent, local) =
+            with_state(|st| (st.pointer_lent, matches!(st.mode, CaptureMode::Local))).unwrap_or_default();
         if info.dwExtraInfo == inject::SHAPE_REFRESH_TAG {
             super::warp::accepted_refresh(cursor_pos(), info.pt);
-        } else if with_state(|st| st.pointer_lent).unwrap_or(false) {
+        } else if lent {
             super::warp::accepted_viewer(cursor_pos(), info.pt);
+        } else if local {
+            super::warp::accepted_local(cursor_pos(), info.pt);
         } else {
             super::warp::accepted(cursor_pos(), info.pt);
         }
@@ -3720,8 +3724,8 @@ mod tests {
         st
     }
 
-    /// The injected move of a viewer, as our own hook accounts for it.
-    fn viewer_moves(st: &mut State, to: POINT) {
+    /// The injected move of a viewer or of the router, as our own hook accounts for it.
+    fn injected_move(st: &mut State, to: POINT) {
         use super::super::cursor::test_native as native;
         let own = MSLLHOOKSTRUCT {
             pt: to,
@@ -3763,7 +3767,7 @@ mod tests {
         let mut st = parked(park);
         st.lend_pointer(true);
         for x in [60, 30, 0] {
-            viewer_moves(&mut st, p(window.x - x, window.y));
+            injected_move(&mut st, p(window.x - x, window.y));
         }
         // Also back towards the places it has just come through.
         for (dx, dy) in [(3, -2), (-1, 0), (-20, 0), (-30, 0)] {
@@ -3786,6 +3790,31 @@ mod tests {
         native_park_applies(&mut st, marker);
     }
 
+    /// Windows has taken the pointer from the monitor into the picture beside it, and the
+    /// router has put it back to where the picture begins.
+    #[test]
+    fn the_own_mouse_goes_on_from_where_the_router_has_put_its_pointer() {
+        use super::super::cursor::test_native as native;
+        let _native = native::Guard::at(p(1924, 500));
+        let mut st = remote_state();
+        st.hider = native::hider();
+        st.mode = CaptureMode::Local;
+        injected_move(&mut st, p(1920, 500));
+        let info = MSLLHOOKSTRUCT {
+            pt: p(1928, 500),
+            ..Default::default()
+        };
+        let Prepared::Event {
+            event, force_swallow, ..
+        } = st.prepare_mouse(WM_MOUSEMOVE, &info, Instant::now())
+        else {
+            panic!("physical movement must be routed");
+        };
+        assert_eq!(event.event, InputEvent::PointerDelta { dx: 8., dy: 0. });
+        assert_eq!(event.cursor, Some(to_point(info.pt)));
+        assert!(!force_swallow, "the pointer must not stick at the border");
+    }
+
     #[test]
     fn a_viewer_ends_a_parking_that_is_under_way_or_has_failed() {
         use super::super::cursor::test_native as native;
@@ -3793,7 +3822,7 @@ mod tests {
         for failed in [false, true] {
             let _native = native::Guard::at(p(1870, 2156));
             let mut st = parked(park);
-            viewer_moves(&mut st, p(5200, 2900));
+            injected_move(&mut st, p(5200, 2900));
             own_step(&mut st, 1, 0);
             native::set_showing(false);
             let marker = st.cover_acknowledged(2).unwrap();
@@ -3829,7 +3858,7 @@ mod tests {
         let _native = native::Guard::at(p(1870, 2156));
         let mut st = parked(p(1920, 1080));
         st.lend_pointer(true);
-        viewer_moves(&mut st, window);
+        injected_move(&mut st, window);
         // The screens have changed, and with them the parking place.
         st.execute(Transition::Remote(park), Via::Marker);
         own_step(&mut st, 1, 0);
@@ -3853,7 +3882,7 @@ mod tests {
             let _native = native::Guard::at(p(1870, 2156));
             let mut st = parked(p(1920, 1080));
             st.lend_pointer(true);
-            viewer_moves(&mut st, p(5200, 2900));
+            injected_move(&mut st, p(5200, 2900));
             st.lend_pointer(lent);
             let marker = st.request(Transition::Local(Some(entry))).unwrap();
             assert!(matches!(st.prepare_marker(entry, marker.extra), Prepared::Pass));
