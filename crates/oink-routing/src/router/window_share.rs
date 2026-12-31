@@ -274,12 +274,15 @@ impl Router {
         self.window_share.terminal = None;
     }
     /// A viewer moves this device's pointer, from its first move until it lets
-    /// go. Keys alone do not take the pointer.
+    /// go. Keys alone do not take the pointer. A game takes relative motion,
+    /// which needs the parked pointer and passes the viewer by.
     pub fn pointer_lent(&self) -> bool {
-        self.window_share
-            .terminal
-            .as_ref()
-            .is_some_and(|terminal| terminal.position.is_some())
+        !self.game_mode().active
+            && self
+                .window_share
+                .terminal
+                .as_ref()
+                .is_some_and(|terminal| terminal.position.is_some())
     }
     fn retire_window_viewer(&mut self) {
         self.release_window_viewer_input();
@@ -1686,13 +1689,18 @@ mod tests {
             revision: 2,
             ..geometry()
         };
-        let ends: [fn(&mut Router, WindowGeometry); 6] = [
+        let ends: [fn(&mut Router, WindowGeometry); 7] = [
             |win, _| win.release_window_share(SESSION),
             |win, _| win.clear_window_share(),
             |win, _| win.set_paused(true),
             |win, _| win.detach_input(MAC),
             |win, moved| win.set_window_share_source(SESSION.into(), MAC, moved),
             |win, moved| win.set_window_share_source(independent_surface(0).session_id, MAC, moved),
+            |win, _| {
+                // The other device has the input focus, and a game begins there.
+                win.holder = MAC;
+                win.receive_game_state(MAC, win.epoch, u64::MAX, GameMode::On, false, true, None);
+            },
         ];
         for (n, end) in ends.into_iter().enumerate() {
             let mut win = router(WIN);
