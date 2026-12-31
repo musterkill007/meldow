@@ -33,6 +33,13 @@ fn point(p: POINT) -> Point {
     Point::new(f64::from(p.x), f64::from(p.y))
 }
 
+fn pixel(p: Point) -> POINT {
+    POINT {
+        x: p.x as i32,
+        y: p.y as i32,
+    }
+}
+
 /// A park may be rejected by a later LL hook. Rollback is conditional on this
 /// still being the newest registration, so reentrant/newer placements survive.
 pub(super) struct Acceptance((Registration, StaleSteps));
@@ -86,11 +93,13 @@ pub(super) fn rejected(acceptance: Acceptance) -> bool {
 }
 
 pub(super) fn sample(observed: POINT) -> POINT {
-    let p = BASE.with_borrow_mut(|base| base.base.sample(point(observed)));
-    POINT {
-        x: p.x as i32,
-        y: p.y as i32,
-    }
+    pixel(BASE.with_borrow_mut(|base| base.base.sample(point(observed))))
+}
+
+/// Where a viewer has put the pointer, unless something has moved it since.
+pub(super) fn viewer_place(observed: POINT) -> Option<POINT> {
+    BASE.with_borrow_mut(|base| base.viewer_place(point(observed)))
+        .map(pixel)
 }
 
 pub(super) fn passed(target: POINT) {
@@ -104,10 +113,7 @@ pub(super) fn stale_base_for(pt: POINT, current: POINT) -> Option<POINT> {
             point(current),
             super::hook::time_us(std::time::Instant::now()),
         )
-        .map(|p| POINT {
-            x: p.x as i32,
-            y: p.y as i32,
-        })
+        .map(pixel)
     })
 }
 

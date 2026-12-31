@@ -1516,9 +1516,9 @@ impl State {
                 self.update_raw_capture();
             }
             Transition::Local(at) => {
-                if self.pointer_lent {
-                    // It goes home from where the viewer has put it.
-                    self.park = cursor_pos();
+                if let Some(place) = super::warp::viewer_place(cursor_pos()) {
+                    // It goes home from there, not from the parking place.
+                    self.park = place;
                 }
                 self.hider.cancel_park();
                 self.raw_capture.update(false, self.park);
@@ -3824,17 +3824,21 @@ mod tests {
     fn a_pointer_that_has_not_left_the_viewers_window_is_not_home() {
         use super::super::cursor::test_native as native;
         let entry = p(3839, 900);
-        let _native = native::Guard::at(p(1870, 2156));
-        let mut st = parked(p(1920, 1080));
-        st.lend_pointer(true);
-        viewer_moves(&mut st, p(5200, 2900));
-        let marker = st.request(Transition::Local(Some(entry))).unwrap();
-        assert!(matches!(st.prepare_marker(entry, marker.extra), Prepared::Pass));
-        // Windows accepted the matching hook target, but its position never applied.
-        assert!(!st.uncover(marker.sequence));
-        st.hider.finish_show(2);
-        assert_eq!(cursor_pos(), entry);
-        assert!(!st.hider.is_hidden());
+        // The viewer can let go before the pointer is on its way home, or later.
+        for lent in [true, false] {
+            let _native = native::Guard::at(p(1870, 2156));
+            let mut st = parked(p(1920, 1080));
+            st.lend_pointer(true);
+            viewer_moves(&mut st, p(5200, 2900));
+            st.lend_pointer(lent);
+            let marker = st.request(Transition::Local(Some(entry))).unwrap();
+            assert!(matches!(st.prepare_marker(entry, marker.extra), Prepared::Pass));
+            // Windows accepted the matching hook target, but its position never applied.
+            assert!(!st.uncover(marker.sequence));
+            st.hider.finish_show(2);
+            assert_eq!(cursor_pos(), entry);
+            assert!(!st.hider.is_hidden());
+        }
     }
 
     #[test]
