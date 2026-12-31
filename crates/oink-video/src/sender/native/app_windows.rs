@@ -639,7 +639,7 @@ impl Group {
     }
 
     async fn media(&self, ready: Arc<dyn DataChannel>) -> Result<()> {
-        if !wait_connected(&self.state).await? {
+        if !wait_connected(&self.state, CONNECT_TIMEOUT).await? {
             return Ok(());
         }
         tokio::select! {

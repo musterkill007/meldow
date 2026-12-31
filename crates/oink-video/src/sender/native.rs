@@ -53,6 +53,8 @@ const MAX_ACCESS_UNIT_BYTES: usize = 4 * 1024 * 1024;
 const SIGNAL_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// The time between two connection checks, as usual for ICE.
+const CHECK_INTERVAL: Duration = Duration::from_millis(200);
 /// Measured rates are logged once per window while the sender runs.
 const RATE_WINDOW: Duration = Duration::from_secs(10);
 const FEEDBACK_WINDOW: Duration = Duration::from_secs(1);
@@ -686,8 +688,15 @@ fn media_settings() -> SettingEngine {
     // The browser receives our concrete, routed host candidate and initiates
     // authenticated checks. Learn its actual source as a peer-reflexive candidate
     // rather than trusting this dependency's incomplete A/AAAA mDNS resolver.
+    //
+    // Checks usually end after 1.4 s, but the receiver's system can keep it off
+    // the network for longer than that. Go on for as long as a session waits
+    // for its connection. The receiver answers a late check even if its own
+    // have run out.
+    let checks = CONNECT_TIMEOUT.as_millis() / CHECK_INTERVAL.as_millis();
     SettingEngineBuilder::new()
         .with_multicast_dns_mode(MulticastDnsMode::Disabled)
+        .with_ice_connection_attempts(Some(CHECK_INTERVAL), Some(checks as u16))
         .build()
 }
 
@@ -1130,7 +1139,7 @@ async fn run_media(task: MediaTask) {
         markers: &markers,
         playout_delay_id: &playout_delay_id,
     };
-    match wait_connected(&state).await {
+    match wait_connected(&state, CONNECT_TIMEOUT).await {
         Ok(true) => {
             let cursor = match cursor {
                 Some(cursor) => cursor.prepare(&state, &capture).await,
@@ -1157,9 +1166,9 @@ async fn run_media(task: MediaTask) {
     let _ = connection.close().await;
 }
 
-async fn wait_connected(state: &State) -> Result<bool> {
+async fn wait_connected(state: &State, limit: Duration) -> Result<bool> {
     let mut connection = state.connection.subscribe();
-    tokio::time::timeout(CONNECT_TIMEOUT, async {
+    tokio::time::timeout(limit, async {
         loop {
             match *connection.borrow_and_update() {
                 ConnectionState::Connected => return true,
@@ -2438,7 +2447,7 @@ mod tests {
         assert_eq!(summary, CandidateSummary::default());
     }
 
-    async fn loopback_peer() -> Result<(Arc<dyn PeerConnection>, Arc<State>)> {
+    async fn loopback_peer(settings: SettingEngine) -> Result<(Arc<dyn PeerConnection>, Arc<State>)> {
         let state = Arc::new(State {
             closed: AtomicBool::new(false),
             cursor_advertised: AtomicBool::new(false),
@@ -2451,7 +2460,7 @@ mod tests {
         });
         let connection: Arc<dyn PeerConnection> = Arc::new(
             PeerConnectionBuilder::new()
-                .with_setting_engine(media_settings())
+                .with_setting_engine(settings)
                 .with_handler(Arc::new(Handler(Arc::clone(&state))))
                 .with_udp_addrs(vec![SocketAddr::from(([127, 0, 0, 1], 0))])
                 .build()
@@ -2513,8 +2522,8 @@ mod tests {
     async fn mdns_only_answer_roundtrip(answer_delay: Duration) -> Result<()> {
         // Real loopback ICE/DTLS, without screen capture, external hosts, mDNS,
         // or any pre-signaled numeric remote candidate on the offerer.
-        let (offerer, offer_state) = loopback_peer().await?;
-        let (answerer, answer_state) = loopback_peer().await?;
+        let (offerer, offer_state) = loopback_peer(media_settings()).await?;
+        let (answerer, answer_state) = loopback_peer(media_settings()).await?;
         let result = tokio::time::timeout(Duration::from_secs(10), async {
             let _channel = offerer.create_data_channel("route-test", None).await?;
             offerer.set_local_description(offerer.create_offer(None).await?).await?;
@@ -2580,6 +2589,137 @@ mod tests {
         let _ = offerer.close().await;
         let _ = answerer.close().await;
         result.context("peer-reflexive loopback connection timed out")??;
+        Ok(())
+    }
+
+    /// A source and a receiver that reach each other only through a relay.
+    struct RelayedPeers {
+        source: Arc<dyn PeerConnection>,
+        source_state: Arc<State>,
+        receiver: Arc<dyn PeerConnection>,
+        receiver_state: Arc<State>,
+        /// The source's datagrams that the relay has dropped.
+        dropped: Arc<AtomicU64>,
+        relay: JoinHandle<()>,
+        _channel: Arc<dyn DataChannel>,
+    }
+
+    impl RelayedPeers {
+        /// The relay drops everything until `silence` is over, as if the
+        /// receiver's system did not let it into the network before.
+        async fn connect(silence: Duration) -> Result<Self> {
+            let (source, source_state) = loopback_peer(media_settings()).await?;
+            // The receiver keeps the usual number of checks.
+            let settings = SettingEngineBuilder::new()
+                .with_multicast_dns_mode(MulticastDnsMode::Disabled)
+                .build();
+            let (receiver, receiver_state) = loopback_peer(settings).await?;
+            // Each peer takes one of these sockets for the other peer.
+            let as_receiver = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
+            let as_source = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
+
+            let channel = source.create_data_channel("route-test", None).await?;
+            source.set_local_description(source.create_offer(None).await?).await?;
+            let offer = gathered(source.as_ref(), &source_state).await?;
+            let (offer, source_address) = redirected(&offer.sdp, as_source.local_addr()?)?;
+            receiver
+                .set_remote_description(RTCSessionDescription::offer(offer)?)
+                .await?;
+            receiver
+                .set_local_description(receiver.create_answer(None).await?)
+                .await?;
+            let answer = gathered(receiver.as_ref(), &receiver_state).await?;
+            let (answer, receiver_address) = redirected(&answer.sdp, as_receiver.local_addr()?)?;
+            source
+                .set_remote_description(RTCSessionDescription::answer(answer)?)
+                .await?;
+
+            let dropped = Arc::new(AtomicU64::new(0));
+            let count = Arc::clone(&dropped);
+            let opens = Instant::now() + silence;
+            let relay = tokio::spawn(async move {
+                let (mut from_source, mut from_receiver) = ([0; 2048], [0; 2048]);
+                loop {
+                    tokio::select! {
+                        Ok((size, _)) = as_receiver.recv_from(&mut from_source) => {
+                            if Instant::now() < opens {
+                                count.fetch_add(1, Ordering::Relaxed);
+                            } else {
+                                let _ = as_source.send_to(&from_source[..size], receiver_address).await;
+                            }
+                        }
+                        Ok((size, _)) = as_source.recv_from(&mut from_receiver) => {
+                            if Instant::now() >= opens {
+                                let _ = as_receiver.send_to(&from_receiver[..size], source_address).await;
+                            }
+                        }
+                        else => return,
+                    }
+                }
+            });
+            Ok(Self {
+                source,
+                source_state,
+                receiver,
+                receiver_state,
+                dropped,
+                relay,
+                _channel: channel,
+            })
+        }
+
+        async fn close(self) {
+            let _ = self.source.close().await;
+            let _ = self.receiver.close().await;
+            self.relay.abort();
+        }
+    }
+
+    /// Puts `address` in place of the one a description offers, and returns that one.
+    fn redirected(sdp: &str, address: SocketAddr) -> Result<(String, SocketAddr)> {
+        let (ip, port) = (address.ip().to_string(), address.port().to_string());
+        let mut offered = None;
+        let mut description = String::new();
+        for line in sdp.lines() {
+            let mut fields: Vec<&str> = line.split_whitespace().collect();
+            if line.starts_with("a=candidate:") && fields.len() >= 8 {
+                offered = Some(SocketAddr::new(fields[4].parse()?, fields[5].parse()?));
+                fields[4] = &ip;
+                fields[5] = &port;
+                description.push_str(&fields.join(" "));
+            } else {
+                description.push_str(line);
+            }
+            description.push_str("\r\n");
+        }
+        Ok((description, offered.context("the test description has no candidate")?))
+    }
+
+    #[tokio::test]
+    async fn a_receiver_that_reaches_the_network_late_still_connects() -> Result<()> {
+        // The receiver's own checks are over after 1.4 s.
+        let peers = RelayedPeers::connect(Duration::from_secs(3)).await?;
+        let result = tokio::time::timeout(Duration::from_secs(15), async {
+            tokio::try_join!(
+                wait_connected(&peers.source_state),
+                wait_connected(&peers.receiver_state)
+            )
+        })
+        .await;
+        peers.close().await;
+        result.context("the source gave up before the receiver reached the network")??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_receiver_that_never_answers_ends_the_wait_in_time() -> Result<()> {
+        let peers = RelayedPeers::connect(Duration::from_secs(60)).await?;
+        let result = super::wait_connected(&peers.source_state, Duration::from_secs(3)).await;
+        let checks = peers.dropped.load(Ordering::Relaxed);
+        peers.close().await;
+        let error = result.expect_err("nothing answers the source");
+        assert_eq!(error.to_string(), "window video connection timed out");
+        assert!(checks > 8, "the source gave up before its time, after {checks} checks");
         Ok(())
     }
 
