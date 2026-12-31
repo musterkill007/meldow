@@ -942,6 +942,24 @@ impl Router {
             self.release_key_ref(mapped);
         }
     }
+    /// A modifier that goes down and up with nothing in between has a meaning of its own: it
+    /// opens a menu, switches the language of an input method or starts a dictation. The
+    /// person has not let go of this one. It was for something on the viewer's computer.
+    fn mask_lone_modifiers(&mut self) {
+        let control = [KeyCode::LEFT_CTRL, KeyCode::RIGHT_CTRL];
+        if self.cfg.os == Os::Windows {
+            self.inject_menu_mask();
+        } else if !control.iter().any(|key| self.key_refs.contains_key(key)) {
+            // A Mac knows no key without a meaning. A Control that comes and goes
+            // while another modifier is down has none.
+            for pressed in [true, false] {
+                self.out.push(Output::Inject(InjectEvent::Key {
+                    code: KeyCode::LEFT_CTRL,
+                    pressed,
+                }));
+            }
+        }
+    }
     fn release_window_terminal_input(&mut self) {
         let Some(terminal) = &mut self.window_share.terminal else {
             return;
@@ -954,6 +972,9 @@ impl Router {
         let (scrolling, momentum) = terminal.scrolling.drain().fold((false, false), |(f, m), (_, state)| {
             (f || state.fingers || state.pending_momentum, m || state.momentum)
         });
+        if !keys.is_empty() && keys.iter().all(|key| key.is_modifier()) {
+            self.mask_lone_modifiers();
+        }
         for key in keys {
             self.release_key_ref(key);
         }
@@ -2070,18 +2091,11 @@ mod tests {
                 }
             }
             let mapped = windows.map_key(MAC, command);
+            let mask = KeyCode::MENU_MASK;
             assert_eq!(
                 windows.out,
-                vec![
-                    Output::Inject(InjectEvent::Key {
-                        code: mapped,
-                        pressed: true
-                    }),
-                    Output::Inject(InjectEvent::Key {
-                        code: mapped,
-                        pressed: false
-                    }),
-                ]
+                [(mapped, true), (mask, true), (mask, false), (mapped, false)]
+                    .map(|(code, pressed)| Output::Inject(InjectEvent::Key { code, pressed }))
             );
             assert_eq!(local_keys, [(command, true), (tab, true)]);
             assert!(windows.key_refs.is_empty());
@@ -2110,6 +2124,50 @@ mod tests {
             assert!(mac.keys.is_empty());
             assert!(mac.key_refs.is_empty());
             assert!(mac.window_share.key_debt.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_modifier_that_the_person_still_holds_does_not_come_up_alone() {
+        let (alt, letter) = (KeyCode::LEFT_ALT, KeyCode::keyboard(4));
+        for (device, peer, mask) in [(MAC, WIN, KeyCode::LEFT_CTRL), (WIN, MAC, KeyCode::MENU_MASK)] {
+            let mut source = router(device);
+            source.set_window_share_source(SESSION.into(), peer, geometry());
+            let mut sequence = 0;
+            // What comes up when the viewer lets go after these keys.
+            let mut lifted = |keys: &[(KeyCode, bool)]| {
+                let keys = keys
+                    .iter()
+                    .map(|&(code, pressed)| WindowInputEvent::Key { code, pressed });
+                for event in keys.chain([WindowInputEvent::Release]) {
+                    source.out.clear();
+                    sequence += 1;
+                    source.window_share_input(WindowInput {
+                        session_id: SESSION.into(),
+                        sequence,
+                        origin: boot(peer),
+                        geometry_revision: 1,
+                        event,
+                    });
+                }
+                let mut lifted = Vec::new();
+                for output in &source.out {
+                    if let Output::Inject(InjectEvent::Key { code, pressed }) = output {
+                        lifted.push((*code, *pressed));
+                    }
+                }
+                lifted
+            };
+            assert_eq!(lifted(&[(alt, true)]), [(mask, true), (mask, false), (alt, false)]);
+            // The person has let go of it, or a key that is not a modifier is down with it.
+            assert!(lifted(&[(alt, true), (alt, false)]).is_empty());
+            let mut both = lifted(&[(alt, true), (letter, true)]);
+            both.sort();
+            assert_eq!(both, [(letter, false), (alt, false)]);
+            // This one is Control at the source. A Mac has nothing to put into it.
+            let control = lifted(&[(KeyCode::LEFT_GUI, true)]);
+            assert_eq!(control.last(), Some(&(KeyCode::LEFT_CTRL, false)));
+            assert_eq!(control.len(), if device == MAC { 1 } else { 3 });
         }
     }
 
