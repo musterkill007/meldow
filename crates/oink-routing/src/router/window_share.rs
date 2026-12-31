@@ -485,11 +485,13 @@ impl Router {
         let owed = key.is_some_and(|key| self.window_share.key_debt.contains(&key));
         // The keyboard belongs to the picture that has the focus, wherever the
         // pointer is. Only a key that comes while a button is down elsewhere
-        // belongs to that drag or click.
+        // belongs to that drag or click. The source refuses the keys of a third
+        // computer, so they take their ordinary way.
         let elsewhere = !self.buttons.is_empty() || !self.button_refs.is_empty();
+        let local = origin == self.me();
         let viewer = self.window_share.viewer.as_ref().filter(|_| ready);
         let capture = viewer.is_some_and(|v| match key {
-            Some(_) => owed || !elsewhere,
+            Some(_) => owed || (!elsewhere && (local || origin == v.peer)),
             None => v.active,
         });
         let sequence_owner = match &event {
@@ -1499,6 +1501,18 @@ mod tests {
             });
             assert_eq!(forwarded.count(), 2);
             assert!(sent(&mut viewer).is_empty());
+        }
+    }
+    #[test]
+    fn the_keyboard_of_a_third_computer_does_not_type_into_the_picture() {
+        let code = KeyCode::keyboard(4);
+        let mut win = viewer();
+        win.attach_input(boot(SECOND_MAC), [3; 16], true, false, FeelProfile::default(), 1);
+        win.out.clear();
+        for pressed in [true, false] {
+            win.input_message(SECOND_MAC, Message::Input(InputMsg::Key { code, pressed }), 2);
+            assert!(win.out.contains(&Output::Inject(InjectEvent::Key { code, pressed })));
+            assert!(sent(&mut win).is_empty());
         }
     }
     #[test]
