@@ -80,3 +80,9 @@ for _ in {1..25}; do
   sleep 1
 done
 python3 -u "$here/drive.py"
+
+# This second peer sends the same prerecorded pictures as the Rust desktop
+# trial. No codec or HTTP endpoint is supplied by the test page.
+python3 -m pip install --disable-pip-version-check --quiet --no-cache-dir \
+  --only-binary=:all: --target "$scratch/peer" 'aiortc==1.14.0' 'av==16.1.0' 'aiohttp==3.13.5'
+PYTHONPATH="$scratch/peer" python3 -Bu "$here/h264.py"

@@ -72,7 +72,7 @@ async function connect() {
       const { pathname } = new URL(params.response.url);
       if (pathname === '/') metrics.page = params.response.status;
       if (pathname === '/phone.js') metrics.script = params.response.status;
-      if (pathname === '/offer') metrics.offer = params.response.status;
+      if (pathname === '/offer' && !metrics.offer) metrics.offer = params.response.status;
       if (pathname === '/answer') metrics.answer = params.response.status;
     }
     if (method === 'Network.requestWillBeSent' && params.request.url.endsWith('/answer')) {
