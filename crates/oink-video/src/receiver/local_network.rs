@@ -1,10 +1,15 @@
-//! macOS asks the person before a program may reach the local network and
-//! keeps the answer per bundle. The interface that receives the picture is a
-//! bundle of its own, so it is asked the first time an extended display is
-//! shown on this Mac. Until the person allows it, every datagram to the source
-//! fails with `EHOSTUNREACH`. ICE gives up after 1.6 s of that, long before
-//! anyone has read the alert, and a session has only one answer. The receiver
-//! therefore holds its answer back until a datagram to the source leaves.
+//! macOS asks the person before a program may reach the local network. The
+//! interface that receives the picture is a program of its own, so it is asked
+//! the first time this Mac shows another computer's picture. Until the person
+//! allows it, every datagram to the source fails with `EHOSTUNREACH`. The
+//! receiver's own connection checks run out within two seconds of that, long
+//! before anyone has read the alert, and a session has only one answer. The
+//! receiver therefore holds its answer back until a datagram to the source
+//! leaves.
+//!
+//! The datagram comes from a socket that is not connected, as the connection's
+//! own do. macOS closes a connected one when it refuses it. Its send then fails
+//! with another error, which this wait would take for access.
 
 use std::fmt;
 
@@ -50,9 +55,7 @@ mod access {
     /// A new socket for each try, in case macOS keeps a refusal with the socket.
     fn probe(bind: SocketAddr, mut source: SocketAddr) -> io::Result<()> {
         source.set_port(PROBE_PORT);
-        let socket = UdpSocket::bind(bind)?;
-        socket.connect(source)?;
-        socket.send(&[0]).map(drop)
+        UdpSocket::bind(bind)?.send_to(&[0], source).map(drop)
     }
 
     async fn wait_until_sent(
