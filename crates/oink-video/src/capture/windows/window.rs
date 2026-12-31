@@ -464,6 +464,10 @@ pub(super) fn over(window: &WindowInfo) -> Option<(Part, Over<HWND>)> {
     let monitor = Monitor::of(hwnd).filter(|monitor| placement::contains(monitor.bounds, shared))?;
     let in_front = above(hwnd)?.into_iter().filter_map(|front| {
         let frame = seen(front).filter(|frame| placement::touch(*frame, shared))?;
+        // `oink-input` keeps it over the pointer while its mouse is away. Nobody can see it.
+        if class(front) == "MeldowCursorCover" {
+            return None;
+        }
         in_front_of(front, frame, hwnd, window)
     });
     let over = placement::over(shared, in_front);
@@ -891,15 +895,18 @@ pub fn restore_window(window: &WindowInfo, frame: WindowRect) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_window::{TITLE, TestWindow, desktop, note, show};
+    use super::super::test_window::{CLASS, TITLE, TestWindow, desktop, note, show, show_as};
     use super::*;
     use oink_vdisplay::window::application;
-    use windows::Win32::UI::{
-        Input::KeyboardAndMouse::SetActiveWindow,
-        WindowsAndMessaging::{
-            DestroyWindow, SW_HIDE, SW_SHOWMINNOACTIVE, WINDOW_EX_STYLE, WS_DISABLED, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    use windows::{
+        Win32::UI::{
+            Input::KeyboardAndMouse::SetActiveWindow,
+            WindowsAndMessaging::{
+                DestroyWindow, SW_HIDE, SW_SHOWMINNOACTIVE, WINDOW_EX_STYLE, WS_DISABLED, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+            },
         },
+        core::w,
     };
 
     /// The monitor under the test's window stands in for the extended display.
@@ -1042,6 +1049,29 @@ mod tests {
         assert!(wait(MOVE, || takes(560., 300.)));
         // Outside of it.
         assert!(!takes(470., 230.));
+        note(&format!("RAN: {NAME}"));
+    }
+
+    #[test]
+    fn the_cover_of_the_own_pointer_is_not_something_open_over_the_window() {
+        const NAME: &str = "the cover of the own pointer";
+        if !desktop(NAME) {
+            return;
+        }
+        let _dpi = Dpi::enter().unwrap();
+        let popup = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let hwnd = show(WS_EX_TOPMOST, WS_POPUP, (80, 480, 240, 180), None);
+        let window = describe(hwnd, std::process::id(), String::new()).expect("a live window");
+        let found = [CLASS, w!("MeldowCursorCover")].map(|class| {
+            let front = show_as(class, popup, WS_POPUP, (40, 440, 200, 120), None);
+            let found = over(&window).map(|(_, over)| over);
+            // SAFETY: a window of this thread.
+            let _ = unsafe { DestroyWindow(front) };
+            found
+        });
+        // SAFETY: a window of this thread.
+        let _ = unsafe { DestroyWindow(hwnd) };
+        assert_eq!(found, [Some(Over::Something), Some(Over::Nothing)]);
         note(&format!("RAN: {NAME}"));
     }
 

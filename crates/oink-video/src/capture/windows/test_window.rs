@@ -1,11 +1,7 @@
 //! Real windows of the test process, which never take the foreground.
 use super::duplication::{DesktopState, Dpi, desktop_state};
 use oink_foundation::window_share::{WindowInfo, WindowRect};
-use std::{
-    io::Write,
-    sync::{OnceLock, mpsc},
-    thread::JoinHandle,
-};
+use std::{io::Write, sync::mpsc, thread::JoinHandle};
 use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM},
@@ -20,7 +16,7 @@ use windows::{
 };
 
 pub(super) const TITLE: &str = "Meldow window test";
-const CLASS: PCWSTR = w!("MeldowWindowTest");
+pub(super) const CLASS: PCWSTR = w!("MeldowWindowTest");
 
 /// The test runner hides what a passing test prints, but not this.
 pub(super) fn note(text: &str) {
@@ -60,21 +56,29 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
 
 /// A window of the calling thread, shown without being activated.
 pub(super) fn show(ex: WINDOW_EX_STYLE, style: WINDOW_STYLE, area: (i32, i32, i32, i32), owner: Option<HWND>) -> HWND {
-    static REGISTERED: OnceLock<()> = OnceLock::new();
-    REGISTERED.get_or_init(|| {
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(procedure),
-            lpszClassName: CLASS,
-            ..Default::default()
-        };
-        // SAFETY: the class name and the procedure are static.
-        assert_ne!(unsafe { RegisterClassW(&class) }, 0);
-    });
+    show_as(CLASS, ex, style, area, owner)
+}
+
+/// The same under another class name, by which this program knows a window.
+pub(super) fn show_as(
+    class: PCWSTR,
+    ex: WINDOW_EX_STYLE,
+    style: WINDOW_STYLE,
+    area: (i32, i32, i32, i32),
+    owner: Option<HWND>,
+) -> HWND {
+    let definition = WNDCLASSW {
+        lpfnWndProc: Some(procedure),
+        lpszClassName: class,
+        ..Default::default()
+    };
     let (x, y, width, height) = area;
     let title = HSTRING::from(TITLE);
-    // SAFETY: a plain window of the registered class.
+    // SAFETY: a plain window. The class name and the procedure are static. Only the first
+    // registration of a class succeeds.
     unsafe {
-        let hwnd = CreateWindowExW(ex, CLASS, &title, style, x, y, width, height, owner, None, None, None)
+        RegisterClassW(&definition);
+        let hwnd = CreateWindowExW(ex, class, &title, style, x, y, width, height, owner, None, None, None)
             .expect("test window");
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         hwnd
