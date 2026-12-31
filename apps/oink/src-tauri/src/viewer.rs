@@ -155,7 +155,8 @@ fn after(away: &mut Option<Away>, report: Report) -> Option<Next> {
         (Some(Away::Leaving), Report::Exited) => (*away, Some(Next::PutAway)),
         (_, Report::Exited) => (None, Some(Next::TellPage(false))),
         (Some(Away::Leaving), Report::PutAway) => (Some(Away::Gone { reported: false }), None),
-        (Some(Away::Gone { .. }), Report::Stowed) => (Some(Away::Gone { reported: true }), None),
+        // The keyboard may come to it once more before macOS says so.
+        (Some(Away::Gone { .. } | Away::Returning), Report::Stowed) => (Some(Away::Gone { reported: true }), None),
         // A window may get the keyboard before it is out of the Dock, and macOS
         // may refuse full screen until it is. That return has its own report.
         (Some(Away::Gone { .. }), Report::Back) | (Some(Away::Gone { reported: false }), Report::Key) => {
@@ -2163,6 +2164,17 @@ pub(crate) mod tests {
         assert_eq!(follows[2..4], [Some(Next::FullScreen), Some(Next::TellPage(true))]);
         // The next way out is the person's own. The window stays in sight.
         assert_eq!((follows[4], away), (Some(Next::TellPage(false)), None));
+    }
+
+    #[test]
+    fn a_viewer_that_macos_reports_late_as_put_away_returns_to_full_screen_as_well() {
+        use Report::*;
+        let (follows, away) = minimized(&[Exited, PutAway, Key, Stowed]);
+        assert_eq!(follows[2..], [Some(Next::FullScreen), None]);
+        assert_eq!(away, Some(Away::Gone { reported: true }));
+        let (follows, away) = minimized(&[Exited, PutAway, Key, Stowed, Back, Entered]);
+        assert_eq!(follows[4..], [Some(Next::FullScreen), Some(Next::TellPage(true))]);
+        assert_eq!(away, None);
     }
 
     #[test]
