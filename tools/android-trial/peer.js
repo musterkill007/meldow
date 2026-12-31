@@ -67,8 +67,6 @@
     check(number < 2 && !stopped, 'unexpected_connection');
     stats.step = 'transport';
     const pc = new RTCPeerConnection({ iceServers: [] });
-    const receiver = window.RTCRtpReceiver?.getCapabilities?.('video');
-    if (receiver) stats.h264 = Number(receiver.codecs.some(c => c.mimeType === 'video/H264'));
     stats.step = 'channel';
     const dc = pc.createDataChannel('meldow-phone');
     stats.step = 'draw';
@@ -76,10 +74,28 @@
     stats.step = 'canvas';
     const stream = source.captureStream(12);
     const track = stream.getVideoTracks()[0];
-    // Let the installed WebView negotiate its supported codecs. The Android
-    // reports use getStats(), never an assumed desktop codec.
     stats.step = 'video';
     const sender = pc.addTrack(track, stream);
+    // Prefer the desktop profile when this Android image can both encode and
+    // decode it. Some AVDs can decode H.264 but have only a VP8 encoder.
+    const sendCodecs = window.RTCRtpSender?.getCapabilities?.('video')?.codecs || [];
+    const recvCodecs = window.RTCRtpReceiver?.getCapabilities?.('video')?.codecs || [];
+    const h264 = c => c.mimeType.toLowerCase() === 'video/h264';
+    const desktop = c => h264(c) && /(?:^|;)\s*packetization-mode=1(?:;|$)/i.test(c.sdpFmtpLine)
+      && /(?:^|;)\s*profile-level-id=42e01f(?:;|$)/i.test(c.sdpFmtpLine);
+    const priority = c => desktop(c) ? 0 : h264(c) ? 1 : 2;
+    const tr = pc.getTransceivers().find(t => t.sender === sender);
+    stats.h264 = Number(recvCodecs.some(h264));
+    stats.h264Sender = Number(sendCodecs.some(h264));
+    stats.desktopProfile = Number(sendCodecs.some(desktop) && recvCodecs.some(desktop));
+    if (stats.h264 && stats.h264Sender && tr?.setCodecPreferences) {
+      try {
+        tr.setCodecPreferences([...sendCodecs].sort((a, b) => priority(a) - priority(b)));
+        stats.preference = 'h264';
+      } catch (error) {
+        stats.preference = error.name;
+      }
+    }
     const timer = setInterval(draw, 90);
     const send = message => dc.send(JSON.stringify(message));
     let authorized = false;
