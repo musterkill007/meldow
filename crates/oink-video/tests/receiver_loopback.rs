@@ -9,9 +9,11 @@ use oink_video::capture::EncodedFrame;
 use oink_video::cursor::{CursorBitmap, CursorSample};
 use oink_video::receiver::{CursorCallback, ErrorCallback, FrameCallback, ReceivedFrame, Receiver};
 use oink_video::sender::EncodedInput;
-use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::net::UdpSocket;
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/extended-display-640x360.h264");
 const FRAME: Duration = Duration::from_micros(16_667);
@@ -74,14 +76,16 @@ struct Link {
 }
 
 async fn connect() -> Result<Link> {
-    connect_with_cursor(None, None).await
+    connect_with_cursor(None, None, None).await
 }
 
 type SampleCursor = Box<dyn FnMut(WindowGeometry) -> Option<CursorSample> + Send>;
 
+/// A network between the two ends delivers nothing while `still` is set.
 async fn connect_with_cursor(
     sample_cursor: Option<SampleCursor>,
     receive_cursor: Option<CursorCallback>,
+    still: Option<Arc<AtomicBool>>,
 ) -> Result<Link> {
     let errors = Arc::new(Mutex::new(Vec::new()));
     let received = Arc::new(Mutex::new(Vec::new()));
@@ -91,13 +95,17 @@ async fn connect_with_cursor(
         Some(sample) => Sender::from_encoded_with_cursor(geometry(), sample, Arc::new(|_| {}), on_error).await?,
         None => Sender::from_encoded(Arc::new(|_| {}), on_error).await?,
     };
-    let offer = sender.offer().await?;
+    let mut offer = sender.offer().await?;
+    let source = match &still {
+        Some(_) => Some(stand_in(&mut offer).await?),
+        None => None,
+    };
     let frames = Arc::clone(&received);
     let receiver_errors = Arc::clone(&errors);
     let on_frame: FrameCallback = Arc::new(move |frame| frames.lock().unwrap().push(frame));
     let on_error: ErrorCallback =
         Arc::new(move |error| receiver_errors.lock().unwrap().push(format!("receiver: {error}")));
-    let (receiver, answer) = match receive_cursor {
+    let (receiver, mut answer) = match receive_cursor {
         Some(on_cursor) => Receiver::answer_with_cursor(&offer, on_frame, on_error, on_cursor).await?,
         None => Receiver::answer(&offer, on_frame, on_error).await?,
     };
@@ -105,6 +113,9 @@ async fn connect_with_cursor(
         answer.contains("profile-level-id=42e0"),
         "the answer keeps constrained baseline: {answer}"
     );
+    if let (Some(still), Some(source)) = (still, source) {
+        tokio::spawn(carry(source, stand_in(&mut answer).await?, still));
+    }
     sender.answer(answer).await?;
     Ok(Link {
         sender,
@@ -114,6 +125,33 @@ async fn connect_with_cursor(
         errors,
         pushed: Default::default(),
     })
+}
+
+/// Offers a socket of its own in place of the end that `sdp` describes. Returns both addresses.
+async fn stand_in(sdp: &mut String) -> Result<(UdpSocket, SocketAddr)> {
+    let socket = UdpSocket::bind("127.0.0.1:0").await?;
+    let candidate = sdp.lines().find(|line| line.starts_with("a=candidate:"));
+    let fields: Vec<&str> = candidate.context("no address")?.split_whitespace().collect();
+    let (address, port) = (fields[4], fields[5]);
+    let end = SocketAddr::new(address.parse()?, port.parse()?);
+    let here = format!(" {address} {} typ", socket.local_addr()?.port());
+    *sdp = sdp.replace(&format!(" {address} {port} typ"), &here);
+    Ok((socket, end))
+}
+
+async fn carry(source: (UdpSocket, SocketAddr), receiver: (UdpSocket, SocketAddr), still: Arc<AtomicBool>) {
+    let (mut sent, mut answered) = ([0; 2048], [0; 2048]);
+    loop {
+        // Each end sends to the socket that stands in for the other one.
+        let (socket, end, data) = tokio::select! {
+            Ok((size, _)) = receiver.0.recv_from(&mut sent) => (&source.0, receiver.1, &sent[..size]),
+            Ok((size, _)) = source.0.recv_from(&mut answered) => (&receiver.0, source.1, &answered[..size]),
+            else => continue,
+        };
+        if !still.load(Ordering::Relaxed) {
+            let _ = socket.send_to(data, end).await;
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -141,6 +179,7 @@ async fn cursor_moves_without_sending_any_video_frames() -> Result<()> {
         Some(Arc::new(move |sample| {
             updates.send_replace(sample);
         })),
+        None,
     )
     .await?;
     tokio::time::timeout(Duration::from_secs(3), async {
@@ -180,6 +219,7 @@ async fn receiver_without_cursor_support_still_gets_video() -> Result<()> {
             Some(CursorSample::Hidden)
         })),
         None,
+        None,
     )
     .await?;
     link.play(&fixture_frames(), Duration::from_secs(4), |link| link.count() >= 5)
@@ -189,6 +229,51 @@ async fn receiver_without_cursor_support_still_gets_video() -> Result<()> {
         sampled.load(Ordering::Relaxed) == 0,
         "capture stays embedded without a renderer ACK"
     );
+    link.close().await
+}
+
+/// A film runs on while the network stands still, so more packets are lost in a row than a receiver
+/// can count.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_picture_goes_on_after_the_network_has_stood_still() -> Result<()> {
+    let still = Arc::new(AtomicBool::new(false));
+    let link = connect_with_cursor(None, None, Some(Arc::clone(&still))).await?;
+    let frames = fixture_frames();
+    link.play(&frames, Duration::from_secs(5), |link| link.count() >= 30)
+        .await;
+
+    // One small NAL unit fills a packet, and every picture stands for itself.
+    let mut picture = Vec::new();
+    for index in 0..400_u16 {
+        picture.extend([0, 0, 0, 1, 0x06, 5, 18]);
+        picture.extend([0x55; 16]);
+        picture.extend(index.to_be_bytes().map(|byte| byte | 0x80));
+        picture.push(0x80);
+    }
+    picture.extend_from_slice(&frames[0]);
+    still.store(true, Ordering::Relaxed);
+    let (began, before) = (Instant::now(), link.sender.counters().packets);
+    let (mut packets, mut rested) = (before, began);
+    // Longer than the library takes to notice the interruption.
+    while began.elapsed() < Duration::from_secs(8) || rested.elapsed() < Duration::from_secs(1) {
+        ensure!(began.elapsed() < Duration::from_secs(20), "the source never stops");
+        link.play(std::slice::from_ref(&picture), FRAME * 6, |_| false).await;
+        let now = link.sender.counters().packets;
+        if now != packets {
+            (packets, rested) = (now, Instant::now());
+        }
+    }
+    let lost = packets - before;
+    ensure!((0x5000..0x8000).contains(&lost), "{lost} packets lost in a row");
+
+    let count = link.count();
+    still.store(false, Ordering::Relaxed);
+    let back = Instant::now();
+    link.pushed.store(0, Ordering::Relaxed);
+    link.play(&frames, Duration::from_secs(5), |link| link.count() >= count + 30)
+        .await;
+    ensure!(link.count() >= count + 30, "the picture does not go on");
+    eprintln!("lost {lost} packets; 30 pictures after {:?}", back.elapsed());
     link.close().await
 }
 

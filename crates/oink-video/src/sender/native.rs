@@ -50,8 +50,12 @@ const PLAYOUT_DELAY_URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/pl
 /// every 300 frames.
 const PLAYOUT_DELAY_NONE: [u8; 3] = [0, 0, 0];
 const MAX_ACCESS_UNIT_BYTES: usize = 4 * 1024 * 1024;
+/// So many packets may leave without a report of the receiver, which comes every second. When more
+/// than 32767 in a row are lost it loses count and can never decrypt the stream again.
+const UNREPORTED_PACKETS: u64 = 24 * 1024;
 const SIGNAL_TIMEOUT: Duration = Duration::from_secs(10);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+/// While the network stands still the socket may take nothing. The connection itself gives up earlier.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// The time between two connection checks, as usual for ICE.
 const CHECK_INTERVAL: Duration = Duration::from_millis(200);
@@ -88,7 +92,8 @@ struct State {
     closed: AtomicBool,
     cursor_advertised: AtomicBool,
     connection: watch::Sender<ConnectionState>,
-    /// Only independent windows can resume their individual streams.
+    /// Only for a window group, which has a limit of its own. An extended display lasts until the
+    /// library gives up, 25 s after it noticed the interruption.
     interrupted_at: Option<watch::Sender<Option<tokio::time::Instant>>>,
     gathering: watch::Sender<bool>,
     on_error: ErrorCallback,
@@ -176,8 +181,6 @@ impl PeerConnectionEventHandler for Handler {
                         *at = Some(tokio::time::Instant::now());
                         true
                     });
-                } else {
-                    self.0.fail("window video connection was interrupted");
                 }
             }
             RTCPeerConnectionState::Failed => {
@@ -1295,6 +1298,14 @@ async fn send_frames(media: Media<'_>) -> Result<()> {
             event = track.poll() => handle_feedback(event, frames)?,
             _ = std::future::ready(()) => {}
         }
+        if frames.unreported() >= UNREPORTED_PACKETS {
+            tokio::select! {
+                _ = state.closed() => return Ok(()),
+                event = track.poll() => handle_feedback(event, frames)?,
+            }
+            frames.recover();
+            continue;
+        }
         if frames.take_keyframe_request()
             && let Some(capture) = lock(capture).as_ref()
         {
@@ -1314,10 +1325,12 @@ async fn send_frames(media: Media<'_>) -> Result<()> {
 
 fn handle_feedback(event: Option<TrackLocalEvent>, frames: &FrameQueue) -> Result<()> {
     match event {
-        Some(TrackLocalEvent::OnRtcpPacket(packets))
-            if packets.iter().any(|packet| is_keyframe_request(packet.as_ref())) =>
-        {
-            frames.on_keyframe_request();
+        Some(TrackLocalEvent::OnRtcpPacket(packets)) => {
+            let sent = frames.packets.load(Ordering::Relaxed);
+            frames.reported.store(sent, Ordering::Relaxed);
+            if packets.iter().any(|packet| is_keyframe_request(packet.as_ref())) {
+                frames.on_keyframe_request();
+            }
         }
         Some(_) => {}
         None => bail!("window video track ended"),
@@ -1435,6 +1448,8 @@ struct FrameQueue {
     sent: AtomicU64,
     sent_bytes: AtomicU64,
     packets: AtomicU64,
+    /// `packets` when the receiver was last heard.
+    reported: AtomicU64,
     repairs: AtomicU64,
     sent_keyframes: AtomicU64,
     overflows: AtomicU64,
@@ -1535,6 +1550,11 @@ impl FrameQueue {
 
     fn pop(&self) -> Option<QueuedFrame> {
         lock(&self.state).frames.pop_front()
+    }
+
+    /// How many packets have left since the receiver was last heard.
+    fn unreported(&self) -> u64 {
+        self.packets.load(Ordering::Relaxed) - self.reported.load(Ordering::Relaxed)
     }
 
     fn take_keyframe_request(&self) -> bool {
@@ -2490,6 +2510,24 @@ mod tests {
             }
             changed.changed().await?;
         }
+    }
+
+    #[tokio::test]
+    async fn a_display_waits_while_the_library_still_looks_for_its_viewer() -> Result<()> {
+        let (connection, state) = loopback_peer(media_settings()).await?;
+        let handler = Handler(Arc::clone(&state));
+        for (now, open) in [
+            (RTCPeerConnectionState::Connected, true),
+            (RTCPeerConnectionState::Disconnected, true),
+            (RTCPeerConnectionState::Connected, true),
+            (RTCPeerConnectionState::Disconnected, true),
+            (RTCPeerConnectionState::Failed, false),
+        ] {
+            handler.on_connection_state_change(now).await;
+            assert_eq!(state.check_open().is_ok(), open, "{now:?}");
+        }
+        let _ = connection.close().await;
+        Ok(())
     }
 
     #[tokio::test]

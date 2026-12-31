@@ -134,6 +134,7 @@ impl PeerConnectionEventHandler for Handler {
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
         tracing::info!(?state, "window video receiver connection state");
         match state {
+            // An extended display lasts until the library gives up. Its next packet shows what is missing.
             RTCPeerConnectionState::Disconnected if self.0.slots.len() > 1 => {
                 // A brief route change is not a closed peer. Retain all current
                 // pictures while ICE checks the existing authenticated route.
@@ -158,7 +159,7 @@ impl PeerConnectionEventHandler for Handler {
                     slot.keyframe_wanted.notify_one();
                 }
             }
-            RTCPeerConnectionState::Disconnected | RTCPeerConnectionState::Failed => {
+            RTCPeerConnectionState::Failed => {
                 self.0.fail("window video connection was interrupted");
             }
             RTCPeerConnectionState::Closed => self.0.fail("window video connection closed"),
@@ -748,6 +749,36 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_display_waits_while_the_library_still_looks_for_its_source() {
+        let failures = Arc::new(Mutex::new(Vec::new()));
+        let reported = Arc::clone(&failures);
+        let state = Arc::new(State {
+            closed: AtomicBool::new(false),
+            stopping: Notify::new(),
+            gathering: watch::channel(false).0,
+            slots: vec![Arc::new(Slot::new(Target::Display(Arc::new(|_| {}))))],
+            on_error: Arc::new(move |error| lock(&reported).push(error)),
+            on_cursor: None,
+            playback_pressure: watch::channel(false).0,
+            recovery: Mutex::default(),
+            ended_track: Notify::new(),
+            channel_reader: Mutex::new(None),
+        });
+        let handler = Handler(Arc::clone(&state));
+        for (now, ended) in [
+            (RTCPeerConnectionState::Connected, false),
+            (RTCPeerConnectionState::Disconnected, false),
+            (RTCPeerConnectionState::Connected, false),
+            (RTCPeerConnectionState::Disconnected, false),
+            (RTCPeerConnectionState::Failed, true),
+        ] {
+            handler.on_connection_state_change(now).await;
+            assert_eq!(state.closed.load(Ordering::Acquire), ended, "{now:?}");
+        }
+        assert_eq!(*lock(&failures), ["window video connection was interrupted"]);
+    }
 
     #[test]
     fn srtp_accepts_a_late_repair_once_across_sequence_wrap() {
