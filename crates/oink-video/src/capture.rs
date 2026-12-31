@@ -1493,7 +1493,7 @@ mod tests {
             assert_eq!(action(status, true, false, true), hold);
             assert_eq!(action(status, true, true, true), hold);
             assert_eq!(action(status, true, true, false), cache);
-            assert_eq!(action(status, false, true, false), skip);
+            assert_eq!(action(status, false, true, false), cache);
             assert_eq!(action(status, true, false, false), submit);
         }
         for window in [true, false] {

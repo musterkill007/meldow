@@ -1745,7 +1745,7 @@ enum {
     OinkSkipSample,
     OinkClearPicture,
     OinkHoldWindow,
-    OinkCacheWindow,
+    OinkCachePicture,
     OinkUsePicture,
 };
 
@@ -1762,8 +1762,7 @@ uint32_t oink_video_sample_action(int32_t status, bool window, bool configuring,
         case SCFrameStatusStarted:
         case SCFrameStatusComplete:
             if (window && emptyContent) return OinkHoldWindow;
-            if (configuring) return window ? OinkCacheWindow : OinkSkipSample;
-            return OinkUsePicture;
+            return configuring ? OinkCachePicture : OinkUsePicture;
         default:
             return OinkSkipSample;
     }
@@ -1995,9 +1994,10 @@ static NSHashTable<OinkDisplayCapture *> *window_captures(void) {
     self.fresh = YES;
     self.waited = NO;
     atomic_fetch_add(&screenFrames, 1);
-    // A static window's only new-size frame may precede the configuration
-    // completion. Keep it, but publish nothing until the update succeeds.
-    if (action == OinkCacheWindow || atomic_load(&switching)) return;
+    // The only new frame of a static window or screen may precede the
+    // configuration completion. Keep it, but publish nothing until the
+    // update succeeds.
+    if (action == OinkCachePicture || atomic_load(&switching)) return;
     // Encode now: waiting for the next timer tick would add up to one frame of
     // latency and, with two independent 60 Hz clocks, duplicate or skip frames.
     [self encodeLatest];
@@ -2010,7 +2010,7 @@ static NSHashTable<OinkDisplayCapture *> *window_captures(void) {
     dispatch_source_set_timer(self.timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / fps, leeway);
 }
 // Configuration queue only. Wait outside the capture queue so it can continue
-// discarding old samples until ScreenCaptureKit has applied the change.
+// taking samples until ScreenCaptureKit has applied the change.
 - (NSString *)configureGeometry:(const OinkVideoGeometry *)geometry embeddedCursor:(NSNumber *)embeddedCursor fps:(uint32_t)fps {
     if (atomic_load(&stopping) || atomic_load(&failed)) return @"display capture has stopped";
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -2076,8 +2076,11 @@ static NSHashTable<OinkDisplayCapture *> *window_captures(void) {
         self.configuration.width = next.width;
         self.configuration.height = next.height;
         self.configuration.showsCursor = showsCursor;
+        // On a static screen the only frame with the new cursor mode may come
+        // before or right after the completion. Refuse just those from before
+        // the request.
+        if (cursorChanged) self.earliestDisplayTime = mach_absolute_time();
         [self.stream updateConfiguration:self.configuration completionHandler:^(NSError *failure) {
-            uint64_t applied = cursorChanged ? mach_absolute_time() : 0;
             dispatch_async(self.queue, ^{
                 if (failure) {
                     problem = failure.localizedDescription ?: @"display capture configuration failed";
@@ -2093,7 +2096,6 @@ static NSHashTable<OinkDisplayCapture *> *window_captures(void) {
                         }
                     }
                 }
-                if (cursorChanged) self.earliestDisplayTime = applied;
                 atomic_store(&self->configuring, false);
                 atomic_store(&self->changingFormat, false);
                 if (!failure && self.independentWindow) [self encodeLatest];
