@@ -232,8 +232,10 @@ pub(crate) fn reveal_application(app: &AppHandle, window: &WebviewWindow) -> boo
     true
 }
 
+/// While macOS slides to another Space, the windows there can be seen already. The Space
+/// counts as active only at the end, and no notification comes then.
 pub(super) fn on_active_space(window: &WebviewWindow) -> bool {
-    native_window(window).is_some_and(|w| w.isOnActiveSpace())
+    in_front(window) || native_window(window).is_some_and(|w| w.isOnActiveSpace())
 }
 
 /// AppKit answers no for a window on a Space that no monitor shows, behind
