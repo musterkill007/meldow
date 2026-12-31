@@ -291,18 +291,24 @@ fn both_computers_choose_the_monitor_of_an_extended_display_and_the_next_one_ope
         assert_eq!(show_in(), wish("outer", false), "it is still on its way");
         stands("outer", true).await;
         assert_eq!(show_in(), None);
+        // The person drags it back at once.
+        stands("laptop", true).await;
+        remembers("laptop").await;
 
         // The one that shows it. The second time the picture has not moved.
         let gone = right.window_share_show_on(id.clone(), "gone".into());
         assert_eq!(gone, Err(unavailable(monitor::MISSING)));
         lock(&wishes).clear();
+        let choose = |monitor: &str| right.window_share_show_on(id.clone(), monitor.into()).unwrap();
         for _ in 0..2 {
-            right.window_share_show_on(id.clone(), "laptop".into()).unwrap();
+            choose("outer");
         }
-        assert_eq!(*lock(&wishes), [wish("laptop", true), None, wish("laptop", true)]);
-        remembers("laptop").await;
-        right.window_share_show_on(id.clone(), "outer".into()).unwrap();
+        assert_eq!(*lock(&wishes), [wish("outer", true), None, wish("outer", true)]);
+        remembers("outer").await;
+        choose("laptop");
         assert_eq!(show_in(), None, "it is there");
+        remembers("laptop").await;
+        choose("outer");
         remembers("outer").await;
         share.end(End::Giver).await;
 

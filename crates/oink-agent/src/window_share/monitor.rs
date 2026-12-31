@@ -12,19 +12,27 @@ pub(super) const MISSING: &str = "display_monitor_missing: choose a monitor that
 /// Tells a picture that the person has moved from one that the system had to put elsewhere.
 #[derive(Default)]
 pub(super) struct Stand {
-    monitors: Vec<String>,
     at: Option<String>,
     moved: Option<(String, Instant)>,
+    /// When the system last said that its monitors have changed.
+    changed: Option<Instant>,
 }
 
 impl Stand {
+    /// The picture stands here from now on. What counts is a move away from here.
+    pub(super) fn begin(&mut self, shown: &str) {
+        self.at = Some(shown.to_owned());
+        self.moved = None;
+    }
+
     /// To be asked after every change and once in a while. True once for every monitor that the
-    /// person has moved the picture to. Where it began is no wish of theirs.
-    fn moved_by_hand(&mut self, monitors: Vec<String>, shown: &str, now: Instant) -> bool {
-        let changed = std::mem::replace(&mut self.monitors, monitors) != self.monitors;
-        if changed || self.at.as_deref().is_none_or(|at| at == shown) {
-            self.at = Some(shown.to_owned());
-            self.moved = None;
+    /// person has moved the picture to. Where it began is no wish of theirs, and only the system
+    /// takes it from a monitor that is gone.
+    fn moved_by_hand(&mut self, monitors: &[DisplayInfo], shown: &str, now: Instant) -> bool {
+        let settling = self.changed.is_some_and(|at| now.duration_since(at) < SETTLED);
+        let from = self.at.as_deref().filter(|at| *at != shown);
+        if settling || from.is_none_or(|from| bounds(monitors, from).is_none()) {
+            self.begin(shown);
             return false;
         }
         let same = self.moved.take().filter(|(to, _)| to == shown);
@@ -33,9 +41,8 @@ impl Stand {
             self.moved = Some((shown.to_owned(), since));
             return false;
         }
-        let from = self.at.replace(shown.to_owned());
-        // The window can also follow after its monitor has gone from the list.
-        from.is_some_and(|from| self.monitors.contains(&from))
+        self.begin(shown);
+        true
     }
 }
 
@@ -101,13 +108,17 @@ impl Owner {
         let Some(area) = bounds(&own.displays, &monitor) else {
             return Err(unavailable(MISSING));
         };
-        let view = self.session.as_mut().map(|session| &mut session.view);
-        let Some(view) = view.filter(|view| view.direction == WindowDirection::Viewer) else {
+        let session = self.session.as_mut();
+        let Some(session) = session.filter(|s| s.view.direction == WindowDirection::Viewer) else {
             return Err(unavailable(request::INTERRUPTED));
         };
+        let view = &mut session.view;
         tracing::info!(%monitor, here, "extended display is to move to a monitor");
         let (peer, before) = (view.peer, view.show_in.take());
         let there = view.place.as_ref().is_some_and(|place| place.monitor == monitor);
+        if there {
+            session.stand.begin(&monitor);
+        }
         if before.is_some() {
             // An earlier wish may have failed. Only a change tells the viewer of the next one.
             self.publish();
@@ -138,6 +149,15 @@ impl Owner {
         });
     }
 
+    /// The system says that its monitors have changed. It may have moved the picture before that,
+    /// or do so now. A monitor that was away for a moment only is in the list as before.
+    pub(super) fn monitors_changed(&mut self) {
+        if let Some(session) = self.session.as_mut() {
+            session.stand.changed = Some(Instant::now());
+        }
+        self.tell_places();
+    }
+
     /// Viewer only: remembers a monitor to which the person has moved the picture.
     pub(super) fn note_monitor(&mut self) {
         let Ok(own) = self.node.link_config().map(|group| group.local_displays()) else {
@@ -153,8 +173,10 @@ impl Owner {
         let Some(place) = &session.view.place else {
             return;
         };
-        let monitors = own.displays.iter().map(|display| display.key.clone()).collect();
-        if session.stand.moved_by_hand(monitors, &place.monitor, Instant::now()) {
+        if session
+            .stand
+            .moved_by_hand(&own.displays, &place.monitor, Instant::now())
+        {
             let (peer, monitor) = (session.view.peer, place.monitor.clone());
             tracing::info!(%monitor, "extended display moved to another monitor");
             self.remember_monitor(peer, monitor);
@@ -171,7 +193,7 @@ mod tests {
 
     struct Desk {
         stand: Stand,
-        monitors: Vec<String>,
+        monitors: Vec<DisplayInfo>,
         now: Instant,
     }
 
@@ -179,9 +201,16 @@ mod tests {
         fn new() -> Self {
             Self {
                 stand: Stand::default(),
-                monitors: vec![LAPTOP.into(), OUTER.into()],
+                monitors: [LAPTOP, OUTER]
+                    .map(|key| crate::snapshot_tests::Displays::new(key).info())
+                    .into(),
                 now: Instant::now(),
             }
+        }
+
+        /// The system says that a monitor has gone or come, or has another size or place.
+        fn changes(&mut self) {
+            self.stand.changed = Some(self.now);
         }
 
         /// The picture is on `shown`, and time goes on for `ms` milliseconds.
@@ -189,7 +218,7 @@ mod tests {
             let end = self.now + Duration::from_millis(ms);
             let mut wishes = Vec::new();
             loop {
-                if self.stand.moved_by_hand(self.monitors.clone(), shown, self.now) {
+                if self.stand.moved_by_hand(&self.monitors, shown, self.now) {
                     wishes.push(shown.to_owned());
                 }
                 if self.now >= end {
@@ -213,29 +242,36 @@ mod tests {
     }
 
     #[test]
-    fn a_monitor_that_goes_or_comes_moves_the_picture_without_a_wish() {
-        // The list follows after the window.
+    fn monitors_that_change_move_the_picture_without_a_wish() {
+        // The system says so after the window has gone, even if everything is as before by then.
         let mut desk = Desk::new();
-        desk.shows(OUTER, 1_000);
+        desk.shows(OUTER, 20_000);
         assert!(desk.shows(LAPTOP, 2_000).is_empty());
-        desk.monitors.pop();
-        assert!(desk.shows(LAPTOP, 20_000).is_empty());
-        // The window follows after the list.
-        let mut desk = Desk::new();
-        desk.shows(OUTER, 1_000);
-        desk.monitors.pop();
-        desk.shows(OUTER, 1_000);
-        assert!(desk.shows(LAPTOP, 20_000).is_empty());
-        // The monitor was away for a moment, and the window stayed behind.
-        let mut desk = Desk::new();
-        desk.shows(OUTER, 1_000);
-        desk.shows(LAPTOP, 1_000);
-        desk.monitors.pop();
-        desk.shows(LAPTOP, 500);
-        desk.monitors.push(OUTER.into());
+        desk.changes();
         assert!(desk.shows(LAPTOP, 20_000).is_empty());
         // From then on a move is the person's again.
         assert_eq!(desk.shows(OUTER, 20_000), [OUTER]);
+        // The window follows after that, and goes back when the monitor is there again.
+        desk.changes();
+        desk.shows(OUTER, 1_000);
+        assert!(desk.shows(LAPTOP, 20_000).is_empty());
+        desk.changes();
+        assert!(desk.shows(OUTER, 20_000).is_empty());
+        // One that was put away then comes back much later, on another monitor.
+        desk.monitors.pop();
+        desk.changes();
+        desk.shows(OUTER, 20_000);
+        assert!(desk.shows(LAPTOP, 20_000).is_empty());
+    }
+
+    #[test]
+    fn a_drag_right_after_a_choice_is_a_wish_as_well() {
+        let mut desk = Desk::new();
+        desk.shows(LAPTOP, 20_000);
+        // The choice has been remembered already. The picture arrives.
+        desk.stand.begin(OUTER);
+        assert!(desk.shows(OUTER, 1_000).is_empty());
+        assert_eq!(desk.shows(LAPTOP, 20_000), [LAPTOP]);
     }
 
     #[test]

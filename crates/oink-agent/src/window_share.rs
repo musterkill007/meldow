@@ -1262,6 +1262,7 @@ impl Owner {
             let there = monitor::bounds(&own.displays, &place.monitor);
             if session.view.place.is_none() || session.view.show_in.map(|wish| wish.area) == there {
                 session.view.show_in = None;
+                session.stand.begin(&place.monitor);
             }
             session.view.place = Some(place.clone());
             let (peer, id) = (session.view.peer, session.view.id.clone());
@@ -1869,7 +1870,7 @@ pub(crate) fn start(
                 change=changes.next()=>match change {
                     Some(ConfigChange::Facts{device,capabilities_changed})=>owner.streams.facts_changed(device,capabilities_changed),
                     Some(ConfigChange::State{items})=>if items.contains(&Item::Layout){owner.canvas_changed()},
-                    Some(ConfigChange::LocalDisplays)=>owner.tell_places(),
+                    Some(ConfigChange::LocalDisplays)=>owner.monitors_changed(),
                     Some(_)=>{},None=>break,
                 },
                 event=port.next()=>match event {
