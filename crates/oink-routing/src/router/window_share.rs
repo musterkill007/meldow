@@ -25,7 +25,8 @@ struct Viewer {
     peer: DeviceId,
     surface: WindowSurface,
     sequence: u64,
-    /// The pointer is over the picture, or a button that went down there is still down.
+    /// The pointer is on the picture and nothing lies between, or a button that went down
+    /// there is still down.
     active: bool,
     /// The pointer of the source moves along, from the first move here until `Release`.
     borrowed: bool,
@@ -306,7 +307,7 @@ impl Router {
             .window_share
             .viewer
             .as_ref()
-            .is_some_and(|v| v.borrowed || !v.keys.is_empty() || !v.buttons.is_empty());
+            .is_some_and(|v| v.borrowed || !v.keys.is_empty());
         if active {
             self.emit_window_input(self.cfg.boot, WindowInputEvent::Release);
         }
@@ -392,7 +393,11 @@ impl Router {
         };
         let viewer = self.window_share.viewer.as_mut().unwrap();
         let r = viewer.surface.content_rect;
-        let inside = point.x >= r.x && point.x < r.x + r.width && point.y >= r.y && point.y < r.y + r.height;
+        let inside = !viewer.surface.covered
+            && point.x >= r.x
+            && point.x < r.x + r.width
+            && point.y >= r.y
+            && point.y < r.y + r.height;
         if !inside && viewer.buttons.is_empty() {
             viewer.active = false;
             self.return_window_pointer();
@@ -470,7 +475,6 @@ impl Router {
         if !ready {
             self.release_window_viewer_input();
         }
-        let over = ready && self.window_share.viewer.as_ref().is_some_and(|v| v.active);
         let key = match &event {
             WindowInputEvent::Key { code, .. }
             | WindowInputEvent::ResolvedKey { physical: code, .. }
@@ -483,35 +487,25 @@ impl Router {
         // pointer is. Only a key that comes while a button is down elsewhere
         // belongs to that drag or click.
         let elsewhere = !self.buttons.is_empty() || !self.button_refs.is_empty();
-        let capture = if key.is_some() {
-            ready && (owed || !elsewhere)
-        } else {
-            over
-        };
-        // Only the pointer is somewhere else then. The person may be typing
-        // while a notification comes up under a pointer at rest.
-        let points_at_picture = over
-            && self
-                .window_share
-                .viewer
-                .as_ref()
-                .is_some_and(|v| !v.surface.covered || !v.buttons.is_empty());
+        let viewer = self.window_share.viewer.as_ref().filter(|_| ready);
+        let capture = viewer.is_some_and(|v| match key {
+            Some(_) => owed || !elsewhere,
+            None => v.active,
+        });
         let sequence_owner = match &event {
             WindowInputEvent::Scroll { phase, .. } => Some(
                 self.window_share
                     .scrolls
                     .entry(origin)
                     .or_default()
-                    .route(*phase, points_at_picture),
+                    .route(*phase, capture),
             ),
             WindowInputEvent::Gesture { gesture, .. } => {
                 if matches!(gesture, Gesture::SmartMagnify) {
-                    Some(SequenceOwner::new(points_at_picture))
+                    Some(SequenceOwner::new(capture))
                 } else {
                     if gesture.starts() {
-                        self.window_share
-                            .gestures
-                            .insert(origin, SequenceOwner::new(points_at_picture));
+                        self.window_share.gestures.insert(origin, SequenceOwner::new(capture));
                     }
                     let owner = self
                         .window_share
@@ -537,7 +531,7 @@ impl Router {
                 SequenceOwner::Local => false,
             };
         }
-        if !capture || (!points_at_picture && matches!(event, WindowInputEvent::Button { .. })) {
+        if !capture {
             return owed;
         }
         let viewer = self.window_share.viewer.as_mut().unwrap();
@@ -1727,6 +1721,39 @@ mod tests {
         for event in [wheel, button(true)] {
             assert_eq!(win.on_local_event(&event, 5), Disposition::Swallow);
         }
+    }
+    #[test]
+    fn the_pointer_of_the_source_does_not_move_under_what_lies_over_the_picture() {
+        let covered = |covered| WindowSurface { covered, ..surface() };
+        let left = |pressed| {
+            local(InputEvent::Button {
+                button: MouseButton::Left,
+                pressed,
+            })
+        };
+        let mut win = viewer();
+        win.set_window_share_surface(MAC, covered(true));
+        // The source has its own pointer back.
+        assert_eq!(sent(&mut win), [WindowInputEvent::Release]);
+        move_pointer(&mut win, Point::new(300., 300.));
+        assert!(sent(&mut win).is_empty());
+        win.set_window_share_surface(MAC, covered(false));
+        assert!(matches!(sent(&mut win)[..], [WindowInputEvent::Pointer { .. }]));
+
+        // What is dragged in the picture moves on there.
+        assert_eq!(win.on_local_event(&left(true), 1), Disposition::Swallow);
+        win.set_window_share_surface(MAC, covered(true));
+        sent(&mut win);
+        move_pointer(&mut win, INSIDE);
+        assert!(matches!(sent(&mut win)[..], [WindowInputEvent::Pointer { .. }]));
+        assert_eq!(win.on_local_event(&left(false), 2), Disposition::Swallow);
+        assert!(matches!(
+            sent(&mut win)[..],
+            [
+                WindowInputEvent::Button { pressed: false, .. },
+                WindowInputEvent::Release
+            ]
+        ));
     }
     #[test]
     fn window_share_blur_balances_source_press_and_rejects_late_geometry() {
