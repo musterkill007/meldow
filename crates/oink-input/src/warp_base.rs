@@ -4,6 +4,11 @@
 
 use oink_foundation::Point;
 
+/// An origin this near to a viewer's place is forgotten for good. One step of a
+/// hand is shorter than half of this and never ends nearer to a farther origin.
+#[cfg(any(windows, all(test, debug_assertions)))]
+const VIEWER_REACH_PX: f64 = 500.;
+
 #[derive(Default, Debug)]
 pub struct WarpBase {
     sequence: u64,
@@ -63,6 +68,12 @@ impl WarpBase {
             self.displaced.retain(|p| self.motion_origins.contains(p));
         }
         self.register_placement(before, target, true);
+    }
+
+    #[cfg(any(windows, all(test, debug_assertions)))]
+    fn forget_origins_near(&mut self, place: Point) {
+        self.motion_origins
+            .retain(|p| (p.x - place.x).hypot(p.y - place.y) >= VIEWER_REACH_PX);
     }
 
     fn register_placement(&mut self, before: Point, target: Point, keep_origins: bool) -> Registration {
@@ -202,6 +213,10 @@ impl Accounting {
         let previous = self.stale;
         let current = self.base.sample(before);
         let registration = self.base.register(before, target);
+        if self.viewer == Some(current) {
+            // It leaves a viewer's place, which is an origin from now on.
+            self.base.forget_origins_near(target);
+        }
         if current != target {
             self.stale.switched(current, now_us);
         }
@@ -221,13 +236,15 @@ impl Accounting {
     /// A viewer moves the pointer. Late steps can still come from the place where
     /// something else had put it, such as the parking place. The viewer's own
     /// last place is no such origin: it is so near that a hand which turns round
-    /// would be measured from there, and would go the wrong way or stick.
+    /// would be measured from there, and would go the wrong way or stick. The
+    /// same goes for a place beside the picture, on the way in and on the way home.
     pub(crate) fn register_viewer(&mut self, before: Point, target: Point, now_us: u64) {
         if self.viewer_place(before).is_some() {
             self.base.register_viewer(before, target);
         } else {
             self.register(before, target, now_us);
         }
+        self.base.forget_origins_near(target);
         self.viewer = Some(target);
     }
 
@@ -384,6 +401,48 @@ mod tests {
             let target = at(330. + dx);
             let base = accounting.stale_base_for(target, current, 3_000).unwrap_or(current);
             assert_eq!(target.x - base.x, dx);
+        }
+    }
+
+    /// The picture stands right beside the screen that the own mouse has left. It
+    /// goes in before the pointer is parked, turns round, and comes home again.
+    #[test]
+    fn a_hand_that_turns_round_beside_the_picture_is_not_measured_from_the_other_side() {
+        let at = |x: f64| Point::new(x, 500.);
+        let late = crate::stale_step::STALE_WINDOW_US + 10_000_000;
+        for step in [4., 12., 60., 200.] {
+            let (outside, inside) = (at(1919.), at(1920. + step / 2.));
+            let mut accounting = Accounting::default();
+            accounting.register_viewer(outside, inside, 0);
+            assert_eq!(
+                accounting.stale_base_for(at(inside.x - step), inside, late),
+                None,
+                "{step}"
+            );
+            accounting.register(inside, outside, 0);
+            assert_eq!(
+                accounting.stale_base_for(at(outside.x + step), outside, late),
+                None,
+                "{step}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_far_departure_is_known_until_a_viewer_has_come_near_it() {
+        let at = |x: f64| Point::new(x, 500.);
+        let departure = at(0.);
+        let late = crate::stale_step::STALE_WINDOW_US + 10_000_000;
+        let mut accounting = Accounting::default();
+        let mut before = departure;
+        for (x, known) in [(2000., true), (500., true), (499., false), (2000., false)] {
+            accounting.register_viewer(before, at(x), 0);
+            before = at(x);
+            assert_eq!(
+                accounting.stale_base_for(at(4.), before, late),
+                known.then_some(departure),
+                "{x}"
+            );
         }
     }
 
