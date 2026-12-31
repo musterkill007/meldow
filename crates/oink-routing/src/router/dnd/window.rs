@@ -198,12 +198,13 @@ impl Router {
         .then_some((*input, gesture))
     }
 
-    /// Any keyboard counts that types on this computer.
+    /// Any keyboard counts that types on this computer, or into the picture of another one here.
     fn dnd_window_key_held(&self, keys: &[KeyCode]) -> bool {
         self.keys
             .keys()
             .chain(self.held.values().flat_map(|held| held.keys.keys()))
             .any(|code| keys.contains(code))
+            || self.window_key_held(keys)
     }
 
     fn dnd_window_button_held(&self, input: DeviceId) -> bool {

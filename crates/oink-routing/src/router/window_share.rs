@@ -25,7 +25,10 @@ struct Viewer {
     peer: DeviceId,
     surface: WindowSurface,
     sequence: u64,
+    /// The pointer is over the picture, or a button that went down there is still down.
     active: bool,
+    /// The pointer of the source moves along, from the first move here until `Release`.
+    borrowed: bool,
     keys: HashMap<(DeviceId, KeyCode), u32>,
     buttons: HashSet<(DeviceId, MouseButton)>,
 }
@@ -52,8 +55,8 @@ impl SequenceOwner {
     fn new(capture: bool) -> Self {
         if capture { Self::Window } else { Self::Local }
     }
-    fn retire_window(&mut self) {
-        if *self == Self::Window {
+    fn retire(&mut self, owner: Self) {
+        if *self == owner {
             *self = Self::Retired;
         }
     }
@@ -101,20 +104,12 @@ impl ScrollOwners {
                 .unwrap_or(SequenceOwner::Local),
         }
     }
-    fn retire_window(&mut self) {
-        for owner in [&mut self.fingers, &mut self.momentum, &mut self.pending_momentum]
+    fn retire(&mut self, owner: SequenceOwner) {
+        for sequence in [&mut self.fingers, &mut self.momentum, &mut self.pending_momentum]
             .into_iter()
             .flatten()
         {
-            owner.retire_window();
-        }
-    }
-    fn retire_all(&mut self) {
-        for owner in [&mut self.fingers, &mut self.momentum, &mut self.pending_momentum]
-            .into_iter()
-            .flatten()
-        {
-            *owner = SequenceOwner::Retired;
+            sequence.retire(owner);
         }
     }
 }
@@ -184,6 +179,7 @@ impl Router {
                 surface,
                 sequence,
                 active: false,
+                borrowed: false,
                 keys: HashMap::new(),
                 buttons: HashSet::new(),
             });
@@ -301,23 +297,32 @@ impl Router {
     }
     fn release_window_viewer_input(&mut self) {
         for scroll in self.window_share.scrolls.values_mut() {
-            scroll.retire_window();
+            scroll.retire(SequenceOwner::Window);
         }
-        for owner in self.window_share.gestures.values_mut() {
-            owner.retire_window();
+        for sequence in self.window_share.gestures.values_mut() {
+            sequence.retire(SequenceOwner::Window);
         }
         let active = self
             .window_share
             .viewer
             .as_ref()
-            .is_some_and(|v| v.active || !v.keys.is_empty() || !v.buttons.is_empty());
+            .is_some_and(|v| v.borrowed || !v.keys.is_empty() || !v.buttons.is_empty());
         if active {
             self.emit_window_input(self.cfg.boot, WindowInputEvent::Release);
         }
         if let Some(viewer) = &mut self.window_share.viewer {
             viewer.active = false;
+            viewer.borrowed = false;
             viewer.keys.clear();
             viewer.buttons.clear();
+        }
+    }
+    /// Once the pointer has left the picture, the source gets its own one back. `Release` lifts
+    /// the keys there too, so it waits for the last one that is still down.
+    fn return_window_pointer(&mut self) {
+        let left = |v: &Viewer| v.borrowed && !v.active && v.keys.is_empty();
+        if self.window_share.viewer.as_ref().is_some_and(left) {
+            self.release_window_viewer_input();
         }
     }
     fn emit_window_input(&mut self, origin: Boot, event: WindowInputEvent) {
@@ -370,6 +375,10 @@ impl Router {
                 })),
         )
     }
+    /// Whether a viewer has taken one of these keys, of any keyboard, and it is still down.
+    pub(super) fn window_key_held(&self, keys: &[KeyCode]) -> bool {
+        self.window_share.key_debt.iter().any(|(_, code)| keys.contains(code))
+    }
     pub(super) fn window_pointer(&mut self, origin: DeviceId) {
         if !self.window_viewer_ready() {
             self.release_window_viewer_input();
@@ -385,19 +394,21 @@ impl Router {
         let r = viewer.surface.content_rect;
         let inside = point.x >= r.x && point.x < r.x + r.width && point.y >= r.y && point.y < r.y + r.height;
         if !inside && viewer.buttons.is_empty() {
-            self.release_window_viewer_input();
+            viewer.active = false;
+            self.return_window_pointer();
             return;
         }
         let taking_over = !viewer.active;
         viewer.active = true;
+        viewer.borrowed = true;
         if taking_over {
             let blocked = self.retire_window_contacts();
             self.window_share.contacts_blocked.extend(blocked);
             for scroll in self.window_share.scrolls.values_mut() {
-                scroll.retire_all();
+                scroll.retire(SequenceOwner::Local);
             }
-            for owner in self.window_share.gestures.values_mut() {
-                *owner = SequenceOwner::Retired;
+            for sequence in self.window_share.gestures.values_mut() {
+                sequence.retire(SequenceOwner::Local);
             }
         }
         let u = ((point.x - r.x) / r.width).clamp(0.0, 1.0);
@@ -434,6 +445,7 @@ impl Router {
                     .is_some_and(|v| v.keys.remove(&(origin, *code)).is_some());
                 if live {
                     self.emit_window_input(boot, event);
+                    self.return_window_pointer();
                 }
                 return true;
             }
@@ -454,13 +466,31 @@ impl Router {
             }
             _ => {}
         }
-        let capture = self.window_viewer_ready() && self.window_share.viewer.as_ref().is_some_and(|v| v.active);
-        if !capture && self.window_share.viewer.as_ref().is_some_and(|v| v.active) {
+        let ready = self.window_viewer_ready();
+        if !ready {
             self.release_window_viewer_input();
         }
+        let over = ready && self.window_share.viewer.as_ref().is_some_and(|v| v.active);
+        let key = match &event {
+            WindowInputEvent::Key { code, .. }
+            | WindowInputEvent::ResolvedKey { physical: code, .. }
+            | WindowInputEvent::Repeat { code, .. } => Some((origin, *code)),
+            _ => None,
+        };
+        // This system has not seen it go down and gets no repeats of it either.
+        let owed = key.is_some_and(|key| self.window_share.key_debt.contains(&key));
+        // The keyboard belongs to the picture that has the focus, wherever the
+        // pointer is. Only a key that comes while a button is down elsewhere
+        // belongs to that drag or click.
+        let elsewhere = !self.buttons.is_empty() || !self.button_refs.is_empty();
+        let capture = if key.is_some() {
+            ready && (owed || !elsewhere)
+        } else {
+            over
+        };
         // Only the pointer is somewhere else then. The person may be typing
         // while a notification comes up under a pointer at rest.
-        let points_at_picture = capture
+        let points_at_picture = over
             && self
                 .window_share
                 .viewer
@@ -508,7 +538,7 @@ impl Router {
             };
         }
         if !capture || (!points_at_picture && matches!(event, WindowInputEvent::Button { .. })) {
-            return false;
+            return owed;
         }
         let viewer = self.window_share.viewer.as_mut().unwrap();
         let event = match event {
@@ -532,7 +562,7 @@ impl Router {
                     return false;
                 }
                 // A DOWN retained through blur cannot acquire a new target.
-                if self.window_share.key_debt.contains(&(origin, code)) && !viewer.keys.contains_key(&(origin, code)) {
+                if owed && !viewer.keys.contains_key(&(origin, code)) {
                     return true;
                 }
                 self.window_share.key_debt.insert((origin, code));
@@ -1400,39 +1430,184 @@ mod tests {
             assert_eq!(mac.holder, WIN);
         }
     }
+    /// What the source gets.
+    fn sent(r: &mut Router) -> Vec<WindowInputEvent> {
+        std::mem::take(&mut r.out)
+            .into_iter()
+            .filter_map(|o| match o {
+                Output::WindowInput { input, .. } => Some(input.event),
+                _ => None,
+            })
+            .collect()
+    }
+    const OUTSIDE: Point = Point { x: 700., y: 500. };
+    const INSIDE: Point = Point { x: 200., y: 200. };
+
     #[test]
-    fn window_share_windows_physical_keys_enter_terminal_route_and_leave_cleanly() {
-        let mut win = viewer();
+    fn the_keyboard_belongs_to_the_picture_with_the_focus_wherever_the_pointer_is() {
         let code = KeyCode::keyboard(4);
-        assert_eq!(
-            win.on_local_event(&local(InputEvent::Key { code, pressed: true }), 5),
-            Disposition::Swallow
-        );
-        let input = take_window(&mut win).remove(0);
-        assert_eq!(input.origin, boot(WIN));
-        win.pointer.as_mut().unwrap().local = Point::new(700., 500.);
-        win.window_pointer(WIN);
-        assert!(
-            take_window(&mut win)
-                .iter()
-                .any(|v| matches!(v.event, WindowInputEvent::Release))
-        );
-        assert_eq!(
-            win.on_local_event(&local(InputEvent::Key { code, pressed: false }), 6),
-            Disposition::Swallow
-        );
-        assert!(take_window(&mut win).is_empty());
-        assert_eq!(
-            win.on_local_event(
-                &local(InputEvent::Key {
-                    code: KeyCode::keyboard(5),
-                    pressed: true
-                }),
-                7
-            ),
-            Disposition::Pass
-        );
+        let typed = [true, false].map(|pressed| WindowInputEvent::Key { code, pressed });
+        for (device, peer) in [(WIN, MAC), (MAC, WIN)] {
+            let mut viewer = router(device);
+            viewer.pointer.as_mut().unwrap().local = OUTSIDE;
+            let press = |viewer: &mut Router| {
+                [true, false].map(|pressed| viewer.on_local_event(&local(InputEvent::Key { code, pressed }), 1))
+            };
+            for focused in [true, false, true] {
+                viewer.set_window_share_surface(peer, WindowSurface { focused, ..surface() });
+                if focused {
+                    assert_eq!(press(&mut viewer), [Disposition::Swallow; 2]);
+                    // No pointer came along, so there is none to give back.
+                    assert_eq!(sent(&mut viewer), typed);
+                } else {
+                    assert_eq!(press(&mut viewer), [Disposition::Pass; 2]);
+                    assert!(sent(&mut viewer).is_empty());
+                }
+            }
+            // The keyboard of the other computer types where its pointer is.
+            for pressed in [true, false] {
+                viewer.input_message(peer, Message::Input(InputMsg::Key { code, pressed }), 2);
+            }
+            assert_eq!(sent(&mut viewer), typed);
+            // And this one follows the pointer to the other computer.
+            viewer.holder = peer;
+            viewer.claim = peer;
+            assert_eq!(press(&mut viewer), [Disposition::Swallow; 2]);
+            let forwarded = viewer.out.iter().filter(|o| {
+                matches!(
+                    o,
+                    Output::Send {
+                        msg: Message::Input(InputMsg::Key { .. }),
+                        ..
+                    }
+                )
+            });
+            assert_eq!(forwarded.count(), 2);
+            assert!(sent(&mut viewer).is_empty());
+        }
+    }
+    #[test]
+    fn the_source_gets_its_pointer_back_when_the_last_key_is_up() {
+        let (shift, letter) = (KeyCode::LEFT_SHIFT, KeyCode::keyboard(4));
+        let left = |pressed| {
+            local(InputEvent::Button {
+                button: MouseButton::Left,
+                pressed,
+            })
+        };
+        let mut win = viewer();
+        // What follows a key.
+        let after = |win: &mut Router, code, pressed| {
+            let event = local(InputEvent::Key { code, pressed });
+            assert_eq!(win.on_local_event(&event, 1), Disposition::Swallow);
+            let input = take_window(win);
+            assert_eq!(input[0].origin, boot(WIN));
+            assert_eq!(input[0].event, WindowInputEvent::Key { code, pressed });
+            input[1..].iter().map(|v| v.event.clone()).collect::<Vec<_>>()
+        };
+        assert!(after(&mut win, shift, true).is_empty());
+        assert!(after(&mut win, letter, true).is_empty());
+        move_pointer(&mut win, OUTSIDE);
+        win.set_window_share_surface(MAC, surface());
+        for pressed in [true, false] {
+            assert_eq!(win.on_local_event(&left(pressed), 2), Disposition::Pass);
+        }
+        assert!(sent(&mut win).is_empty());
+        assert!(after(&mut win, letter, false).is_empty());
+        assert_eq!(after(&mut win, shift, false), [WindowInputEvent::Release]);
+        for pressed in [true, false] {
+            assert!(after(&mut win, letter, pressed).is_empty());
+        }
         assert_eq!(win.holder, WIN);
+        move_pointer(&mut win, INSIDE);
+        assert!(matches!(sent(&mut win)[..], [WindowInputEvent::Pointer { .. }]));
+    }
+    #[test]
+    fn a_key_in_the_middle_of_a_drag_from_elsewhere_belongs_to_the_drag() {
+        let key = |pressed| {
+            local(InputEvent::Key {
+                code: KeyCode::LEFT_CTRL,
+                pressed,
+            })
+        };
+        let left = MouseButton::Left;
+        // With the mouse of each computer.
+        for mouse in [WIN, MAC] {
+            let mut win = viewer();
+            let button = |win: &mut Router, pressed| {
+                if mouse == WIN {
+                    win.on_local_event(&local(InputEvent::Button { button: left, pressed }), 1);
+                } else {
+                    win.input_message(MAC, Message::Input(InputMsg::Button { button: left, pressed }), 1);
+                }
+            };
+            move_pointer(&mut win, OUTSIDE);
+            button(&mut win, true);
+            // On the way it can also pass over the picture.
+            for at in [OUTSIDE, INSIDE] {
+                move_pointer(&mut win, at);
+                sent(&mut win);
+                for pressed in [true, false] {
+                    assert_eq!(win.on_local_event(&key(pressed), 2), Disposition::Pass);
+                }
+                assert!(sent(&mut win).is_empty());
+            }
+            button(&mut win, false);
+            assert_eq!(win.on_local_event(&key(true), 3), Disposition::Swallow);
+        }
+    }
+    #[test]
+    fn a_key_that_outlives_the_focus_is_not_seen_here_until_the_next_press() {
+        let code = KeyCode::LEFT_CTRL;
+        let key = |pressed| local(InputEvent::Key { code, pressed });
+        let mut win = viewer();
+        move_pointer(&mut win, OUTSIDE);
+        sent(&mut win);
+        assert_eq!(win.on_local_event(&key(true), 1), Disposition::Swallow);
+        win.set_window_share_surface(
+            MAC,
+            WindowSurface {
+                focused: false,
+                ..surface()
+            },
+        );
+        let down = WindowInputEvent::Key { code, pressed: true };
+        assert_eq!(sent(&mut win), [down, WindowInputEvent::Release]);
+        for (pressed, disposition) in [
+            (true, Disposition::Swallow),
+            (false, Disposition::Swallow),
+            (true, Disposition::Pass),
+            (false, Disposition::Pass),
+        ] {
+            assert_eq!(win.on_local_event(&key(pressed), 2), disposition);
+        }
+        assert!(sent(&mut win).is_empty());
+    }
+    #[test]
+    fn a_scroll_that_began_in_the_picture_ends_there_while_a_key_is_down() {
+        let mut win = viewer();
+        let command = local(InputEvent::Key {
+            code: KeyCode::LEFT_GUI,
+            pressed: true,
+        });
+        win.on_local_event(&command, 1);
+        sent(&mut win);
+        let arrives = |win: &mut Router, phase| {
+            win.input_message(MAC, Message::Input(scroll(phase)), 2);
+            let events = sent(win);
+            events.iter().any(|v| matches!(v, WindowInputEvent::Scroll { .. }))
+        };
+        assert!(arrives(&mut win, ScrollPhase::Began));
+        move_pointer(&mut win, OUTSIDE);
+        assert!(arrives(&mut win, ScrollPhase::Changed));
+        move_pointer(&mut win, INSIDE);
+        assert!(arrives(&mut win, ScrollPhase::Changed));
+        assert!(arrives(&mut win, ScrollPhase::Ended));
+        // One that began outside does not go on in the picture.
+        move_pointer(&mut win, OUTSIDE);
+        assert!(!arrives(&mut win, ScrollPhase::Began));
+        move_pointer(&mut win, INSIDE);
+        assert!(!arrives(&mut win, ScrollPhase::Changed));
     }
     #[test]
     fn window_share_drag_keeps_its_target_outside_content_until_button_up() {

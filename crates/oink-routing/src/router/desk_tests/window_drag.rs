@@ -2,7 +2,11 @@
 //! the keyboard of either one. The owner of the native windows is played by the test.
 use super::*;
 use crate::WindowDrag;
-use oink_foundation::{clipboard::ClipData, content::ClipId};
+use oink_foundation::{
+    clipboard::ClipData,
+    content::ClipId,
+    window_share::{WindowRect, WindowSurface},
+};
 
 const COMMAND: KeyCode = KeyCode::LEFT_GUI;
 
@@ -130,6 +134,49 @@ fn each_gesture_asks_once_for_each_approach_and_only_with_its_key_or_time() {
             desk.push(mouse, 40., 0.);
             assert_eq!(desk.asked(), 2 * usize::from(asks), "{context}");
             assert_eq!(desk.dragged.iter().filter(|e| **e == began).count(), 1, "{context}");
+        }
+    }
+}
+
+/// It went down while a viewer here had the focus, and the press on the other window took that away.
+#[test]
+fn a_key_that_a_picture_has_taken_belongs_to_the_gesture_as_well() {
+    let focus = |desk: &mut Desk, focused| {
+        let surface = WindowSurface {
+            session_id: "0123456789abcdef0123456789abcdef".into(),
+            content_rect: WindowRect {
+                x: 100.,
+                y: 100.,
+                width: 400.,
+                height: 300.,
+            },
+            geometry_revision: 1,
+            focused,
+            visible: true,
+            media_ready: true,
+            covered: false,
+        };
+        desk.routers[M].set_window_share_surface(IDS[W], surface);
+        desk.settle();
+    };
+    for mouse in [M, W] {
+        for (gesture, key) in [
+            (WindowDrag::KeyHeld, KeyCode::RIGHT_GUI),
+            (WindowDrag::KeyAtEdge, COMMAND),
+        ] {
+            let mut desk = Desk::giving(gesture);
+            desk.start(M, 1300., -500.);
+            focus(&mut desk, true);
+            desk.key(mouse, key, true);
+            desk.button(mouse, true);
+            focus(&mut desk, false);
+            desk.report(mouse, 4., 0.);
+            assert_eq!(desk.push(mouse, 40., 0.), "external");
+            assert_eq!(desk.asked(), 1, "mouse {mouse}, {gesture:?}");
+            desk.key(mouse, key, false);
+            desk.button(mouse, false);
+            assert_eq!(desk.keys_seen(M), 0);
+            desk.assert_balanced();
         }
     }
 }
