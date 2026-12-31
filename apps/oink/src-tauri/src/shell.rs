@@ -524,11 +524,7 @@ fn create_viewer(app: &AppHandle, label: &str) -> tauri::Result<()> {
     // Tauri's default visible title bar extends the backing view underneath
     // the title. WebKit subtracts that area but the native video cannot.
     #[cfg(target_os = "macos")]
-    let builder = if slot.is_some() {
-        builder.title_bar_style(tauri::TitleBarStyle::Transparent)
-    } else {
-        builder.center()
-    };
+    let builder = builder.title_bar_style(tauri::TitleBarStyle::Transparent);
     #[cfg(windows)]
     let builder = builder
         .center()
@@ -552,6 +548,10 @@ fn create_viewer(app: &AppHandle, label: &str) -> tauri::Result<()> {
         {
             tracing::warn!(%error, "could not position application window on the selected monitor");
         }
+    }
+    #[cfg(target_os = "macos")]
+    if slot.is_none() {
+        crate::viewer::macos::prepare_display(&window);
     }
     #[cfg(windows)]
     return finish_normal_windows(app, window, true, false);
