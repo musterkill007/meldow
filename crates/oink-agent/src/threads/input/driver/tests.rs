@@ -1915,6 +1915,78 @@ fn a_viewer_borrows_the_pointer_from_its_first_move_until_it_lets_go() {
 }
 
 #[test]
+fn a_button_that_the_viewer_held_goes_up_before_the_pointer_comes_back() {
+    use oink_foundation::{
+        input::{CaptureMode, FeelProfile, MouseButton},
+        window_share::{WindowInput, WindowInputEvent},
+    };
+    use oink_input::{EventHandler, InputBackend, InputError, InputPermissions};
+    const UP: InjectEvent = InjectEvent::Button {
+        button: MouseButton::Left,
+        pressed: false,
+    };
+    #[derive(Default)]
+    struct Backend {
+        fake: oink_test_support::input::FakeInput,
+        up: std::sync::atomic::AtomicBool,
+    }
+    impl InputBackend for Backend {
+        fn set_pointer_lent(&self, lent: bool) -> Result<(), InputError> {
+            // The injection has a thread of its own. The button goes up while
+            // this call waits only when that is in its queue already.
+            let until = Instant::now() + Duration::from_secs(2);
+            while !lent && !self.up.load(Ordering::Acquire) && Instant::now() < until {
+                self.up.store(self.fake.injected().contains(&UP), Ordering::Release);
+                std::thread::yield_now();
+            }
+            Ok(())
+        }
+        fn start(&self, handler: EventHandler) -> Result<(), InputError> {
+            self.fake.start(handler)
+        }
+        fn stop(&self) {
+            self.fake.stop();
+        }
+        fn set_mode(&self, mode: CaptureMode) -> Result<(), InputError> {
+            self.fake.set_mode(mode)
+        }
+        fn inject(&self, event: &InjectEvent) -> Result<(), InputError> {
+            self.fake.inject(event)
+        }
+        fn cursor_position(&self) -> Result<oink_foundation::Point, InputError> {
+            self.fake.cursor_position()
+        }
+        fn feel_profile(&self) -> FeelProfile {
+            self.fake.feel_profile()
+        }
+        fn permissions(&self) -> InputPermissions {
+            self.fake.permissions()
+        }
+    }
+    let backend = Arc::new(Backend::default());
+    let mut h = Harness::with_backend(backend.clone());
+    h.driver.command(InputCommand::LocalDisplays(vec![fixture_display()]));
+    let (reader, _) = h.outbound(1);
+    h._target_outbound = Some(reader);
+    let (writer, _) = h.inbound(1);
+    opening(&writer, &remote(), true);
+    h.attach();
+    let input = extended_display_input(&mut h);
+    let press = WindowInputEvent::Button {
+        button: MouseButton::Left,
+        pressed: true,
+    };
+    for (sequence, event) in [(1, input.event.clone()), (2, press), (3, WindowInputEvent::Release)] {
+        h.driver.command(InputCommand::WindowShareInput(WindowInput {
+            sequence,
+            event,
+            ..input.clone()
+        }));
+    }
+    assert!(backend.up.load(Ordering::Acquire));
+}
+
+#[test]
 fn another_computers_mouse_takes_the_extended_display_pointer_back_from_the_viewer() {
     use oink_foundation::window_share::WindowInput;
     let backend = Arc::new(oink_test_support::input::FakeInput::new());

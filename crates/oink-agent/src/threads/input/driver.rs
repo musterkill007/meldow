@@ -1738,12 +1738,6 @@ impl Driver {
         {
             self.keyboard_remote = keyboard_remote;
         }
-        if self.pointer_lent
-            && !self.adapter.router().pointer_lent()
-            && self.inject.backend().set_pointer_lent(false).is_ok()
-        {
-            self.pointer_lent = false;
-        }
         let mut outputs = self.adapter.router_mut().drain_outputs();
         if !outputs.is_empty() {
             self.cursor.revision = self.cursor.revision.wrapping_add(1);
@@ -1975,6 +1969,14 @@ impl Driver {
         for peer in releases {
             self.inject
                 .push_in_epoch(self.input_safety, InjectItem::ReleaseAll { peer });
+        }
+        // Behind the outputs: a button that the viewer still held goes up where
+        // the pointer is, before the backend may park it.
+        if self.pointer_lent
+            && !self.adapter.router().pointer_lent()
+            && self.inject.backend().set_pointer_lent(false).is_ok()
+        {
+            self.pointer_lent = false;
         }
         if emergency {
             self.notices.post(InputNotice::EmergencyPause);
