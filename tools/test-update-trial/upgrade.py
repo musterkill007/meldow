@@ -105,6 +105,16 @@ def choose(agent, action, **arguments):
             return
         require(result.returncode == 3, 'Windows update button automation failed')
         print('Update dialog not visible on this desktop', flush=True)
+    else:
+        import ctypes
+        ax = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+        if ax.AXIsProcessTrusted():
+            result = subprocess.run(['swift', Path(__file__).with_name('choose.swift'), action], timeout=90)
+            if result.returncode == 0:
+                print(f'Invoked the visible {action} button through macOS Accessibility', flush=True)
+                return
+            require(result.returncode == 3, 'Mac update button automation failed')
+        print('Update button unavailable to Accessibility on this desktop', flush=True)
     invoke(agent, action, **arguments)
 
 
@@ -145,8 +155,14 @@ def exercise(folder, args):
     for attempt in range(12):
         if attempt:
             invoke(agent, 'check')
-        current = wait_status(agent, 90, lambda s: s['phase'] == 'available' or (
-            s['phase'] == 'idle' and s['checked_at'] is not None))
+        try:
+            current = wait_status(agent, 90, lambda s: s['phase'] == 'available' or (
+                s['phase'] == 'idle' and s['checked_at'] is not None))
+        except TimeoutError:
+            if attempt:
+                raise
+            print('No automatic offer before setup completed. Trying Check.', flush=True)
+            continue
         if current['phase'] == 'available':
             print('Update discovered automatically' if not attempt else 'Update discovered after explicit Check',
                   flush=True)
