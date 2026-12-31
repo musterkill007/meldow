@@ -5,12 +5,13 @@ use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
 use objc2_app_kit::{
     NSApplication, NSColor, NSEvent, NSFloatingWindowLevel, NSNormalWindowLevel, NSScreen, NSWindow, NSWindowButton,
-    NSWindowOcclusionState, NSWindowOrderingMode, NSWindowTabbingMode,
+    NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTabbingMode,
 };
 use objc2_foundation::{
     NSNotification, NSNotificationCenter, NSObjectProtocol, NSOperationQueue, NSPoint, NSRect, NSSize, NSString,
 };
 use oink_foundation::window_share::{WINDOW_SLOTS, WindowRect, WindowRelease};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewWindow};
 
 fn native_window(window: &WebviewWindow) -> Option<Retained<NSWindow>> {
@@ -262,10 +263,55 @@ pub(super) fn display_hz(window: &WebviewWindow) -> Option<u32> {
     Some(monitor_hz(screen.maximumFramesPerSecond().try_into().ok()?))
 }
 
+/// Tao would answer with what it was asked for last.
+pub(super) fn in_full_screen(window: &WebviewWindow) -> bool {
+    native_window(window).is_some_and(|w| w.styleMask().contains(NSWindowStyleMask::FullScreen))
+}
+
+/// Longer than the way into full screen and out of it takes.
+const REFUSED: Duration = Duration::from_secs(3);
+
+/// macOS may refuse this in the middle of another animation. Tao then believes
+/// that it is done, ignores the next request and tells nobody. So the window
+/// itself is looked at, now and once more when it should be there.
+pub(crate) fn set_full_screen(app: &AppHandle, window: &WebviewWindow, wanted: bool) {
+    let before = in_full_screen(window);
+    if window.is_fullscreen().is_ok_and(|tao| tao == before) {
+        let _ = window.set_fullscreen(wanted);
+    } else if before != wanted
+        && let Some(native) = native_window(window)
+    {
+        native.toggleFullScreen(None);
+    }
+    let asked = Instant::now();
+    if let Some(entry) = app.state::<Viewers>().entries.lock().unwrap().get_mut(window.label()) {
+        entry.asked = Some(asked);
+    }
+    let (app, window) = (app.clone(), window.clone());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(REFUSED).await;
+        crate::app::on_main(&app, move |app| {
+            let last = app
+                .state::<Viewers>()
+                .entries
+                .lock()
+                .unwrap()
+                .get(window.label())
+                .is_some_and(|entry| entry.asked == Some(asked));
+            let full_screen = in_full_screen(&window);
+            if last && full_screen != wanted {
+                tracing::info!(view = %window.label(), full_screen, "macOS refused to change full screen");
+                follow(app, &window, Report::Still { full_screen });
+                refresh_surface(app, window.label());
+            }
+        });
+    });
+}
+
 /// A window in full screen cannot be put away. A viewer leaves full screen
 /// first, and `follow` takes it from there to the Dock and back.
 pub(crate) fn minimize(app: &AppHandle, window: &WebviewWindow) {
-    let leaves = window.is_fullscreen().unwrap_or(false)
+    let leaves = in_full_screen(window)
         && app
             .state::<Viewers>()
             .entries
@@ -276,11 +322,11 @@ pub(crate) fn minimize(app: &AppHandle, window: &WebviewWindow) {
                 entry.away = Some(Away::Leaving);
                 true
             });
-    let _ = if leaves {
-        window.set_fullscreen(false)
+    if leaves {
+        set_full_screen(app, window, false);
     } else {
-        put_away(app, window)
-    };
+        let _ = put_away(app, window);
+    }
     refresh_surface(app, window.label());
 }
 
@@ -293,21 +339,6 @@ fn put_away(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
         app.hide()
     } else {
         window.minimize()
-    }
-}
-
-/// AppKit may refuse full screen in the middle of another animation. The
-/// viewer then stays in its window, and the page shows its controls again.
-pub(super) fn stay_windowed(app: &AppHandle, label: &str) {
-    let refused = app
-        .state::<Viewers>()
-        .entries
-        .lock()
-        .unwrap()
-        .get_mut(label)
-        .is_some_and(|entry| entry.away.take_if(|away| *away == Away::Returning).is_some());
-    if refused {
-        tell_page(app, label, false);
     }
 }
 
@@ -355,9 +386,7 @@ fn follow(app: &AppHandle, window: &WebviewWindow, report: Report) {
                 });
             });
         }
-        Some(Next::FullScreen) => {
-            let _ = window.set_fullscreen(true);
-        }
+        Some(Next::FullScreen) => set_full_screen(app, window, true),
         Some(Next::TellPage(fullscreen)) => tell_page(app, label, fullscreen),
         None => {}
     }

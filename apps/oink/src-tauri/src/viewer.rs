@@ -93,6 +93,9 @@ struct Entry {
     cover_watch: Option<tokio::sync::oneshot::Sender<()>>,
     #[cfg(target_os = "macos")]
     away: Option<Away>,
+    /// When full screen, or the way out of it, was asked for last.
+    #[cfg(target_os = "macos")]
+    asked: Option<Instant>,
 }
 
 impl Entry {
@@ -127,6 +130,10 @@ enum Away {
 enum Report {
     Entered,
     Exited,
+    /// macOS has refused one of the two. This is what the window still is.
+    Still {
+        full_screen: bool,
+    },
     PutAway,
     /// macOS says that the viewer is minimized or hidden, and that it is back.
     Stowed,
@@ -154,6 +161,9 @@ fn after(away: &mut Option<Away>, report: Report) -> Option<Next> {
         // asks for when the window is back.
         (Some(Away::Leaving), Report::Exited) => (*away, Some(Next::PutAway)),
         (_, Report::Exited) => (None, Some(Next::TellPage(false))),
+        // A window that was put away meanwhile gets full screen once it is back.
+        (Some(Away::Gone { .. }), Report::Still { .. }) => (*away, None),
+        (_, Report::Still { full_screen }) => (None, Some(Next::TellPage(full_screen))),
         (Some(Away::Leaving), Report::PutAway) => (Some(Away::Gone { reported: false }), None),
         // The keyboard may come to it once more before macOS says so.
         (Some(Away::Gone { .. } | Away::Returning), Report::Stowed) => (Some(Away::Gone { reported: true }), None),
@@ -590,6 +600,8 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
                     cover_watch: None,
                     #[cfg(target_os = "macos")]
                     away: None,
+                    #[cfg(target_os = "macos")]
+                    asked: None,
                 },
             );
             (label, true, None, false, false)
@@ -1217,11 +1229,13 @@ pub(crate) async fn viewer_fullscreen(
             if let Err(error) = record_native_visibility(&window) {
                 tracing::warn!(%error, "viewer visibility could not be recorded before full screen");
             }
-            window.set_fullscreen(fullscreen).map_err(|error| ApiError::Internal {
-                message: error.to_string(),
-            })?;
+            #[cfg(target_os = "macos")]
+            macos::set_full_screen(&handle, &window, fullscreen);
             #[cfg(windows)]
             {
+                window.set_fullscreen(fullscreen).map_err(|error| ApiError::Internal {
+                    message: error.to_string(),
+                })?;
                 let watch = fullscreen.then(|| watch_toolbar(&window)).flatten();
                 if let Some(entry) = handle
                     .state::<Viewers>()
@@ -1633,11 +1647,10 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
             (size.width as f64 / scale, size.height as f64 / scale),
         )
     });
+    #[cfg(windows)]
     let fullscreen = window.is_fullscreen().unwrap_or(false);
     #[cfg(target_os = "macos")]
-    if !fullscreen {
-        macos::stay_windowed(app, label);
-    }
+    let fullscreen = macos::in_full_screen(&window);
     #[cfg(target_os = "macos")]
     let on_active_space = macos::on_active_space(&window);
     #[cfg(target_os = "macos")]
@@ -1758,8 +1771,8 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
         // A minimized window has no size here, and a restored one its old size.
         #[cfg(windows)]
         let away = false;
-        // Tao calls a window full screen as soon as it was asked for. The
-        // toolbar is watched once the window is there.
+        // The window may still be on its way there. The toolbar is watched
+        // once it has arrived.
         let fullscreen = fullscreen && entry.toolbar_watch.is_some() && !away;
         // The source lets its pointer onto the picture while this holds. The
         // toolbar and a change of size leave it alone.
@@ -2175,6 +2188,23 @@ pub(crate) mod tests {
         let (follows, away) = minimized(&[Exited, PutAway, Key, Stowed, Back, Entered]);
         assert_eq!(follows[4..], [Some(Next::FullScreen), Some(Next::TellPage(true))]);
         assert_eq!(away, None);
+    }
+
+    #[test]
+    fn a_refused_change_of_full_screen_ends_the_absence_of_a_viewer_in_sight() {
+        use Report::*;
+        // On the way back. The viewer stays in its window.
+        let (follows, away) = minimized(&[Exited, PutAway, Key, Still { full_screen: false }]);
+        assert_eq!((follows[3], away), (Some(Next::TellPage(false)), None));
+        // On the way out. It stays in full screen, and the next way out is the
+        // person's own.
+        let (follows, away) = minimized(&[Still { full_screen: true }, Exited]);
+        assert_eq!(follows, [Some(Next::TellPage(true)), Some(Next::TellPage(false))]);
+        assert_eq!(away, None);
+        // Put away once more meanwhile. Its return has another try.
+        let (follows, away) = minimized(&[Exited, PutAway, Key, Stowed, Still { full_screen: false }, Back]);
+        assert_eq!(follows[4..], [None, Some(Next::FullScreen)]);
+        assert_eq!(away, Some(Away::Returning));
     }
 
     #[test]

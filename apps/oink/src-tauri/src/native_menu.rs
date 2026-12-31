@@ -165,9 +165,7 @@ pub(crate) fn window_command(app: &AppHandle, id: &str) {
             let _ = window.close();
         }
         "shell-minimize" => crate::viewer::macos::minimize(app, &window),
-        EXIT_FULL_SCREEN => {
-            let _ = window.set_fullscreen(false);
-        }
+        EXIT_FULL_SCREEN => crate::viewer::macos::set_full_screen(app, &window, false),
         _ => {}
     }
 }
