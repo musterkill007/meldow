@@ -4,8 +4,8 @@ use super::{Away, Next, Report, Viewers, after, held::corner, monitor_hz, refres
 use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSFloatingWindowLevel, NSNormalWindowLevel, NSScreen, NSWindow, NSWindowOcclusionState,
-    NSWindowOrderingMode, NSWindowTabbingMode,
+    NSApplication, NSColor, NSEvent, NSFloatingWindowLevel, NSNormalWindowLevel, NSScreen, NSWindow, NSWindowButton,
+    NSWindowOcclusionState, NSWindowOrderingMode, NSWindowTabbingMode,
 };
 use objc2_foundation::{
     NSNotification, NSNotificationCenter, NSObjectProtocol, NSOperationQueue, NSPoint, NSRect, NSSize, NSString,
@@ -237,6 +237,26 @@ pub(super) fn covered(window: &WebviewWindow) -> bool {
         && NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(pointer, 0, mtm) != native.windowNumber()
 }
 
+/// In full screen macOS keeps the title bar in a window of its own. It slides
+/// that over the picture together with the menu bar, and the clicks there go to
+/// it. The window is empty here and lets them through. Making it transparent
+/// does not last, because macOS sets its alpha with every slide.
+fn empty_title_bar(window: &WebviewWindow, empty: bool) {
+    let Some(native) = native_window(window) else { return };
+    let bar = native
+        .standardWindowButton(NSWindowButton::CloseButton)
+        .and_then(|button| button.window())
+        .filter(|bar| bar.windowNumber() != native.windowNumber());
+    let Some(bar) = bar else { return };
+    if let Some(content) = bar.contentView() {
+        content.setHidden(empty);
+    }
+    bar.setOpaque(false);
+    bar.setBackgroundColor(Some(&NSColor::clearColor()));
+    bar.setHasShadow(false);
+    bar.setIgnoresMouseEvents(true);
+}
+
 pub(super) fn display_hz(window: &WebviewWindow) -> Option<u32> {
     let screen = native_window(window)?.screen()?;
     Some(monitor_hz(screen.maximumFramesPerSecond().try_into().ok()?))
@@ -368,6 +388,8 @@ pub(crate) fn watch_displays(app: &AppHandle) -> Vec<Retained<ProtocolObject<dyn
         ("NSApplicationDidChangeScreenParametersNotification", None),
         ("NSWindowDidBecomeKeyNotification", Some(Report::Key)),
         ("NSWindowDidEnterFullScreenNotification", Some(Report::Entered)),
+        // The title bar goes back to the viewer after this.
+        ("NSWindowWillExitFullScreenNotification", None),
         ("NSWindowDidExitFullScreenNotification", Some(Report::Exited)),
     ]
     .into_iter()
@@ -392,6 +414,7 @@ pub(crate) fn watch_displays(app: &AppHandle) -> Vec<Retained<ProtocolObject<dyn
                 {
                     continue;
                 }
+                empty_title_bar(&window, name != "NSWindowWillExitFullScreenNotification");
                 if let Some(report) = report {
                     follow(&app, &window, report);
                 }
