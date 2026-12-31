@@ -1112,10 +1112,9 @@ impl CursorPublisher {
     /// confirms something newer. So a message is tried now and then all the same.
     async fn hide(&mut self, channel: &dyn DataChannel, revision: u64) -> Result<bool> {
         let free = channel.outstanding_bytes().await? < CURSOR_MOTION_BUFFER_LIMIT;
-        if free
-            || self
-                .position
-                .is_none_or(|(.., sent)| sent.elapsed() >= CURSOR_POSITION_REFRESH)
+        if self
+            .position
+            .is_none_or(|(.., sent)| sent.elapsed() >= CURSOR_POSITION_REFRESH)
         {
             self.send_position(channel, revision, None).await?;
         }
