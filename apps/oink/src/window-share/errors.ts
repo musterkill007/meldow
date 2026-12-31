@@ -35,6 +35,8 @@ const KNOWN: ReadonlyArray<readonly [string, MessageKey]> = [
   ['screen_recording_permission_required', '请在 Mac 的“系统设置 › 隐私与安全性 › 屏幕录制”中允许 Meldow'],
   ['screen_recording_reopen_required', '屏幕录制已允许，但 macOS 要求重新打开 Mac 上的 Meldow 才能生效'],
   ['window video connection timed out', '画面没能接通，请重试。'],
+  ['window video connection was interrupted', '和另一台电脑的网络断开了，请检查网络后重新开启。'],
+  ['window video connection did not recover', '和另一台电脑的网络断开了，请检查网络后重新开启。'],
 ];
 
 /** The Mac that owns the desktop may not record its screen. Only a person at that Mac can change it. */

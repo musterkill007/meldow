@@ -46,6 +46,7 @@ export const en = {
   "无法打开共享窗口": "Could not open the shared window",
   "窗口连接已中断": "The window connection was lost",
   "画面没能接通，请重试。": "The picture did not come through. Try again.",
+  "和另一台电脑的网络断开了，请检查网络后重新开启。": "The network connection to the other computer was lost. Check the network, then start again.",
   "窗口共享已结束": "Window sharing has ended",
   "正在连接共享窗口…": "Connecting to the shared window…",
   "停止共享窗口": "Stop sharing window",
