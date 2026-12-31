@@ -259,7 +259,7 @@ it('minimizes from full screen and keeps that layout for the way back', async ()
   expect(button()).toBeNull();
 });
 
-it('reveals controls above native video without resizing the stream or forwarding control clicks', async () => {
+it('reveals controls above native video without resizing the stream or taking the keyboard from it', async () => {
   const current = { ...session(), state: 'ready' as const };
   native.attach.mockResolvedValue({ session: current, language: 'en',
     native: { sequence: 1, playing: true, presented_revision: 1, error: null } });
@@ -277,7 +277,7 @@ it('reveals controls above native video without resizing the stream or forwardin
   expect(view.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
   act(() => native.toolbar?.({ payload: true }));
   expect(view.getByRole('button', { name: 'Exit full screen' })).toBeTruthy();
-  expect(latest()).toMatchObject({ ...size, overlay_height: 44, media_ready: false });
+  expect(latest()).toMatchObject({ ...size, overlay_height: 44, media_ready: true });
   act(() => native.toolbar?.({ payload: false }));
   expect(latest()).toMatchObject({ ...size, overlay_height: 0, media_ready: true });
   await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });

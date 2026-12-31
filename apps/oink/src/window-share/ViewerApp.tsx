@@ -72,7 +72,7 @@ export function ViewerApp() {
       overlay_height: state.current.overlay ? toolbar.current?.getBoundingClientRect().height ?? 0 : 0,
       geometry_revision: current.geometry.revision,
       ...(resume ? { resume: true } : {}),
-      media_ready: ready && !failure && !state.current.paused && !state.current.overlay && document.visibilityState === 'visible'
+      media_ready: ready && !failure && !state.current.paused && document.visibilityState === 'visible'
         && revision === current.geometry.revision && current.state === 'ready'
         // A native picture reports its revision only for a picture of the geometry's size.
         && (nativePicture || (element.videoWidth === current.geometry.width

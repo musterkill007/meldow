@@ -1672,7 +1672,6 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
             && entry.session.geometry.rtp_timestamp.is_some()
             && bounds.geometry_revision == entry.session.geometry.revision
             && bounds.media_ready
-            && bounds.overlay_height == 0.
             // The page relays the native picture's revision; trust only the picture itself.
             && entry
                 .native
@@ -1687,7 +1686,7 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
                 session_revision = entry.session.geometry.revision,
                 picture_revision = ?entry.native.as_ref().map(|native| native.status().presented_revision),
                 anchored = entry.session.geometry.rtp_timestamp.is_some(),
-                state = ?entry.session.state, overlay = bounds.overlay_height > 0.,
+                state = ?entry.session.state,
                 "viewer input surface"
             );
         }
@@ -1741,7 +1740,7 @@ pub(crate) fn refresh_surface(app: &AppHandle, label: &str) {
                 focused,
                 visible,
                 media_ready: ready,
-                covered: entry.covered,
+                covered: entry.covered || bounds.overlay_height > 0.,
             },
             covers,
             entry.surface_sequence,

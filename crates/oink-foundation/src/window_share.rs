@@ -404,8 +404,9 @@ pub struct WindowSurface {
     pub focused: bool,
     pub visible: bool,
     pub media_ready: bool,
-    /// Something else lies over the viewer where the pointer is, the Dock or a
-    /// notification for example. A click there is not meant for the picture.
+    /// Something lies over the picture where the pointer is: the Dock, a
+    /// notification or the viewer's own toolbar in full screen. A click there
+    /// is not meant for the picture, but the keyboard is.
     #[serde(default)]
     pub covered: bool,
 }
