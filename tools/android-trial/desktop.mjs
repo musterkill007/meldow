@@ -107,7 +107,7 @@ async function exercise(url) {
   const cdp = await connect();
   async function evaluate(fn, ...args) {
     const expression = '(' + fn.toString() + ')(...' + JSON.stringify(args) + ')';
-    const reply = await cdp('Runtime.evaluate', { expression, returnByValue: true });
+    const reply = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     requireStep(!reply.exceptionDetails);
     return reply.result.value;
   }
@@ -176,6 +176,17 @@ async function exercise(url) {
     return metrics.contrast > 12;
   });
   requireStep(await evaluate(() => location.hash === '' && document.getElementById('control').disabled));
+  stage = 'consumed invitation';
+  // The public admission prefix must stop working as soon as the QR is used.
+  metrics.replay = await evaluate(async hint => {
+    const response = await fetch('/offer', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hint }),
+    });
+    return response.status;
+  }, new URL(url).hash.slice(1, 17));
+  requireStep(metrics.replay === 403);
+  metrics.directory = await evaluate(async () => (await fetch('/windows')).status);
+  requireStep(metrics.directory === 404);
   stage = 'zoom';
   const width = await evaluate(() => document.getElementById('video').getBoundingClientRect().width);
   requireStep(width > 0);

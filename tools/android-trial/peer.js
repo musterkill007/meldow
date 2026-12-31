@@ -7,7 +7,8 @@
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const state = () => document.body?.dataset.state;
   const key = n => 'ABC'[n].repeat(43);
-  const stats = { connections: 0, taps: 0, scrolls: 0, decoded: 0, paused: 0, live: 0, visibility: 0 };
+  const stats = { connections: 0, taps: 0, scrolls: 0, decoded: 0, paused: 0, live: 0, visibility: 0,
+    step: 'page', offered: 0, answered: 0, webview: Number(navigator.userAgent.match(/Chrome\/(\d+)/)?.[1]) };
   const width = 640, height = 400;
   let stage = 'boot', failed, session, stopped = false;
 
@@ -27,7 +28,8 @@
     const result = await hostFetch('/fixture', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...stats, stage: failed || stage, state: state(), rtc: session?.pc.connectionState, ...extra }),
+      body: JSON.stringify({ ...stats, stage: failed || stage, state: state(), rtc: session?.pc.connectionState,
+        ice: session?.pc.iceConnectionState, width: id('video')?.videoWidth, ...extra }),
     });
     check(result.ok, 'fixture_action');
   }
@@ -63,19 +65,21 @@
   async function offer() {
     const number = stats.connections;
     check(number < 2 && !stopped, 'unexpected_connection');
+    stats.step = 'transport';
     const pc = new RTCPeerConnection({ iceServers: [] });
+    const receiver = window.RTCRtpReceiver?.getCapabilities?.('video');
+    if (receiver) stats.h264 = Number(receiver.codecs.some(c => c.mimeType === 'video/H264'));
+    stats.step = 'channel';
     const dc = pc.createDataChannel('meldow-phone');
+    stats.step = 'draw';
     draw();
+    stats.step = 'canvas';
     const stream = source.captureStream(12);
     const track = stream.getVideoTracks()[0];
-    const tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
-    // Prefer the desktop codec where this AVD provides one. Never claim an
-    // H.264 result if the emulator had to use its software VP8 codec.
-    const codecs = RTCRtpSender.getCapabilities('video')?.codecs || [];
-    if (tr.setCodecPreferences && codecs.some(c => c.mimeType === 'video/H264')) {
-      tr.setCodecPreferences([...codecs].sort((a, b) => Number(b.mimeType === 'video/H264') - Number(a.mimeType === 'video/H264')));
-    }
-    const sender = tr.sender;
+    // Let the installed WebView negotiate its supported codecs. The Android
+    // reports use getStats(), never an assumed desktop codec.
+    stats.step = 'video';
+    const sender = pc.addTrack(track, stream);
     const timer = setInterval(draw, 90);
     const send = message => dc.send(JSON.stringify(message));
     let authorized = false;
@@ -108,17 +112,22 @@
         stopped = true;
       }
     };
+    stats.step = 'local_offer';
     await pc.setLocalDescription(await pc.createOffer());
+    stats.step = 'candidates';
     await wait(() => pc.iceGatheringState === 'complete', 10000);
+    stats.candidates = (pc.localDescription.sdp.match(/^a=candidate:/gm) || []).length;
+    stats.step = 'offer_sent';
+    stats.offered++;
     return { id: 'd'.repeat(32), sdp: pc.localDescription.sdp };
   }
-  window.fetch = async (url, options) => {
-    const request = new Request(url, options);
-    const target = new URL(request.url);
-    const body = await request.text();
-    const sent = [request.url, body, ...request.headers.values()].join(' ');
+  async function signal(url, options) {
+    stats.step = 'request';
+    const target = new URL(url, location.href);
+    const body = options.body;
+    const sent = [target.href, body, JSON.stringify(options.headers)].join(' ');
     check(![0, 1, 2].some(n => sent.includes(key(n))), 'secret_in_request');
-    check(target.origin === location.origin && request.method === 'POST', 'unexpected_request');
+    check(target.origin === location.origin && options.method === 'POST', 'unexpected_request');
     if (target.pathname === '/offer') {
       check(JSON.parse(body).hint === key(stats.connections).slice(0, 16), 'wrong_hint');
       return new Response(JSON.stringify(await offer()), { headers: { 'Content-Type': 'application/json' } });
@@ -126,8 +135,20 @@
     check(target.pathname === '/answer', 'unexpected_route');
     const answer = JSON.parse(body);
     check(answer.id === 'd'.repeat(32), 'wrong_session');
+    stats.step = 'answer';
     await session.pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+    stats.answered++;
+    stats.step = 'answered';
     return new Response(null, { status: 204 });
+  }
+  window.fetch = async (url, options) => {
+    try {
+      return await signal(url, options);
+    } catch (error) {
+      stats.fault = error.name;
+      fail('signaling');
+      throw error;
+    }
   };
 
   function point(button, dy = 0) {
