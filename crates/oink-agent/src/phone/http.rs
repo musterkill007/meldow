@@ -64,7 +64,7 @@ pub(super) async fn serve(listener: TcpListener, sender: mpsc::Sender<Request>) 
                         let header = format!(
                             "HTTP/1.1 {code} {}\r\nContent-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\n\
                             Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
-                            Referrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\n\
+                            Referrer-Policy: same-origin\r\nCross-Origin-Resource-Policy: same-origin\r\n\
                             Permissions-Policy: camera=(), microphone=(), geolocation=()\r\n\
                             Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; \
                             connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n",
@@ -109,7 +109,11 @@ fn parse(raw: &[u8], local: SocketAddr) -> Result<Option<Route>, u16> {
     let get = |name: &str| {
         let mut values = req.headers.iter().filter(|h| h.name.eq_ignore_ascii_case(name));
         let value = values.next().map(|h| h.value);
-        if values.next().is_some() { Err(400u16) } else { Ok(value) }
+        if values.next().is_some() {
+            Err(400u16)
+        } else {
+            Ok(value)
+        }
     };
     if get("host")? != Some(local.to_string().as_bytes()) || get("transfer-encoding")?.is_some() {
         return Err(403);
@@ -124,13 +128,22 @@ fn parse(raw: &[u8], local: SocketAddr) -> Result<Option<Route>, u16> {
                 return Err(403);
             }
             let bytes = get("content-length")?.ok_or(400u16)?;
-            let length = std::str::from_utf8(bytes).ok().and_then(|s| s.parse::<usize>().ok()).ok_or(400u16)?;
-            if !(1..=MAX_BODY).contains(&length) { return Err(413); }
+            let length = std::str::from_utf8(bytes)
+                .ok()
+                .and_then(|s| s.parse::<usize>().ok())
+                .ok_or(400u16)?;
+            if !(1..=MAX_BODY).contains(&length) {
+                return Err(413);
+            }
             length
         }
         _ => return Err(404),
     };
-    Ok(Some(Route { path: path.to_owned(), length, offset }))
+    Ok(Some(Route {
+        path: path.to_owned(),
+        length,
+        offset,
+    }))
 }
 
 async fn handle(
@@ -143,10 +156,16 @@ async fn handle(
     let mut n = 0;
     let route = loop {
         let got = stream.read(&mut bytes[n..]).await.map_err(|_| 400u16)?;
-        if got == 0 { return Err(400); }
+        if got == 0 {
+            return Err(400);
+        }
         n += got;
-        if let Some(route) = parse(&bytes[..n], local)? { break route; }
-        if n == HEADER { return Err(413); }
+        if let Some(route) = parse(&bytes[..n], local)? {
+            break route;
+        }
+        if n == HEADER {
+            return Err(413);
+        }
     };
     match route.path.as_str() {
         "/" => return Ok(("text/html", HTML.into())),
@@ -155,7 +174,9 @@ async fn handle(
         _ => {}
     }
     let end = route.offset + route.length;
-    if n > end { return Err(400); }
+    if n > end {
+        return Err(400);
+    }
     bytes.resize(end, 0);
     stream.read_exact(&mut bytes[n..]).await.map_err(|_| 400u16)?;
     let body = &bytes[route.offset..];
@@ -178,7 +199,9 @@ mod tests {
     #[test]
     fn rejects_other_origins_hosts_and_ambiguous_framing() {
         let local = SocketAddr::from(([127, 0, 0, 1], 3210));
-        let valid = format!("POST /offer HTTP/1.1\r\nHost: {local}\r\nOrigin: http://{local}\r\nContent-Type: application/json\r\nContent-Length: 20\r\n\r\n");
+        let valid = format!(
+            "POST /offer HTTP/1.1\r\nHost: {local}\r\nOrigin: http://{local}\r\nContent-Type: application/json\r\nContent-Length: 20\r\n\r\n"
+        );
         assert_eq!(parse(valid.as_bytes(), local).unwrap().unwrap().length, 20);
         for invalid in [
             valid.replace("http://", "http://other."),

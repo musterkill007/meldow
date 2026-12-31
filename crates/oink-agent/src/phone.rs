@@ -21,7 +21,9 @@ const RECONNECT: Duration = Duration::from_secs(90);
 
 pub(crate) fn supported(node: &Node) -> ApiResult<()> {
     if !env!("OINK_RELEASE_VERSION").ends_with("-test") || !node.inner.native_services {
-        return Err(ApiError::Unsupported { message: "phone_unsupported".into() });
+        return Err(ApiError::Unsupported {
+            message: "phone_unsupported".into(),
+        });
     }
     Ok(())
 }
@@ -37,7 +39,9 @@ pub(crate) fn addresses() -> Vec<Ipv4Addr> {
 }
 
 fn unavailable() -> ApiError {
-    ApiError::Unavailable { message: "phone_window_unavailable".into() }
+    ApiError::Unavailable {
+        message: "phone_window_unavailable".into(),
+    }
 }
 
 pub(crate) fn windows(node: &Node) -> ApiResult<Vec<WindowInfo>> {
@@ -46,7 +50,9 @@ pub(crate) fn windows(node: &Node) -> ApiResult<Vec<WindowInfo>> {
     if crate::agent_api::permission_state(node, crate::api::PermissionKind::ScreenRecording)
         != oink_foundation::input::PermissionState::Granted
     {
-        return Err(ApiError::InvalidState { message: "screen_recording_permission_required".into() });
+        return Err(ApiError::InvalidState {
+            message: "screen_recording_permission_required".into(),
+        });
     }
     capture::windows().map_err(|_| unavailable())
 }
@@ -75,7 +81,10 @@ impl Drop for Active {
 
 impl Host {
     pub(crate) fn status(&self) -> PhoneStatus {
-        lock(&self.current).as_ref().map(|a| lock(&a.status).clone()).unwrap_or_default()
+        lock(&self.current)
+            .as_ref()
+            .map(|a| lock(&a.status).clone())
+            .unwrap_or_default()
     }
 
     pub(crate) fn stop(&self) {
@@ -86,15 +95,28 @@ impl Host {
         supported(node)?;
         let mut current = lock(&self.current);
         if current.as_ref().is_some_and(|active| {
-            matches!(lock(&active.status).state, PhoneState::Waiting | PhoneState::Connecting | PhoneState::Live | PhoneState::Paused)
+            matches!(
+                lock(&active.status).state,
+                PhoneState::Waiting | PhoneState::Connecting | PhoneState::Live | PhoneState::Paused
+            )
         }) {
-            return Err(ApiError::InvalidState { message: "phone_busy".into() });
+            return Err(ApiError::InvalidState {
+                message: "phone_busy".into(),
+            });
         }
-        let ip = addresses().into_iter().find(|ip| ip.to_string() == address).ok_or_else(unavailable)?;
+        let ip = addresses()
+            .into_iter()
+            .find(|ip| ip.to_string() == address)
+            .ok_or_else(unavailable)?;
         if control && !input::available() {
-            return Err(ApiError::InvalidState { message: "accessibility_required".into() });
+            return Err(ApiError::InvalidState {
+                message: "accessibility_required".into(),
+            });
         }
-        let selected = windows(node)?.into_iter().find(|w| w.valid() && w.id == id && w.pid == pid).ok_or_else(unavailable)?;
+        let selected = windows(node)?
+            .into_iter()
+            .find(|w| w.valid() && w.id == id && w.pid == pid)
+            .ok_or_else(unavailable)?;
         let source = Source::Desktop {
             node: Arc::downgrade(&node.inner),
             revision: node.pause_revision(),
@@ -144,7 +166,9 @@ impl Source {
             Self::Desktop { node, revision, .. } => node.upgrade().is_some_and(|inner| {
                 let owner = Node { inner };
                 let stopping = *owner.stop_receiver().borrow();
-                !stopping && owner.pause_revision() == *revision && !owner.fully_paused()
+                !stopping
+                    && owner.pause_revision() == *revision
+                    && !owner.fully_paused()
                     && !crate::window_share::source_paused(&owner)
                     && owner.input_backend().session_locked() != Some(true)
             }),
@@ -158,11 +182,17 @@ impl Source {
     fn snapshot(&self, revision: u64) -> anyhow::Result<Option<(WindowInfo, WindowGeometry)>> {
         match self {
             Self::Desktop { selected, .. } => {
-                let Some(window) = capture::shown_window(selected) else {
-                    anyhow::ensure!(!matches!(capture::absence(selected), capture::Absence::Closed), "window closed");
+                let Some(window) = capture::phone_window(selected) else {
+                    anyhow::ensure!(
+                        !matches!(capture::absence(selected), capture::Absence::Closed),
+                        "window closed"
+                    );
                     return Ok(None);
                 };
-                anyhow::ensure!(window.id == selected.id && window.pid == selected.pid, "window replaced");
+                anyhow::ensure!(
+                    window.id == selected.id && window.pid == selected.pid,
+                    "window replaced"
+                );
                 Ok(capture::window_geometry(&window, revision).map(|geometry| (window, geometry)))
             }
             #[cfg(all(test, feature = "phone-trial"))]
@@ -177,6 +207,7 @@ struct Invitation {
     cancel: watch::Receiver<bool>,
     key: String,
     deadline: Instant,
+    live: Option<session::Live>,
 }
 
 fn invitation(ip: Ipv4Addr, source: Source) -> anyhow::Result<(Active, impl Future<Output = ()> + Send + 'static)> {
@@ -196,10 +227,14 @@ fn invitation(ip: Ipv4Addr, source: Source) -> anyhow::Result<(Active, impl Futu
         cancel: revoked,
         key,
         deadline: Instant::now() + SCAN,
+        live: None,
     };
     Ok((Active { status, cancel }, async move {
         let result = invite.run(listener).await.unwrap_or(PhoneState::Error);
-        *lock(&invite.status) = PhoneStatus { state: result, ..PhoneStatus::default() };
+        *lock(&invite.status) = PhoneStatus {
+            state: result,
+            ..PhoneStatus::default()
+        };
     }))
 }
 
@@ -220,12 +255,18 @@ impl Invitation {
                 }
             }
         };
-        tokio::select! {
+        let outcome = tokio::select! {
             biased;
             _ = monitor => Ok(PhoneState::Ended),
             result = http::serve(listener, tx) => result.map(|()| PhoneState::Ended),
             result = self.connections(&mut rx) => result,
+        };
+        // A blocking start or resize can outlive the future that awaited it.
+        // Revoke the media path even if a worker still owns a sender reference.
+        if let Some(live) = self.live.take() {
+            live.end().await;
         }
+        outcome
     }
 }
 

@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-host-and-window-trial-${{ github.ref }}
+  group: android-window-trial-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_INCREMENTAL: '0'

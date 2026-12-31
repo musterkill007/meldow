@@ -601,6 +601,16 @@ char *oink_window_shown(uint32_t windowID, int32_t expectedPID) {
     }
 }
 
+// A phone must not restore or move the window just to obtain a picture.
+// On-screen includes an obscured window, but not a minimized or hidden one.
+char *oink_phone_window(uint32_t windowID, int32_t expectedPID) {
+    @autoreleasepool {
+        NSDictionary *record = owned_window_record(windowID, expectedPID);
+        if (![record[(id)kCGWindowIsOnscreen] boolValue] || transparent(record)) return NULL;
+        return window_json(record, OinkServerFrame);
+    }
+}
+
 // The windows of applications that stand on the display rectangle right now,
 // also their dialogs and pop-ups. No application is asked.
 char *oink_windows_on(double x, double y, double width, double height) {

@@ -179,6 +179,7 @@ mod platform {
         fn oink_window_icon_png(window: u32, expected_pid: i32, edge: u32) -> *mut c_char;
         fn oink_window_observed(window: u32, expected_pid: i32) -> *mut c_char;
         fn oink_window_shown(window: u32, expected_pid: i32) -> *mut c_char;
+        fn oink_phone_window(window: u32, expected_pid: i32) -> *mut c_char;
         fn oink_window_absence(window: u32, expected_pid: i32) -> i32;
         fn oink_window_unminimize(window: u32, expected_pid: i32);
         fn oink_leave_full_screen(x: f64, y: f64, width: f64, height: f64) -> bool;
@@ -651,6 +652,16 @@ mod platform {
         }
         // SAFETY: The native lookup checks both IDs and transfers one owned string.
         parse_window(unsafe { take_string(oink_window_observed(window.id, window.pid)) })
+            .filter(|info| info.id == window.id && info.pid == window.pid)
+    }
+
+    /// Current on-screen geometry without requesting accessibility access.
+    pub fn phone_window(window: &WindowInfo) -> Option<WindowInfo> {
+        if !window.valid() {
+            return None;
+        }
+        // SAFETY: native code checks ownership and transfers just the owned JSON string.
+        parse_window(unsafe { take_string(oink_phone_window(window.id, window.pid)) })
             .filter(|info| info.id == window.id && info.pid == window.pid)
     }
 
@@ -1159,6 +1170,10 @@ pub(crate) fn start_sender_display(
 ) -> Result<CaptureSession> {
     start_display(display, geometry, on_frame, on_error)
 }
+#[cfg(windows)]
+pub use platform::observed_window as phone_window;
+#[cfg(target_os = "macos")]
+pub use platform::phone_window;
 #[cfg(target_os = "macos")]
 pub use platform::{
     CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus, gather_dialog,

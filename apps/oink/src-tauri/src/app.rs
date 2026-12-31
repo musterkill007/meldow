@@ -133,7 +133,11 @@ async fn execute_api_call(
 ) -> Result<Reply, ApiError> {
     let phone = matches!(
         &request,
-        Request::PhoneStart { .. } | Request::PhoneStop | Request::PhoneStatus | Request::PhoneAddresses | Request::PhoneWindows
+        Request::PhoneStart { .. }
+            | Request::PhoneStop
+            | Request::PhoneStatus
+            | Request::PhoneAddresses
+            | Request::PhoneWindows
     );
     if crate::shell_policy::View::from_label(window.label()).is_none() || (phone && window.label() != "main") {
         return Err(ApiError::InvalidState {

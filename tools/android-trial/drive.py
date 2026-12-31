@@ -81,6 +81,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        host = self.headers.get('Host')
+        if host not in origins:
+            self.respond(status=403)
+            return
+        if self.path == '/health':
+            self.respond(status=204)
+            return
+        if self.path == '/':
+            report['transport'] = origins[host]
+            record({'stage': 'document'})
         item = files.get(self.path)
         if item is None:
             self.respond(status=404)
@@ -88,7 +98,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(*item)
 
     def do_POST(self):
-        if self.path != '/fixture' or self.headers.get('Origin') != origin:
+        host = self.headers.get('Host')
+        if self.path != '/fixture' or host not in origins or self.headers.get('Origin') != 'http://' + host:
             self.respond(status=403)
             return
         try:
@@ -129,12 +140,17 @@ if __name__ == '__main__':
     # Reachable only from the runner and the emulator via its host alias.
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         server.daemon_threads = False
-        origin = f'http://10.0.2.2:{server.server_port}'
+        port = server.server_port
+        origins = {f'10.0.2.2:{port}': 'emulator_alias', f'127.0.0.1:{port}': 'adb_reverse'}
         server.timeout = 1
-        adb('shell', 'am', 'start', '-n', COMPONENT, '--ei', 'port', server.server_port)
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline and report['result'] == 'running':
-            server.handle_request()
+        adb('reverse', f'tcp:{port}', f'tcp:{port}')
+        try:
+            adb('shell', 'am', 'start', '-n', COMPONENT, '--ei', 'port', port)
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline and report['result'] == 'running':
+                server.handle_request()
+        finally:
+            adb('reverse', '--remove', f'tcp:{port}')
     if report['result'] != 'passed':
         if foreground():
             capture('failed')

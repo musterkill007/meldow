@@ -1919,7 +1919,9 @@ pub trait AgentApi: Send + Sync {
         Ok(Vec::new())
     }
     fn phone_start(&self, _id: u32, _pid: i32, _control: bool, _address: String) -> ApiResult<PhoneStatus> {
-        Err(ApiError::Unsupported { message: "phone_unsupported".into() })
+        Err(ApiError::Unsupported {
+            message: "phone_unsupported".into(),
+        })
     }
     fn phone_status(&self) -> ApiResult<PhoneStatus> {
         Ok(PhoneStatus::default())
@@ -2684,7 +2686,9 @@ pub struct PhoneStatus {
 
 impl std::fmt::Debug for PhoneStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PhoneStatus").field("state", &self.state).finish_non_exhaustive()
+        f.debug_struct("PhoneStatus")
+            .field("state", &self.state)
+            .finish_non_exhaustive()
     }
 }
 
@@ -2787,7 +2791,12 @@ pub fn dispatch<A: AgentApi + ?Sized>(api: &A, req: Request) -> ApiResult<Reply>
         R::IndependentWindows => api.independent_windows().map(Reply::IndependentWindows),
         R::PhoneAddresses => api.phone_addresses().map(Reply::PhoneAddresses),
         R::PhoneWindows => api.phone_windows().map(Reply::IndependentWindows),
-        R::PhoneStart { id, pid, control, address } => api.phone_start(id, pid, control, address).map(Reply::PhoneStatus),
+        R::PhoneStart {
+            id,
+            pid,
+            control,
+            address,
+        } => api.phone_start(id, pid, control, address).map(Reply::PhoneStatus),
         R::PhoneStatus => api.phone_status().map(Reply::PhoneStatus),
         R::PhoneStop => unit(api.phone_stop()),
         R::IndependentSend { peer, id, pid } => unit(api.independent_send(peer, id, pid)),

@@ -13,12 +13,27 @@ const CHECK: Duration = Duration::from_millis(400);
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Message {
-    Auth { key: String },
+    Auth {
+        key: String,
+    },
     Ping,
     Stop,
-    Visibility { visible: bool },
-    Tap { x: f64, y: f64, width: u32, height: u32 },
-    Scroll { x: f64, y: f64, width: u32, height: u32, dy: f64 },
+    Visibility {
+        visible: bool,
+    },
+    Tap {
+        x: f64,
+        y: f64,
+        width: u32,
+        height: u32,
+    },
+    Scroll {
+        x: f64,
+        y: f64,
+        width: u32,
+        height: u32,
+        dy: f64,
+    },
 }
 
 // The phone can initiate checks against this computer's single host candidate.
@@ -31,8 +46,10 @@ fn answer_for_peer(sdp: &str, peer: IpAddr) -> Result<String> {
         ensure!(!line.contains('\r'), "invalid line");
         if let Some(candidate) = line.strip_prefix("a=candidate:") {
             let fields: Vec<_> = candidate.split_whitespace().take(8).collect();
-            if fields.len() != 8 || !fields[2].eq_ignore_ascii_case("udp")
-                || fields[4].parse::<IpAddr>() != Ok(peer) || fields[7] != "host"
+            if fields.len() != 8
+                || !fields[2].eq_ignore_ascii_case("udp")
+                || fields[4].parse::<IpAddr>() != Ok(peer)
+                || fields[7] != "host"
             {
                 continue;
             }
@@ -43,16 +60,24 @@ fn answer_for_peer(sdp: &str, peer: IpAddr) -> Result<String> {
     Ok(out)
 }
 
-async fn authenticate(first: Request, rx: &mut mpsc::Receiver<Request>, secret: &str) -> Result<(Arc<PhoneSender>, PhoneChannel)> {
+async fn authenticate(
+    first: Request,
+    rx: &mut mpsc::Receiver<Request>,
+    secret: &str,
+) -> Result<(Arc<PhoneSender>, PhoneChannel)> {
     let peer = first.peer;
     let id = key()?;
     let (sender, channel) = PhoneSender::new(peer, Arc::new(|_| {})).await?;
     let offer = sender.offer().await?;
-    ensure!(first.reply.send(Ok(json!({"id":id,"sdp":offer}).to_string())).is_ok(), "offer abandoned");
+    ensure!(
+        first.reply.send(Ok(json!({"id":id,"sdp":offer}).to_string())).is_ok(),
+        "offer abandoned"
+    );
     loop {
         let request = rx.recv().await.context("server closed")?;
         if let Signal::Answer { id: ticket, sdp } = &request.signal
-            && request.peer.ip() == peer.ip() && *ticket == id
+            && request.peer.ip() == peer.ip()
+            && *ticket == id
         {
             let answer = answer_for_peer(sdp, peer.ip())?;
             sender.answer(answer).await?;
@@ -67,6 +92,19 @@ async fn authenticate(first: Request, rx: &mut mpsc::Receiver<Request>, secret: 
         bail!("phone authentication failed");
     }
     Ok((Arc::new(sender), channel))
+}
+
+pub(super) struct Live {
+    sender: Arc<PhoneSender>,
+    channel: PhoneChannel,
+}
+
+impl Live {
+    pub(super) async fn end(self) {
+        self.sender.set_visible(false);
+        let _ = timeout(Duration::from_millis(150), self.channel.send(r#"{"type":"ended"}"#)).await;
+        self.sender.close().await;
+    }
 }
 
 impl Invitation {
@@ -87,7 +125,11 @@ impl Invitation {
             lock(&self.status).state = PhoneState::Connecting;
             let handshake = authenticate(first, rx, &self.key);
             let Ok(Ok((sender, channel))) = timeout(remaining.min(HANDSHAKE), handshake).await else {
-                lock(&self.status).state = if paired { PhoneState::Paused } else { PhoneState::Waiting };
+                lock(&self.status).state = if paired {
+                    PhoneState::Paused
+                } else {
+                    PhoneState::Waiting
+                };
                 continue;
             };
             // Consume the QR on first successful proof. Reconnection credentials
@@ -104,8 +146,10 @@ impl Invitation {
             self.key = next;
             paired = true;
             lock(&self.status).url = None;
+            self.live = Some(Live { sender, channel });
+            let Live { sender, channel } = self.live.as_ref().unwrap();
             let result = {
-                let live = self.stream(&sender, &channel);
+                let live = self.stream(sender, channel);
                 tokio::pin!(live);
                 loop {
                     tokio::select! {
@@ -118,15 +162,14 @@ impl Invitation {
                     }
                 }
             };
-            if let Ok(ended) = result {
-                if ended {
-                    let _ = channel.send(r#"{"type":"ended"}"#).await;
-                }
-            } else {
+            if result.is_err() {
                 let _ = channel.send(r#"{"type":"error","reason":"capture"}"#).await;
             }
+            if result? {
+                return Ok(PhoneState::Ended);
+            }
             sender.close().await;
-            if result? { return Ok(PhoneState::Ended); }
+            self.live = None;
             lock(&self.status).state = PhoneState::Paused;
             self.deadline = Instant::now() + RECONNECT;
         }
@@ -146,12 +189,15 @@ impl Invitation {
                 Source::Fixture => {}
             }
             Ok((window, geometry))
-        }).await??;
+        })
+        .await??;
 
         #[cfg(all(test, feature = "phone-trial"))]
         let _feed = if matches!(self.source, Source::Fixture) {
             Some(trial::feed(sender, geometry))
-        } else { None };
+        } else {
+            None
+        };
 
         lock(&self.status).state = PhoneState::Live;
         let mut view = View {
@@ -244,7 +290,10 @@ impl View {
             return false;
         }
         let now = Instant::now();
-        if self.touched.is_some_and(|last| now.duration_since(last) < Duration::from_millis(30)) {
+        if self
+            .touched
+            .is_some_and(|last| now.duration_since(last) < Duration::from_millis(30))
+        {
             return true;
         }
         self.touched = Some(now);
@@ -256,7 +305,9 @@ impl View {
             input::apply(&window, geometry, x, y, dy, || {
                 !*cancel.borrow() && now.elapsed() < Duration::from_millis(250) && source.allowed()
             })
-        }).await.unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false)
     }
 }
 

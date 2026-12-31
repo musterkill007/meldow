@@ -135,7 +135,8 @@
     const x = b.left + b.width / 2, y = b.top + b.height / 2 + dy;
     const el = document.elementFromPoint(x, y);
     check(el && id(button).contains(el), 'target_occluded');
-    return [Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio)];
+    const [left, top] = window.trialOrigin;
+    return [left + Math.round(x * devicePixelRatio), top + Math.round(y * devicePixelRatio)];
   }
   const tap = button => report({ action: 'tap', points: point(button) });
   async function freshVideo() {
@@ -156,6 +157,7 @@
     stage = 'first_picture';
     await report();
     await freshVideo();
+    await wait(() => window.trialOrigin);
     check(!location.hash && stats.connections === 1, 'fragment_retained');
     await report({ action: 'portrait' });
     stage = 'touch';

@@ -474,7 +474,12 @@ impl AgentApi for RemoteApi {
         self.call(Request::PhoneWindows)
     }
     fn phone_start(&self, id: u32, pid: i32, control: bool, address: String) -> ApiResult<PhoneStatus> {
-        self.call(Request::PhoneStart { id, pid, control, address })
+        self.call(Request::PhoneStart {
+            id,
+            pid,
+            control,
+            address,
+        })
     }
     fn phone_status(&self) -> ApiResult<PhoneStatus> {
         self.call(Request::PhoneStatus)

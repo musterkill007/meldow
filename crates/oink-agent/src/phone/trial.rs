@@ -4,9 +4,26 @@ use oink_foundation::window_share::WindowRect;
 use oink_video::{capture::EncodedFrame, sender::PhoneSender};
 
 pub(super) fn picture(revision: u64) -> (WindowInfo, WindowGeometry) {
-    let rect = WindowRect { x: 0., y: 0., width: 640., height: 360. };
-    let window = WindowInfo { id: 1, pid: 1, app_name: "Test".into(), title: "Test".into(), rect };
-    let geometry = WindowGeometry { revision, rect, width: 640, height: 360, rtp_timestamp: None };
+    let rect = WindowRect {
+        x: 0.,
+        y: 0.,
+        width: 640.,
+        height: 360.,
+    };
+    let window = WindowInfo {
+        id: 1,
+        pid: 1,
+        app_name: "Test".into(),
+        title: "Test".into(),
+        rect,
+    };
+    let geometry = WindowGeometry {
+        revision,
+        rect,
+        width: 640,
+        height: 360,
+        rtp_timestamp: None,
+    };
     (window, geometry)
 }
 
@@ -22,9 +39,12 @@ pub(super) fn feed(sender: &Arc<PhoneSender>, geometry: WindowGeometry) -> Feed 
     let sender = Arc::downgrade(sender);
     Feed(tokio::spawn(async move {
         let data = include_bytes!("../../../oink-video/tests/fixtures/extended-display-640x360.h264");
-        let mut starts: Vec<_> = data.windows(5).enumerate()
-            .filter(|(_, w)| w[..4] == [0,0,0,1] && w[4] & 31 == 9)
-            .map(|(i,_)| i).collect();
+        let mut starts: Vec<_> = data
+            .windows(5)
+            .enumerate()
+            .filter(|(_, w)| w[..4] == [0, 0, 0, 1] && w[4] & 31 == 9)
+            .map(|(i, _)| i)
+            .collect();
         assert_eq!(starts.len(), 60);
         starts.push(data.len());
         let duration = Duration::from_millis(33);
@@ -33,8 +53,15 @@ pub(super) fn feed(sender: &Arc<PhoneSender>, geometry: WindowGeometry) -> Feed 
         for pair in starts.windows(2).cycle() {
             tick.tick().await;
             let Some(sender) = sender.upgrade() else { return };
-            let frame = EncodedFrame { data: data[pair[0]..pair[1]].to_vec(), geometry, timestamp:Instant::now(), duration };
-            if sender.fixture_frame(frame).is_err() { return; }
+            let frame = EncodedFrame {
+                data: data[pair[0]..pair[1]].to_vec(),
+                geometry,
+                timestamp: Instant::now(),
+                duration,
+            };
+            if sender.fixture_frame(frame).is_err() {
+                return;
+            }
         }
     }))
 }

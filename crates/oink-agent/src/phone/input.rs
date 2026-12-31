@@ -137,9 +137,9 @@ mod platform {
                 VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RWIN, VK_SHIFT,
             },
             WindowsAndMessaging::{
-                GA_ROOT, GUITHREADINFO, GUI_INMENUMODE, GUI_INMOVESIZE, GetAncestor, GetClientRect, GetForegroundWindow,
-                GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL,
-                WindowFromPoint,
+                GA_ROOT, GUI_INMENUMODE, GUI_INMOVESIZE, GUITHREADINFO, GetAncestor, GetClientRect,
+                GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW, WM_LBUTTONDOWN,
+                WM_LBUTTONUP, WM_MOUSEWHEEL, WindowFromPoint,
             },
         },
     };
