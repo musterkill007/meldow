@@ -1,6 +1,9 @@
 //! One retained, atomic settings store for local preferences and owner revisions.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use oink_routing::RoutingSettings;
 use serde::{Deserialize, Serialize};
@@ -57,6 +60,9 @@ pub struct Settings {
     pub(crate) display_request_scopes: Vec<String>,
     /// Local confirmation of a particular graphics adapter and driver setup.
     pub(crate) display_confirmation: Option<String>,
+    /// The monitor here on which the person last wanted the extended display of another computer,
+    /// by the id of that computer.
+    pub(crate) display_monitors: BTreeMap<String, String>,
     pub received_files_cleanup: crate::api::ReceivedFilesCleanup,
     pub log_level: LogLevel,
     pub log_max_mb: LogMaxMb,
@@ -104,6 +110,7 @@ impl Default for Settings {
             file_provider_placeholder_pool: true,
             display_request_scopes: Vec::new(),
             display_confirmation: None,
+            display_monitors: BTreeMap::new(),
             received_files_cleanup: Default::default(),
             log_level: LogLevel::Info,
             log_max_mb: LogMaxMb::default(),

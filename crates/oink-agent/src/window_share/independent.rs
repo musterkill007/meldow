@@ -761,6 +761,7 @@ impl Owner {
                 released: None,
                 icon: None,
                 minimized: false,
+                show_in: None,
             };
             self.bind(peer);
             self.publish_app(&view);

@@ -4,6 +4,7 @@
 //! [`conflict`] says what a device may give and show at the same time;
 //! identities remain session scoped.
 mod independent;
+mod monitor;
 mod placement;
 #[cfg(target_os = "macos")]
 mod places;
@@ -218,6 +219,7 @@ fn placeholder(peer: DeviceId, id: String, name: &str, direction: WindowDirectio
         released: None,
         icon: None,
         minimized: false,
+        show_in: None,
     }
 }
 
@@ -558,6 +560,7 @@ struct Session {
     viewer: Option<ViewerSize>,
     /// Viewer only: where the picture is, and whether it covers its monitor.
     picture: Option<(WindowRect, bool)>,
+    stand: monitor::Stand,
     /// Source only: the canvas has changed since the extended display was placed.
     place_again: bool,
     resizing: bool,
@@ -577,6 +580,7 @@ impl Session {
             screen: None,
             viewer: None,
             picture: None,
+            stand: monitor::Stand::default(),
             place_again: false,
             resizing: false,
             preparing: None,
@@ -1245,12 +1249,15 @@ impl Owner {
         if let Some(session) = self.session.as_mut()
             && let Some(place) = session.new_place(&own.displays)
         {
+            // It has opened.
+            session.view.show_in = None;
             session.view.place = Some(place.clone());
             let (peer, id) = (session.view.peer, session.view.id.clone());
             self.publish();
             // A source of an earlier version has no use for it.
             let _ = self.streams.send(peer, &Action::ViewerPlace { id, place });
         }
+        self.note_monitor();
         self.tell_app_places(&own.displays);
     }
     /// Source only: the monitor that shows the display may stand elsewhere on the canvas now.
@@ -1319,6 +1326,7 @@ impl Owner {
                 released: None,
                 icon: None,
                 minimized: false,
+                show_in: self.wanted_monitor(peer),
             };
             self.session = Some(Session::new(view, false));
             self.publish();
@@ -1831,7 +1839,7 @@ pub(crate) fn start(
                 _=tokio::time::sleep_until(resize_at.unwrap_or_else(tokio::time::Instant::now)), if resize_at.is_some()=>owner.apply_resize(),
                 _=wake.notified()=>{},
                 _=update_wake.notified()=>owner.captured().await,
-                _=timer.tick()=>{if owner.session.as_ref().is_some_and(|s|s.view.state==WindowState::Connecting&&s.opened.elapsed()>Duration::from_secs(30)){owner.close(Some(request::TIMEOUT.into()),true).await;}},
+                _=timer.tick()=>{if owner.session.as_ref().is_some_and(|s|s.view.state==WindowState::Connecting&&s.opened.elapsed()>Duration::from_secs(30)){owner.close(Some(request::TIMEOUT.into()),true).await;}owner.note_monitor();},
                 command=commands.recv()=>match command{Some(command)=>owner.command(command).await,None=>break},
                 count=inputs.recv_many(&mut viewer_inputs,32)=>{
                     if count == 0 {
@@ -2266,6 +2274,7 @@ mod tests {
             released: None,
             icon: None,
             minimized: false,
+            show_in: None,
         };
         let input = WindowInput {
             session_id: id,

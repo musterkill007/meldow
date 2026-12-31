@@ -312,6 +312,46 @@ pub(crate) fn extended_display_title(source: &str, language: oink_agent::config:
     viewer_title(&oink_agent::native_controls::extended_display(source, language), "")
 }
 
+/// The frame of an extended display's viewer: in the middle of its monitor, and
+/// no larger than the work area there.
+pub(crate) fn centered(size: (f64, f64), work: WindowRect) -> WindowRect {
+    let (width, height) = (size.0.min(work.width), size.1.min(work.height));
+    WindowRect {
+        x: work.x + ((work.width - width) * 0.5).floor(),
+        y: work.y + ((work.height - height) * 0.5).floor(),
+        width,
+        height,
+    }
+}
+
+/// Puts an extended display's viewer on the monitor with these bounds.
+#[cfg(windows)]
+fn place_display(window: &tauri::WebviewWindow, area: WindowRect) -> tauri::Result<()> {
+    let center = (area.x + area.width * 0.5, area.y + area.height * 0.5);
+    let Some(monitor) = window.monitor_from_point(center.0, center.1)? else {
+        return Ok(());
+    };
+    let work = monitor.work_area();
+    let (client, outer) = (window.inner_size()?, window.outer_size()?);
+    let relative = monitor.scale_factor() / window.scale_factor()?;
+    let there = |pixels: u32| f64::from(pixels) * relative;
+    let frame = centered(
+        (there(outer.width), there(outer.height)),
+        WindowRect {
+            x: work.position.x.into(),
+            y: work.position.y.into(),
+            width: work.size.width.into(),
+            height: work.size.height.into(),
+        },
+    );
+    // Windows changes the size on the way to another scale.
+    window.set_position(tauri::PhysicalPosition::new(frame.x, frame.y))?;
+    window.set_size(tauri::PhysicalSize::new(
+        frame.width - there(outer.width.saturating_sub(client.width)),
+        frame.height - there(outer.height.saturating_sub(client.height)),
+    ))
+}
+
 /// Size an application viewer in physical pixels, including its toolbar but
 /// excluding the OS frame. Leave the title bars accessible when opening
 /// several large windows together. The desktop position is local to Windows.
@@ -549,9 +589,15 @@ fn create_viewer(app: &AppHandle, label: &str) -> tauri::Result<()> {
             tracing::warn!(%error, "could not position application window on the selected monitor");
         }
     }
-    #[cfg(target_os = "macos")]
     if slot.is_none() {
-        crate::viewer::macos::prepare_display(&window);
+        #[cfg(target_os = "macos")]
+        crate::viewer::macos::prepare_display(&window, session.show_in);
+        #[cfg(windows)]
+        if let Some(area) = session.show_in
+            && let Err(error) = place_display(&window, area)
+        {
+            tracing::warn!(%error, "could not open the extended display on its monitor");
+        }
     }
     #[cfg(windows)]
     return finish_normal_windows(app, window, true, false);
@@ -967,6 +1013,20 @@ fn application_windows_preserve_pixels_and_cascade_in_the_work_area() {
         assert!((f64::from(w) / f64::from(h - 66) - 16. / 9.).abs() < 0.002);
     }
     assert_eq!(app_placement(3, (3840, 2160), (480, 360), (12, 38), 2.).0, (468, 322));
+}
+
+#[test]
+fn an_extended_display_opens_in_the_middle_of_its_monitor_and_ends_at_the_edges() {
+    let work = |x, y, width, height| WindowRect { x, y, width, height };
+    assert_eq!(
+        centered((1280., 796.), work(-450., -1055., 1920., 1055.)),
+        work(-130., -926., 1280., 796.)
+    );
+    // A tall picture and its title bar are more than a laptop's screen has.
+    assert_eq!(
+        centered((1280., 875.), work(0., 33., 1470., 843.)),
+        work(95., 33., 1280., 843.)
+    );
 }
 
 #[test]

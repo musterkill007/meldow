@@ -179,7 +179,8 @@ impl Owner {
             return Err(unavailable(INTERRUPTED));
         }
         let id = session_id()?;
-        let view = placeholder(peer, id.clone(), &self.node.device_name(peer), WindowDirection::Viewer);
+        let mut view = placeholder(peer, id.clone(), &self.node.device_name(peer), WindowDirection::Viewer);
+        view.show_in = self.wanted_monitor(peer);
         self.streams
             .send(peer, &Action::RequestDisplay { id })
             .map_err(|_| unavailable(INTERRUPTED))?;

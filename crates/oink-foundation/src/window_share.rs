@@ -353,6 +353,10 @@ pub struct WindowSession {
     /// until the person brings that one back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub minimized: bool,
+    /// Viewer only: the bounds of the monitor on which the person wants an
+    /// extended display, until it stands there. In the units of [`WindowRelease`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_in: Option<WindowRect>,
 }
 impl WindowSession {
     /// The person brings the window here with the pointer, or just did.

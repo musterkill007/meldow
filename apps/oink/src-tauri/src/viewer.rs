@@ -2046,6 +2046,7 @@ pub(crate) mod tests {
             released: None,
             icon: None,
             minimized: false,
+            show_in: None,
         }
     }
 

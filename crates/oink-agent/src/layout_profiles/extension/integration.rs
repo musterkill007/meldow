@@ -43,6 +43,7 @@ fn session(peer: DeviceId, direction: WindowDirection) -> WindowSession {
         released: None,
         icon: None,
         minimized: false,
+        show_in: None,
     }
 }
 

@@ -67,27 +67,38 @@ pub(crate) fn prepare_application(window: &WebviewWindow, slot: usize, source: W
     );
 }
 
-/// The frame has the title bar as well, which Tauri leaves out when it centers.
-pub(crate) fn prepare_display(window: &WebviewWindow) {
-    let Some(mtm) = MainThreadMarker::new() else { return };
+pub(crate) fn prepare_display(window: &WebviewWindow, area: Option<WindowRect>) {
     let Some(native) = native_window(window) else { return };
     native.setTitlebarAppearsTransparent(false);
-    let Some(screen) = NSScreen::screens(mtm).firstObject() else {
-        return;
-    };
-    native.setFrame_display(display_frame(native.frame().size, screen.visibleFrame()), false);
+    place_display(&native, area);
 }
 
-fn display_frame(size: NSSize, work: NSRect) -> NSRect {
-    let width = size.width.min(work.size.width);
-    let height = size.height.min(work.size.height);
-    NSRect::new(
-        NSPoint::new(
-            work.origin.x + ((work.size.width - width) * 0.5).floor(),
-            work.origin.y + ((work.size.height - height) * 0.5).floor(),
-        ),
-        NSSize::new(width, height),
-    )
+/// On the monitor with these bounds, otherwise on the primary one. The frame has
+/// the title bar as well, which Tauri leaves out when it centers.
+fn place_display(native: &NSWindow, area: Option<WindowRect>) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(primary) = NSScreen::screens(mtm).firstObject() else {
+        return;
+    };
+    // `area` counts from the upper left corner of the primary screen.
+    let screen = area.and_then(|area| {
+        let y = primary.frame().size.height - area.y - area.height * 0.5;
+        screen_at(mtm, NSPoint::new(area.x + area.width * 0.5, y))
+    });
+    let (size, work) = (native.frame().size, screen.unwrap_or(primary).visibleFrame());
+    let frame = crate::shell::centered(
+        (size.width, size.height),
+        WindowRect {
+            x: work.origin.x,
+            y: work.origin.y,
+            width: work.size.width,
+            height: work.size.height,
+        },
+    );
+    native.setFrame_display(
+        NSRect::new(NSPoint::new(frame.x, frame.y), NSSize::new(frame.width, frame.height)),
+        false,
+    );
 }
 
 /// AppKit's y points up, and the pointer at the upper edge of a screen has
@@ -582,18 +593,6 @@ mod tests {
             let small = application_frame(slot, source(160., 100.), work, chrome);
             assert_eq!(small.size, NSSize::new(320., 268.));
         }
-    }
-
-    #[test]
-    fn a_display_stands_in_the_middle_of_its_screen_and_ends_at_the_edges() {
-        let work = NSRect::new(NSPoint::new(-450., 956.), NSSize::new(1920., 1055.));
-        let frame = display_frame(NSSize::new(1280., 796.), work);
-        assert_eq!(frame.origin, NSPoint::new(-130., 1085.));
-        assert_eq!(frame.size, NSSize::new(1280., 796.));
-        // A tall picture and its title bar are more than a laptop's screen has.
-        let work = NSRect::new(NSPoint::new(0., 80.), NSSize::new(1470., 843.));
-        let frame = display_frame(NSSize::new(1280., 875.), work);
-        assert_eq!(frame, NSRect::new(NSPoint::new(95., 80.), NSSize::new(1280., 843.)));
     }
 
     #[test]

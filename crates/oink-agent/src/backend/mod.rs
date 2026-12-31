@@ -580,6 +580,7 @@ mod startup_tests {
             released: None,
             icon: None,
             minimized: false,
+            show_in: None,
         }
     }
 
