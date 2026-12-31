@@ -2,7 +2,11 @@
 //! keeps the same dimensions. Native objects never leave the main thread.
 use super::{Away, Next, Report, Viewers, after, held::corner, monitor_hz, refresh_surface};
 use block2::RcBlock;
-use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
+use objc2::{
+    MainThreadMarker,
+    rc::Retained,
+    runtime::{AnyObject, ProtocolObject},
+};
 use objc2_app_kit::{
     NSApplication, NSColor, NSEvent, NSFloatingWindowLevel, NSNormalWindowLevel, NSScreen, NSWindow, NSWindowButton,
     NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTabbingMode,
@@ -469,6 +473,30 @@ fn follow(app: &AppHandle, window: &WebviewWindow, report: Report) {
     }
 }
 
+/// `object` is what the notification is about: the application, or a window that
+/// may be closed by now.
+fn noticed(app: &AppHandle, name: &str, report: Option<Report>, object: Option<&AnyObject>) {
+    if name == "NSApplicationDidBecomeActiveNotification" {
+        return bring_back(app);
+    }
+    let labels: Vec<_> = app.state::<Viewers>().entries.lock().unwrap().keys().cloned().collect();
+    for label in labels {
+        let Some(window) = app.get_webview_window(&label) else {
+            continue;
+        };
+        if !name.starts_with("NSApplication")
+            && window.ns_window().ok() != object.map(|o| std::ptr::from_ref(o).cast_mut().cast())
+        {
+            continue;
+        }
+        empty_title_bar(&window, name != "NSWindowWillExitFullScreenNotification");
+        if let Some(report) = report {
+            follow(app, &window, report);
+        }
+        refresh_surface(app, &label);
+    }
+}
+
 pub(crate) fn watch_displays(app: &AppHandle) -> Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>> {
     let center = NSNotificationCenter::defaultCenter();
     // What `put_away` does, and the end of it.
@@ -505,27 +533,14 @@ pub(crate) fn watch_displays(app: &AppHandle) -> Vec<Retained<ProtocolObject<dyn
             .or((name == back).then_some(Report::Back));
         let app = app.clone();
         let callback = RcBlock::new(move |notification: std::ptr::NonNull<NSNotification>| {
-            if name == "NSApplicationDidBecomeActiveNotification" {
-                return bring_back(&app);
-            }
             // SAFETY: the notification is live throughout this main-queue callback.
             let object = unsafe { notification.as_ref() }.object();
-            let labels: Vec<_> = app.state::<Viewers>().entries.lock().unwrap().keys().cloned().collect();
-            for label in labels {
-                let Some(window) = app.get_webview_window(&label) else {
-                    continue;
-                };
-                if !name.starts_with("NSApplication")
-                    && window.ns_window().ok() != object.as_ref().map(|o| Retained::as_ptr(o).cast_mut().cast())
-                {
-                    continue;
-                }
-                empty_title_bar(&window, name != "NSWindowWillExitFullScreenNotification");
-                if let Some(report) = report {
-                    follow(&app, &window, report);
-                }
-                refresh_surface(&app, &label);
-            }
+            let app = app.clone();
+            let work = RcBlock::new(move || noticed(&app, name, report, object.as_deref()));
+            // AppKit posts some of these while Tauri closes a window. Asking Tauri
+            // for any window then is a panic. The queue keeps their order.
+            // SAFETY: the block stays on the main thread.
+            unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&work) };
         });
         // SAFETY: the block captures a thread-safe handle, runs only on the
         // main queue and has the lifetime of the application event loop.
