@@ -112,7 +112,7 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
           npm install --global npm@11.11.0
           if ! cargo about --version 2>/dev/null | grep -q '0.9.2$'; then cargo install cargo-about --version 0.9.2 --locked --features cli; fi
-      - name: Build the self-signed Mac package
+      - name: Build the self-signed Mac ZIP for updates
         if: runner.os == 'macOS'
         env:
           MELDOW_LOCAL_SIGNING_PASSWORD: ${{ secrets.MELDOW_INHOUSE_SIGNING_PASSWORD }}
@@ -124,6 +124,9 @@ jobs:
       - name: Remove the certificate file
         if: always() && runner.os == 'macOS'
         run: rm -f "$RUNNER_TEMP/release-signing.p12"
+      - name: Create and verify the Mac DMG from the signed ZIP
+        if: runner.os == 'macOS'
+        run: python packaging/macos/release_dmg.py --packages "$RUNNER_TEMP/packages"
       - name: Build the Windows installer
         if: runner.os == 'Windows'
         shell: bash

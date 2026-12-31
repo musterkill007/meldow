@@ -21,7 +21,7 @@ Known problem: files other than pictures, such as a screen recording, are not re
 
 ## Mac (Apple silicon, macOS 14.2 or later)
 
-1. Download the file whose name ends in `macos-arm64.zip`, unzip it and drag `Meldow.app` into the Applications folder in Finder.
+1. Open the download ending in `macos-arm64.dmg`, drag `Meldow.app` onto the Applications folder, then eject the disk image. The `macos-arm64.zip` download contains the same app and is also used for automatic updates. You only need one download.
 2. Meldow is signed with the project's own certificate and Apple has not notarized it, so macOS blocks the first start. Open the app once, then choose Open Anyway in System Settings under Privacy & Security. Or clear the download mark in Terminal:
 
    ```sh

@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import plistlib
 import sys
 import tempfile
 import unittest
@@ -58,6 +59,70 @@ class MacReleaseTests(unittest.TestCase):
         self.assertEqual(M.validate_release(record, dict(channel='stable', severity='normal', notes=NOTES),
                                            'v0.1.1', COMMIT, TREE)['name'],
                          'Meldow-0.1.1-30-macos-arm64.zip')
+
+    def test_dmg_never_substitutes_for_a_missing_or_ambiguous_update_archive(self):
+        record = self.record()
+        archive = record['artifacts'][0]
+        dmg = dict(name='Meldow-0.1.1-macos-arm64.dmg', size=41, sha256='d'*64)
+        other = {**archive, 'name': 'other.zip'}
+        notes = dict(channel='stable', severity='normal', notes=NOTES)
+        for assets in ([dmg], [archive, dmg, other], [archive, archive, dmg]):
+            record['platforms']['macos']['artifacts'] = assets
+            record['artifacts'] = list(assets)
+            with self.subTest(assets=assets), self.assertRaisesRegex(ValueError, 'sparkle_archive_required'):
+                M.validate_release(record, notes, 'v0.1.1', COMMIT, TREE)
+
+    def test_candidate_downloads_and_signs_the_same_zip_with_or_without_a_dmg(self):
+        record = self.record()
+        raw = b'Mac update archive'
+        archive = record['artifacts'][0]
+        archive.update(size=len(raw), sha256=M.feed.digest(raw))
+        dmg = dict(name='Meldow-0.1.1-macos-arm64.dmg', size=41, sha256='d'*64)
+        config = dict(repository='example/meldow', feed_origin='https://updates.example.org',
+                      mac=dict(enabled=True, public_key=PUBLIC, epoch='meldow-mac-1'))
+        base = 'https://github.com/example/meldow/releases/download/v0.1.1/'
+        notes = dict(channel='stable', severity='normal', notes=NOTES)
+
+        def unpack(argv):
+            self.assertEqual(argv[:3], ['ditto', '-x', '-k'])
+            self.assertEqual(argv[3].name, archive['name'])
+            info = dict(CFBundleIdentifier='app.meldow.workspace', CFBundleVersion='30',
+                        CFBundleShortVersionString='0.1.1', SUPublicEDKey=PUBLIC, SUEnableAutomaticChecks=True,
+                        SUFeedURL=config['feed_origin'] + '/mac/v1/meldow-mac-1/stable/appcast.xml')
+            M.feed.write(argv[4] / 'Meldow.app/Contents/Info.plist', plistlib.dumps(info))
+
+        def sign(tool, path, public, *, xml=False):
+            if not xml:
+                self.assertEqual((path.name, path.read_bytes(), public), (archive['name'], raw, PUBLIC))
+                return 'zip-signature'
+
+        for assets in ([archive], [dmg, archive], [archive, dmg]):
+            record['platforms']['macos']['artifacts'] = assets
+            record['artifacts'] = list(assets)
+            with (
+                self.subTest(assets=assets), tempfile.TemporaryDirectory() as tmp,
+                patch.object(sys, 'path', [str(ROOT / 'packaging/macos'), *sys.path]),
+                patch.object(M.feed, 'trust', return_value=config), patch.object(M, 'published'),
+                patch.object(M, 'tag_source', return_value=(COMMIT, TREE, config['mac'])),
+                patch.object(M.published_release, 'update_notes', return_value=notes),
+                patch.object(M.feed, 'download', side_effect=[M.feed.encode(record), raw]) as download,
+                patch.object(M.feed_site, 'state_info', return_value={'platforms': {'mac': {}}}),
+                patch.object(M.feed_site, 'verify_platform'), patch.object(M, 'command', side_effect=unpack),
+                patch('signing.verify_published_app'), patch('macos_imports.verify_imports'),
+                patch.object(M, 'prepare', return_value=Path(tmp)), patch.object(M, 'sign', side_effect=sign),
+            ):
+                out = Path(tmp) / 'candidate'
+                self.assertEqual(M.candidate(Path(tmp) / 'state', out, Path(tmp) / 'cache', 'v0.1.1'), 30)
+                self.assertEqual([c.args[0] for c in download.call_args_list],
+                                 [base + 'release.json', base + archive['name']])
+                for channel in ('stable', 'beta'):
+                    path = out / 'site/mac/v1/meldow-mac-1' / channel / 'appcast.xml'
+                    item = ET.parse(path).find('./channel/item')
+                    enclosure = item.find('enclosure')
+                    self.assertEqual(enclosure.get('url'), base + archive['name'])
+                    self.assertEqual(enclosure.get('length'), str(len(raw)))
+                    self.assertEqual(enclosure.get(f'{{{M.appcast.SPARKLE}}}edSignature'), 'zip-signature')
+                    self.assertEqual(item.findtext(f'{{{M.appcast.MELDOW}}}sha256'), archive['sha256'])
 
     @patch.object(M.feed, 'configuration', return_value={'repository': 'example/meldow'})
     def test_manual_dispatch_must_still_be_published_when_queried(self, _config):

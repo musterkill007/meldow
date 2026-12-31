@@ -81,7 +81,7 @@ class PublicRelease(unittest.TestCase):
         self.assertTrue(R.inputs('28', {**env, 'SIGNPATH_PROJECT_SLUG':'x', 'SIGNPATH_ORGANIZATION_ID':'x', 'SIGNPATH_API_TOKEN':'fixture'}))
 
     def package(self, root, platform):
-        # The Mac packager writes its record beside the ZIP, the MSI packager below the tree hash.
+        # The Mac record sits beside the ZIP and DMG, the MSI record below the tree hash.
         path = root if platform == 'macos' else root / TREE / 'windows-x64'
         path.mkdir(parents=True, exist_ok=True)
         name = 'Meldow-0.1.0-' + ('macos-arm64.zip' if platform == 'macos' else 'windows-x64.msi')
@@ -89,7 +89,10 @@ class PublicRelease(unittest.TestCase):
         file = dict(name=name,size=f.stat().st_size,sha256=digest(f))
         record = dict(product='Meldow', version='0.1.0', build=28, source_commit=None, source_tree_sha256=TREE)
         if platform == 'macos':
+            image = f.with_suffix('.dmg')
+            image.write_bytes(b'manual installer')
             record.update(distribution='public', signing='self-signed', notarized=False, archive=file,
+                          disk_image=dict(name=image.name, size=image.stat().st_size, sha256=digest(image)),
                           signing_certificate_sha1=R.IDENTITY['macos']['signing_certificate_sha1'])
         else:
             record['artifacts'] = [file]
@@ -114,24 +117,61 @@ class PublicRelease(unittest.TestCase):
                     assets=R.assemble(p/'download',p/'final',28,COMMIT)
             finally:
                 os.chdir(previous)
-            self.assertEqual({x.suffix for x in assets},{'.zip','.msi','.json','.gz',''})
-            self.assertEqual(len(list((p/'final').iterdir())),5)
+            self.assertEqual([x.suffix for x in assets], ['.zip', '.dmg', '.msi', '.gz', '.json', ''])
+            self.assertCountEqual((p / 'final').iterdir(), assets)
             self.assertFalse((p/'final/update.json').exists())
             release=json.loads((p/'final/release.json').read_text())
-            self.assertEqual({a['name'] for a in release['artifacts']},
-                             {a.name for a in assets if a.suffix in ('.zip','.msi')})
+            self.assertEqual(release['artifacts'], [
+                dict(name=a.name, size=a.stat().st_size, sha256=digest(a)) for a in assets[:3]])
             mac = release['platforms']['macos']
-            self.assertEqual(mac['artifacts'], [release['artifacts'][0]])
+            self.assertEqual(mac['artifacts'], release['artifacts'][:2])
+            self.assertEqual(release['platforms']['windows']['artifacts'], release['artifacts'][2:])
             self.assertNotIn('archive', mac)
+            self.assertNotIn('disk_image', mac)
             self.assertEqual((mac['signing'], mac['notarized']), ('self-signed', False))
             self.assertEqual(release['source_archive']['name'], next(a.name for a in assets if a.suffix=='.gz'))
-            self.assertIn(release['source_archive']['name'], (p/'final/SHA256SUMS').read_text())
-            self.assertNotIn('update.json', (p/'final/SHA256SUMS').read_text())
-            for line in (p/'final/SHA256SUMS').read_text().splitlines():
-                sha,name=line.split('  ');self.assertEqual(sha,digest(p/'final'/name))
+            self.assertCountEqual((p / 'final/SHA256SUMS').read_text().splitlines(),
+                                  [f'{digest(a)}  {a.name}' for a in assets if a.name != 'SHA256SUMS'])
             record=json.loads((p/'download/windows/release-windows.json').read_text());record['built_commit']='c'*40
             (p/'download/windows/release-windows.json').write_text(json.dumps(record))
             with self.assertRaisesRegex(ValueError,'share'):R.assemble(p/'download',p/'bad',28,COMMIT)
+
+    @patch.object(R, 'source_tree_sha256', return_value=TREE)
+    def test_staging_requires_both_mac_files_for_the_same_release(self, _hash):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory, record = self.package(root / 'packages', 'macos')
+            receipt = directory / 'local-build.json'
+            for missing in ('archive', 'disk_image'):
+                with self.subTest(missing=missing):
+                    receipt.write_text(json.dumps({k: v for k, v in record.items() if k != missing}))
+                    with self.assertRaisesRegex(ValueError, 'ZIP and DMG'):
+                        R.stage(directory, root / 'out', 'macos', 28, COMMIT)
+            image = record['disk_image']
+            for name in (record['archive']['name'], 'Meldow-0.1.1-macos-arm64.dmg'):
+                with self.subTest(name=name):
+                    receipt.write_text(json.dumps({**record, 'disk_image': {**image, 'name': name}}))
+                    with self.assertRaisesRegex(ValueError, 'ZIP and DMG'):
+                        R.stage(directory, root / 'out', 'macos', 28, COMMIT)
+            receipt.write_text(json.dumps(record))
+            (directory / image['name']).unlink()
+            with self.assertRaisesRegex(ValueError, 'mismatch'):
+                R.stage(directory, root / 'out', 'macos', 28, COMMIT)
+            self.assertFalse((root / 'out').exists())
+
+    @patch.object(R, 'source_tree_sha256', return_value=TREE)
+    def test_assembly_rechecks_the_downloaded_disk_image_before_export(self, _hash):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for platform in ('macos', 'windows'):
+                self.package(root / 'packages', platform)
+                R.stage(root / 'packages', root / 'download' / platform, platform, 28, COMMIT)
+            image = next((root / 'download/macos').glob('*.dmg'))
+            image.write_bytes(b'x' * image.stat().st_size)
+            with patch.object(R.source_archive, 'export') as export:
+                with self.assertRaisesRegex(ValueError, 'mismatch'):
+                    R.assemble(root / 'download', root / 'final', 28, COMMIT)
+                export.assert_not_called()
 
     @patch.object(R, 'source_tree_sha256', return_value=TREE)
     def test_tampered_package_and_mac_package_of_another_signer_rejected(self,_hash):
@@ -204,7 +244,7 @@ class PublicRelease(unittest.TestCase):
                     R.publish(final, COMMIT, Path('notes.txt'))
                 run.assert_not_called()
                 remote.reset_mock()
-                for path in (source, final / 'SHA256SUMS', next(a for a in assets if a.suffix=='.msi')):
+                for path in (a for a in assets if a.name != 'release.json'):
                     previous = path.read_bytes()
                     path.write_bytes(b'changed')
                     with self.assertRaisesRegex(ValueError, 'mismatch'):
@@ -282,7 +322,10 @@ class WorkflowContract(unittest.TestCase):
             self.assertNotIn(apple, workflow)
         self.assertIn('packaging/macos/local_app.py', workflow)
         self.assertIn('--signing-certificate "$RUNNER_TEMP/release-signing.p12"', workflow)
-        self.assertIn('rm -f "$RUNNER_TEMP/release-signing.p12"', workflow)
+        cleanup = workflow.index('rm -f "$RUNNER_TEMP/release-signing.p12"')
+        disk_image = workflow.index('python packaging/macos/release_dmg.py --packages "$RUNNER_TEMP/packages"')
+        self.assertLess(cleanup, disk_image)
+        self.assertLess(disk_image, workflow.index('python build-support/public_release.py stage'))
         # Test packages and releases share one certificate and so one set of privacy grants.
         inhouse=(ROOT/'.github/workflows/inhouse-packages.yml').read_text()
         for secret in ('secrets.MELDOW_INHOUSE_SIGNING_P12', 'secrets.MELDOW_INHOUSE_SIGNING_PASSWORD'):

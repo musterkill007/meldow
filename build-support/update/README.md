@@ -229,7 +229,7 @@ The stored parent and previous-feed artifact remain recovery inputs.
 
 2. Reserve a monotonically increasing build shared by both platforms.
    Dispatch **Release packages** on the default branch. The result is a
-   **draft** containing the self-signed Mac ZIP, the MSI, `release.json`,
+   **draft** containing the Mac DMG and ZIP, the Windows MSI, `release.json`,
    the source archive and `SHA256SUMS`. The initial body comes from
    `.github/release-notes.txt`. Tell users there how to allow the Mac app and
    the unsigned installer.
@@ -261,7 +261,9 @@ builds. Disabled feeds skip before accessing signing keys.
 The Mac signer verifies the approved release tag is an ancestor of the default
 branch. It checks the version, build, approved repository and origin, source
 tree, public root and the code signature of the downloaded app against the
-project's signing certificate. Sparkle signs the exact ZIP and final appcast. Both signatures are
+project's signing certificate. The publisher selects the single ZIP for Sparkle
+from both older ZIP-only releases and releases with a DMG for manual installation.
+Sparkle signs the exact ZIP and final appcast. Both signatures are
 checked against the committed public key. The stable feed retains historical
 entries, and beta subscribers receive stable builds unless a newer beta is
 already qualified. A same-run artifact carries only the signed candidate and
@@ -427,8 +429,14 @@ qualification. Local pure tests do not claim those actions occurred.
 
 ### Installer asset filenames
 
-New packages use `Meldow-<version>-windows-x64.msi` and
-`Meldow-<version>-macos-arm64.zip`, without a separate build suffix.
+Public releases include `Meldow-<version>-macos-arm64.dmg` for manual installation,
+`Meldow-<version>-macos-arm64.zip` for Sparkle and `Meldow-<version>-windows-x64.msi`
+for Windows. After signing credentials have been removed, the Mac job extracts
+the verified ZIP, checks the app signature and build metadata, then creates
+the DMG and compares its contents with the extracted app. Both Mac files
+must pass the release checks and appear in `release.json` and `SHA256SUMS`.
+The in-house workflow continues to package only the ZIP on Mac.
+
 In-house versions already include `-inhouse.<build>` and remain unique.
 Build ordering and embedded metadata are unchanged. Release assembly, checksums,
 Windows manifests and Sparkle enclosures use the asset name from `release.json`.

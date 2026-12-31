@@ -84,14 +84,17 @@ class SourceArchive(unittest.TestCase):
 
     def test_release_binds_real_source_without_changing_either_updater_input(self):
         downloads = self.home / 'downloads'
-        for platform, suffixes in [('macos', ['.zip']), ('windows', ['.msi'])]:
+        mac_zip = f'Meldow-{VERSION}-macos-arm64.zip'
+        mac_dmg = f'Meldow-{VERSION}-macos-arm64.dmg'
+        windows_msi = f'Meldow-{VERSION}-windows-x64.msi'
+        for platform, names in [('macos', [mac_zip, mac_dmg]), ('windows', [windows_msi])]:
             path = downloads / platform
             path.mkdir(parents=True)
             artifacts = []
-            for suffix in suffixes:
-                installer = path / ('Meldow-' + platform + suffix)
-                installer.write_bytes(b'fixture')
-                artifacts.append(dict(name=installer.name, size=7, sha256=S.digest(installer)))
+            for name in names:
+                installer = path / name
+                installer.write_bytes(name.encode())
+                artifacts.append(dict(name=name, size=installer.stat().st_size, sha256=S.digest(installer)))
             record = dict(product='Meldow', build=32, version=VERSION, source_tree_sha256=self.tree,
                           source_commit=None, built_commit=COMMIT, artifacts=artifacts,
                           reporting=dict(configured=False, report_sent=False, version=VERSION, build=32))
@@ -110,7 +113,8 @@ class SourceArchive(unittest.TestCase):
         release = json.loads((self.output / 'release.json').read_bytes())
         annotations = dict(channel='stable', severity='normal', notes={'en':'Test', 'zh-Hans':'测试'})
         archive = mac_release.validate_release(release, annotations, tag, COMMIT, self.tree)
-        self.assertEqual(archive['name'], 'Meldow-macos.zip')
+        self.assertEqual(archive['name'], mac_zip)
+        self.assertEqual(archive['sha256'], S.digest(self.output / mac_zip))
         spec = importlib.util.spec_from_file_location('win_published', ROOT / 'build-support/update/windows-published.py')
         win = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(win)
@@ -118,7 +122,7 @@ class SourceArchive(unittest.TestCase):
         base = f'https://github.com/example/meldow/releases/download/{tag}/'
         assets = [dict(name=f.name, browser_download_url=base+f.name, size=f.stat().st_size) for f in files]
         def download(url, *_):
-            self.assertIn(url, (base + 'release.json', base + 'Meldow-windows.msi'))
+            self.assertIn(url, (base + 'release.json', base + windows_msi))
             return (self.output / url.removeprefix(base)).read_bytes()
         with patch.dict(os.environ, OINK_RELEASE_TAG=tag, GITHUB_OUTPUT=str(self.home / 'env')), \
                 patch.object(win.published_release, 'published', return_value={'assets': assets}), \
@@ -126,7 +130,8 @@ class SourceArchive(unittest.TestCase):
                 patch.object(win, 'source_tree_sha256', return_value=self.tree), \
                 patch('subprocess.run'), patch('subprocess.check_output', return_value=COMMIT):
             win.prepare(config, self.home / 'updater')
-        self.assertEqual({p.name for p in (self.home / 'updater').iterdir()}, {'release.json', 'Meldow-windows.msi'})
+        self.assertEqual({p.name for p in (self.home / 'updater').iterdir()}, {'release.json', windows_msi})
+        self.assertEqual(S.digest(self.home / 'updater' / windows_msi), S.digest(self.output / windows_msi))
 
     def test_requires_a_clean_explicit_checkout_and_regular_tracked_files(self):
         with self.assertRaisesRegex(ValueError, 'Git checkout'):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the verified Mac ZIP and Windows MSI, their source and the public record."""
+"""Stage the Mac ZIP and DMG, Windows MSI, matching sources and public record."""
 import argparse
 import json
 import os
@@ -7,12 +7,36 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from identity import IDENTITY
+from identity import IDENTITY, artifact_stem
 from provenance import ROOT, digest, source_tree_sha256
 import source_archive
 from update.feed import workflow_repository
 
-SUFFIX = {'macos': '.zip', 'windows': '.msi'}
+PLATFORMS = ('macos', 'windows')
+
+
+def installers(platform, record):
+    """Require one copy of each installer. Keep the Mac update ZIP first."""
+    version = record['version']
+    if platform == 'macos':
+        stem = artifact_stem(version, 'macos', 'arm64')
+        names = [stem + '.zip', stem + '.dmg']
+    else:
+        names = [artifact_stem(version, 'windows', 'x64') + '.msi']
+    artifacts = record['artifacts']
+    if [item['name'] for item in artifacts] != names:
+        raise ValueError('expected the matching Mac ZIP and DMG or Windows MSI')
+    return artifacts
+
+
+def verified_file(directory, item):
+    name = item['name']
+    path = directory / name
+    if (not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', name) or path.is_symlink() or not path.is_file()
+            or type(item['size']) is not int or item['size'] <= 0
+            or path.stat().st_size != item['size'] or digest(path) != item['sha256']):
+        raise ValueError('release asset hash/size mismatch')
+    return path
 
 
 def reporting_configured(environment):
@@ -76,7 +100,7 @@ def inputs(build, environment):
 
 
 def locate(packages, platform):
-    """The Mac packager writes its record beside the ZIP, the MSI packager below the source tree hash."""
+    """The Mac packager writes its record beside the ZIP and DMG, the MSI packager below the source tree hash."""
     records = ([Path(packages) / 'local-build.json'] if platform == 'macos'
                else list(Path(packages).glob('*/windows-x64/release.json')))
     if len(records) != 1 or not records[0].is_file():
@@ -95,7 +119,9 @@ def stage(packages, output, platform, build, commit):
     record = json.loads(path.read_text())
     if platform == 'macos':
         # Both platforms list their files under the same name from here on.
-        record['artifacts'] = [record.pop('archive')]
+        if 'archive' not in record or 'disk_image' not in record:
+            raise ValueError('the Mac release requires both ZIP and DMG records')
+        record['artifacts'] = [record.pop('archive'), record.pop('disk_image')]
     if record.get('product') != IDENTITY['name']:
         raise ValueError('different package product')
     if record.get('update_test_feed') or record.get('mac_update_test_feed'):
@@ -113,16 +139,10 @@ def stage(packages, output, platform, build, commit):
     require_report_notice(configured)
     if platform == 'macos' and (record.get('distribution') != 'public' or not project_signed(record)):
         raise ValueError('expected the public Mac package signed with the project certificate')
+    sources = [verified_file(path.parent, item) for item in installers(platform, record)]
     output.mkdir(parents=True, exist_ok=False)
-    for artifact in record['artifacts']:
-        source = path.parent / artifact['name']
-        if source.is_symlink() or Path(artifact['name']).name != artifact['name'] or digest(source) != artifact['sha256'] or source.stat().st_size != artifact['size']:
-            raise ValueError('package artifact hash/size mismatch')
-        if source.suffix == SUFFIX[platform]:
-            shutil.copy2(source, output / source.name)
-    record['artifacts'] = [a for a in record['artifacts'] if Path(a['name']).suffix == SUFFIX[platform]]
-    if len(record['artifacts']) != 1:
-        raise ValueError('expected one Mac ZIP or one Windows MSI')
+    for source in sources:
+        shutil.copy2(source, output / source.name)
     record.update(built_commit=commit, reporting=proof)
     (output / f'release-{platform}.json').write_text(json.dumps(record, indent=2) + '\n')
 
@@ -132,7 +152,7 @@ def assemble(downloads, output, build, commit):
     artifacts = []
     sources = []
     tree = source_tree_sha256()
-    for platform, suffix in SUFFIX.items():
+    for platform in PLATFORMS:
         paths = list(downloads.rglob(f'release-{platform}.json'))
         if len(paths) != 1:
             raise ValueError('both successful platform records required')
@@ -146,17 +166,12 @@ def assemble(downloads, output, build, commit):
         configured = verify_reporting(record['reporting'], record)
         if records and configured != records['macos']['reporting']['configured']:
             raise ValueError('platform reporting configuration mismatch')
-        if [Path(a['name']).suffix for a in record['artifacts']] != [suffix]:
-            raise ValueError('Mac ZIP and Windows MSI required')
-        for a in record['artifacts']:
-            source = path.parent / a['name']
-            if source.is_symlink() or Path(a['name']).name != a['name'] or digest(source) != a['sha256'] or source.stat().st_size != a['size']:
-                raise ValueError('final package hash/size mismatch')
-            sources.append(source)
-            artifacts.append(a)
+        for item in installers(platform, record):
+            sources.append(verified_file(path.parent, item))
+            artifacts.append(item)
         records[platform] = record
     require_report_notice(records['macos']['reporting']['configured'])
-    # Keep the installer lists stable for both updater parsers.
+    # The updaters select their own package from the platform records.
     archive = source_archive.export(output, commit, version=IDENTITY['version'], tree=tree)
     for source in sources:
         shutil.copy2(source, output / source.name)
@@ -182,12 +197,13 @@ def release_files(directory, commit):
         raise ValueError('release source differs from built commit')
     platform_assets = []
     reporting = set()
-    for platform, suffix in SUFFIX.items():
+    for platform in PLATFORMS:
         package = record['platforms'][platform]
-        if (any(package[k] != record[k] for k in ('product', 'version', 'build', 'built_commit', 'source_tree_sha256'))
-                or [Path(item['name']).suffix for item in package['artifacts']] != [suffix]):
+        if any(package[k] != record[k] for k in ('product', 'version', 'build', 'built_commit', 'source_tree_sha256')):
             raise ValueError('inconsistent release platform')
-        platform_assets.extend(package['artifacts'])
+        if platform == 'macos' and not project_signed(package):
+            raise ValueError('Mac package is not signed with the project certificate')
+        platform_assets.extend(installers(platform, package))
         reporting.add(verify_reporting(package['reporting'], package))
     if len(reporting) != 1 or record['artifacts'] != platform_assets:
         raise ValueError('inconsistent release assets or reporting')
@@ -198,10 +214,7 @@ def release_files(directory, commit):
     lines = []
     for asset in [archive, *platform_assets]:
         name = asset['name']
-        path = directory / name
-        if (not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', name) or path.is_symlink() or not path.is_file()
-                or path.stat().st_size != asset['size'] or digest(path) != asset['sha256']):
-            raise ValueError('release asset hash/size mismatch')
+        verified_file(directory, asset)
         lines.append(f"{asset['sha256']}  {name}\n")
     lines.append(f'{digest(metadata)}  release.json\n')
     if checksums.read_bytes() != ''.join(lines).encode('ascii'):
@@ -231,7 +244,7 @@ def main():
     p.add_argument('--build', default=os.environ.get('BUILD', '31'))
     p.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
     p.add_argument('--packages', type=Path)
-    p.add_argument('--platform', choices=['macos', 'windows'])
+    p.add_argument('--platform', choices=PLATFORMS)
     p.add_argument('--output', type=Path)
     p.add_argument('--downloads', type=Path)
     p.add_argument('--notes', type=Path, default=Path('.github/release-notes.txt'))

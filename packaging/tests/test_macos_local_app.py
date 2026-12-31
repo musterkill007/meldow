@@ -1,4 +1,4 @@
-"""Offline tests of the local Mac assembler. No application is launched or registered."""
+"""Mac packaging tests. Only the hosted DMG check downloads pinned tools. No app is launched."""
 import contextlib
 import io
 import json
@@ -17,6 +17,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'packaging/macos'), str(ROOT / 'build-support')]
 import local_app as local
+import release_dmg
 from provenance import digest, source_inventory, source_tree_sha256
 
 COMMIT = 'a' * 40
@@ -294,9 +295,7 @@ class LocalMacApp(unittest.TestCase):
             shutil.copyfile(image, self.binaries / local.I['binaries'][role])
         return {local.I['binaries'][role]: digest(image) for role in local.ROLES}
 
-    @unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('MELDOW_TEST_SELF_SIGNING') == '1',
-                         'changes the keychain search list while it runs; set MELDOW_TEST_SELF_SIGNING=1')
-    def test_self_signed_builds_share_one_stable_requirement(self):
+    def throwaway_identity(self):
         # A throwaway certificate made here. Apple's LibreSSL writes a PKCS #12
         # file that every supported macOS imports.
         password = 'throwaway'
@@ -310,6 +309,12 @@ class LocalMacApp(unittest.TestCase):
                         '-keyout', key, '-out', certificate, '-config', self.root / 'request.cnf'], **quiet)
         subprocess.run(['/usr/bin/openssl', 'pkcs12', '-export', '-inkey', key, '-in', certificate, '-out', identity,
                         '-passout', 'pass:' + password], **quiet)
+        return identity, password
+
+    @unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('MELDOW_TEST_SELF_SIGNING') == '1',
+                         'changes the keychain search list while it runs; set MELDOW_TEST_SELF_SIGNING=1')
+    def test_self_signed_builds_share_one_stable_requirement(self):
+        identity, password = self.throwaway_identity()
         search_list = subprocess.check_output(['security', 'list-keychains', '-d', 'user'])
         files = self.inert_images()
         mac = {**local.I['macos'], 'ui_id': 'org.example.meldow.ui', 'agent_id': 'org.example.meldow.agent'}
@@ -342,6 +347,62 @@ class LocalMacApp(unittest.TestCase):
             self.fail('a wrong password must not yield an identity')
         self.assertFalse((self.root / 'signing.keychain-db').exists())
         self.assertEqual(subprocess.check_output(['security', 'list-keychains', '-d', 'user']), search_list)
+
+    def test_public_dmg_rejects_mismatched_inputs_before_extracting(self):
+        version = local.I['version']
+        archive = self.root / local.archive_name(version, public=True)
+        archive.write_bytes(b'original')
+        record = local.local_metadata(None, TREE, version, BUILD, local.I['macos']['signing_certificate_sha1'])
+        record['archive'] = dict(name=archive.name, size=archive.stat().st_size, sha256=digest(archive))
+        receipt = self.root / 'local-build.json'
+        with patch.object(subprocess, 'run') as command:
+            for change in ({'distribution': 'local-test', 'source_commit': COMMIT},
+                           {'signing_certificate_sha1': '00' * 20},
+                           {'archive': {**record['archive'], 'sha256': '0' * 64}}):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    receipt.write_text(json.dumps({**record, **change}))
+                    release_dmg.package(self.root)
+            command.assert_not_called()
+        self.assertFalse(archive.with_suffix('.dmg').exists())
+
+    @unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('MELDOW_TEST_SELF_SIGNING') == '1'
+                         and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted',
+                         'requires a hosted Mac with throwaway signing and pinned DMG tools')
+    def test_public_dmg_mounts_the_same_signed_app_as_the_update_zip(self):
+        identity, password = self.throwaway_identity()
+        files = self.inert_images()
+        version = local.I['version']
+        mac = {**local.I['macos'], 'ui_id': 'org.example.meldow.ui', 'agent_id': 'org.example.meldow.agent'}
+        scratch = self.root / 'signing'
+        scratch.mkdir()
+        with patch.dict(local.I, {'bundle_id': 'org.example.meldow', 'macos': mac}):
+            app = scratch / mac['app']
+            local.stage_app(app, self.binaries, version, BUILD, public=True)
+            local.strip_verified_copies(app, files)
+            with local.self_signed_identity(identity, password, scratch) as fingerprint:
+                mac['signing_certificate_sha1'] = fingerprint
+                record = local.local_metadata(None, TREE, version, BUILD, fingerprint)
+                (app / 'Contents/Resources' / local.I['metadata_file']).write_text(json.dumps(record))
+                local.sign_local(app, scratch, fingerprint)
+            archive = local.verified_zip(app, scratch, version, fingerprint, public=True)
+            packages = self.root / 'packages'
+            packages.mkdir()
+            archive = archive.rename(packages / archive.name)
+            record['archive'] = dict(name=archive.name, size=archive.stat().st_size, sha256=digest(archive))
+            receipt = packages / 'local-build.json'
+            receipt.write_text(json.dumps(record))
+            original = json.loads(receipt.read_bytes())
+            with patch.object(sys, 'path', sys.path.copy()):
+                release_dmg.package(packages)
+            image = archive.with_suffix('.dmg')
+            self.assertGreater(image.stat().st_size, 0)
+            # Compare the delivered image with the original signed bundle, before the ZIP round trip.
+            release_dmg.dmg.verify_image(image, app)
+            self.assertEqual(digest(archive), original['archive']['sha256'])
+            expected = dict(name=image.name, size=image.stat().st_size, sha256=digest(image))
+            self.assertEqual(json.loads(receipt.read_bytes()), {**original, 'disk_image': expected})
+            with self.assertRaises(FileExistsError):
+                release_dmg.package(packages)
 
     @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS codesign, clang and ditto')
     def test_adhoc_signatures_survive_zip_on_inert_example_images(self):
