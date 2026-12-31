@@ -16,6 +16,7 @@ const native = vi.hoisted(() => ({
   startVisible: null as null | ((event: { payload: boolean }) => void),
   screen: null as null | ((event: { payload: boolean }) => void),
   toolbar: null as null | ((event: { payload: boolean }) => void),
+  language: null as null | ((language: string) => void),
   network: null as null | (() => void),
 }));
 vi.mock('./api', () => ({ viewer: native }));
@@ -29,6 +30,7 @@ async function listen(name: string, callback: (event: { payload: never }) => voi
   if (name === 'viewer-start-visible') native.startVisible = callback as (event: { payload: boolean }) => void;
   if (name === 'viewer-fullscreen') native.screen = callback as (event: { payload: boolean }) => void;
   if (name === 'viewer-toolbar') native.toolbar = callback as (event: { payload: boolean }) => void;
+  if (name === 'viewer-language') native.language = language => callback({ payload: language as never });
   if (name === 'viewer-local-network') native.network = () => callback({ payload: null as never });
   return native.unlisten;
 }
@@ -81,6 +83,7 @@ beforeEach(() => {
   native.startVisible = null;
   native.toolbar = null;
   native.screen = null;
+  native.language = null;
   native.network = null;
   sequence = 0;
   native.attach.mockResolvedValue({ session: session(), language: 'en' });
@@ -120,10 +123,10 @@ async function publishSession(next: WindowSession) {
 it('hears the events of its own window only, until it is gone', async () => {
   const view = await openViewer();
   expect(native.listen.mock.calls).toEqual(['viewer-session', 'viewer-native', 'viewer-toolbar', 'viewer-fullscreen',
-    'viewer-paused', 'viewer-start-visible', 'viewer-local-network'].map(name => [name, 'viewer-1']));
+    'viewer-paused', 'viewer-start-visible', 'viewer-language', 'viewer-local-network'].map(name => [name, 'viewer-1']));
   expect(native.unlisten).not.toHaveBeenCalled();
   view.unmount();
-  expect(native.unlisten).toHaveBeenCalledTimes(7);
+  expect(native.unlisten).toHaveBeenCalledTimes(8);
 });
 
 it('keeps the answered receiver and its deadline alive when the native session clears the offer', async () => {
@@ -477,10 +480,11 @@ it.each([
   ['en', 'If macOS is asking about the local network, choose Allow. The picture will then appear.', 'Connecting to the extended display…'],
   ['zh-Hans', '如果 macOS 正在问能否使用本地网络，请点“允许”，画面随后就会出现。', '正在连接扩展屏…'],
 ])('points to the question of macOS while the window waits for it in %s', async (language, hint, connecting) => {
-  setLanguage(language);
   let attached!: (value: { session: WindowSession; language: string; native: NativeStatus }) => void;
   native.attach.mockReturnValue(new Promise(resolve => { attached = resolve; }));
   const view = await openViewer();
+  // The window knows the language chosen in Meldow before it starts to wait.
+  act(() => native.language?.(language));
   expect(view.getByRole('status').textContent).not.toBe(hint);
   act(() => native.network?.());
   expect(view.getByRole('status').textContent).toBe(hint);

@@ -596,6 +596,8 @@ pub(crate) async fn viewer_attach(
     let language = tauri::async_runtime::spawn_blocking(move || api.ui_preferences().map(|p| p.ui_language))
         .await
         .map_err(|e| ApiError::Internal { message: e.to_string() })??;
+    // The page can have something to say before this command returns.
+    let _ = app.emit_to(EventTarget::webview_window(window.label()), "viewer-language", language);
     // The source supplies its device name and a fixed English display label.
     // Use the viewer's chosen language without changing shared window titles.
     if current.display

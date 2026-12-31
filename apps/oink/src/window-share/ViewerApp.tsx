@@ -121,6 +121,7 @@ export function ViewerApp() {
       });
       await on<string>('viewer-paused', setPausedId);
       await on<boolean>('viewer-start-visible', setStartVisible);
+      await on<string>('viewer-language', setLanguage);
       await on('viewer-local-network', () => setAwaitsNetwork(true));
       if (stopped) return;
       const attached = await viewer.attach();
