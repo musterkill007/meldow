@@ -1763,6 +1763,39 @@ mod tests {
         }
     }
     #[test]
+    fn a_key_of_the_picture_is_let_go_when_the_keyboard_is_no_longer_seen() {
+        let key = |pressed| {
+            local(InputEvent::Key {
+                code: KeyCode::LEFT_CTRL,
+                pressed,
+            })
+        };
+        // The secure desktop of Windows or a lost permission, and a pause.
+        let ends: [fn(&mut Router, bool); 2] = [
+            |win, seen| win.set_capture_available(seen),
+            |win, seen| win.set_input_suspended(!seen),
+        ];
+        for (n, end) in ends.into_iter().enumerate() {
+            let mut win = viewer();
+            assert_eq!(win.on_local_event(&key(true), 1), Disposition::Swallow);
+            take_window(&mut win);
+            end(&mut win, false);
+            assert!(matches!(
+                &take_window(&mut win)[..],
+                [WindowInput {
+                    event: WindowInputEvent::Release,
+                    ..
+                }]
+            ));
+            // Nobody has seen it come up. The next press is a new one, and this system gets both ends.
+            end(&mut win, true);
+            win.release_window_share(SESSION);
+            for pressed in [true, false] {
+                assert_eq!(win.on_local_event(&key(pressed), 2), Disposition::Pass, "{n}");
+            }
+        }
+    }
+    #[test]
     fn window_share_windows_alt_tab_returns_to_local_desktop_with_balanced_modifiers() {
         let mut win = viewer();
         assert_eq!(

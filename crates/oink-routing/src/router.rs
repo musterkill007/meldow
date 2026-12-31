@@ -1188,6 +1188,7 @@ impl Router {
             }
             self.keys.clear();
             self.buttons.clear();
+            self.window_release_origin(self.me());
             self.button_diagnostics.release_origin(self.me());
             self.key_repeats.clear();
             self.forwarded.clear();
@@ -1292,6 +1293,7 @@ impl Router {
         for (button, target) in buttons {
             self.release_local_button(button, target);
         }
+        self.window_release_origin(self.me());
         self.cancel_source_scroll();
         self.cancel_local_gesture();
         self.scroll_target = None;
