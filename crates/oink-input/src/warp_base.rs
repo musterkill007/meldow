@@ -10,7 +10,8 @@ pub struct WarpBase {
     target: Option<Point>,
     // Every own placement can still be returned by lagging native readback.
     displaced: Vec<Point>,
-    // Shape-refresh coordinates are not lasting origins of physical motion.
+    // Shape-refresh coordinates are not lasting origins of physical motion, nor
+    // are the places that a viewer has moved the pointer on from.
     motion_origins: Vec<Point>,
 }
 
@@ -52,7 +53,18 @@ impl WarpBase {
         self.register_placement(before, target, true)
     }
 
-    fn register_placement(&mut self, before: Point, target: Point, refresh: bool) -> Registration {
+    /// A viewer goes on from where it has put the pointer itself. That place is
+    /// an alias for lagging readback until the next move that finds readback
+    /// caught up, and never an origin. The earlier real origins stay.
+    #[cfg(any(windows, all(test, debug_assertions)))]
+    fn register_viewer(&mut self, before: Point, target: Point) {
+        if self.target == Some(before) {
+            self.displaced.retain(|p| self.motion_origins.contains(p));
+        }
+        self.register_placement(before, target, true);
+    }
+
+    fn register_placement(&mut self, before: Point, target: Point, keep_origins: bool) -> Registration {
         self.sequence += 1;
         // Snapshot before retirement: a later hook may reject this placement.
         // Its rollback must restore the prior readback aliases as well as target.
@@ -68,7 +80,7 @@ impl WarpBase {
         // can report target, then the displaced base again after swallowed hooks.
         // A tagged refresh preserves those earlier real origins and aliases even
         // when its starting readback has caught up. Geometry alone never selects it.
-        if !refresh && self.target == Some(before) {
+        if !keep_origins && self.target == Some(before) {
             self.target = None;
             self.displaced.clear();
             self.motion_origins.clear();
@@ -80,7 +92,7 @@ impl WarpBase {
                 if !self.displaced.contains(&p) {
                     self.displaced.push(p);
                 }
-                if !refresh && !self.motion_origins.contains(&p) {
+                if !keep_origins && !self.motion_origins.contains(&p) {
                     self.motion_origins.push(p);
                 }
             }
@@ -162,6 +174,8 @@ pub(crate) struct Accounting {
     // separate from the exact readback repair above; all placements now update
     // both, rather than only mode transitions knowing their displaced base.
     pub(crate) stale: crate::stale_step::StaleSteps,
+    // Where a viewer on another computer has put the pointer last.
+    viewer: Option<Point>,
 }
 
 #[cfg(any(windows, all(test, debug_assertions)))]
@@ -201,6 +215,25 @@ impl Accounting {
         // Preserve the real pre-refresh flight base and its original clock.
         // cursor::nudge tags both legs, including their reentrant hook echoes.
         (self.base.register_refresh(before, target), self.stale)
+    }
+
+    /// A viewer moves the pointer. Late steps can still come from the place where
+    /// something else had put it, such as the parking place. The viewer's own
+    /// last place is no such origin: it is so near that a hand which turns round
+    /// would be measured from there, and would go the wrong way or stick.
+    pub(crate) fn register_viewer(&mut self, before: Point, target: Point, now_us: u64) {
+        if self.viewer_place(before).is_some() {
+            self.base.register_viewer(before, target);
+        } else {
+            self.register(before, target, now_us);
+        }
+        self.viewer = Some(target);
+    }
+
+    /// Where a viewer has put the pointer, unless something has moved it since.
+    pub(crate) fn viewer_place(&mut self, observed: Point) -> Option<Point> {
+        let current = self.base.sample(observed);
+        self.viewer.filter(|at| *at == current)
     }
 
     pub(crate) fn cancel(&mut self, (registration, previous): (Registration, crate::stale_step::StaleSteps)) -> bool {
@@ -332,6 +365,68 @@ mod tests {
         refresh.register_refresh(b, a);
         assert_eq!(refresh.displaced_base_for(next, a), None);
         assert_eq!(refresh.sample(b), a);
+    }
+
+    /// The mouse of this computer leads a viewer, whose moves take the pointer
+    /// through the picture in small steps.
+    #[test]
+    fn a_hand_that_turns_round_is_measured_from_where_the_viewer_has_put_the_pointer() {
+        let park = Point::new(1920., 1080.);
+        let at = |x: f64| Point::new(5200. + x, 2900.);
+        let mut accounting = Accounting::default();
+        accounting.register(Point::new(1870., 2156.), park, 1_000);
+        for (before, target) in [(park, at(0.)), (at(0.), at(30.)), (at(30.), at(330.))] {
+            accounting.register_viewer(before, target, 2_000);
+        }
+        for dx in [-20., -30., -200., -300., 40.] {
+            let current = accounting.base.sample(at(330.));
+            let target = at(330. + dx);
+            let base = accounting.stale_base_for(target, current, 3_000).unwrap_or(current);
+            assert_eq!(target.x - base.x, dx);
+        }
+    }
+
+    #[test]
+    fn a_late_step_from_the_parking_place_is_known_after_a_viewer_has_moved_on() {
+        let park = Point::new(1920., 1080.);
+        let at = |x: f64| Point::new(5200. + x, 2900.);
+        let late = crate::stale_step::STALE_WINDOW_US + 10_000_000;
+        for lagging in [false, true] {
+            let mut accounting = Accounting::default();
+            for visit in [0., 100.] {
+                let first = if lagging { park } else { at(visit) };
+                let last = at(visit + 9.);
+                accounting.register_viewer(park, at(visit), 1_000);
+                accounting.register_viewer(first, at(visit + 5.), 1_000);
+                accounting.register_viewer(at(visit + 5.), last, 1_000);
+                for readback in [last, at(visit + 5.), park] {
+                    assert_eq!(accounting.viewer_place(readback), Some(last));
+                    assert_eq!(
+                        accounting.stale_base_for(Point::new(park.x - 1., park.y + 2.), last, late),
+                        Some(park)
+                    );
+                }
+                // The viewer has let go, and the pointer is parked again.
+                accounting.register(last, park, 1_000);
+                assert_eq!(accounting.viewer_place(park), None);
+                assert_eq!(accounting.stale_base_for(at(visit + 8.), park, late), Some(last));
+            }
+        }
+    }
+
+    #[test]
+    fn a_viewer_that_moves_on_does_not_accumulate_completed_history() {
+        let park = Point::new(1920., 1080.);
+        let mut accounting = Accounting::default();
+        accounting.register_viewer(park, Point::new(0., 10.), 0);
+        for x in 0..10_000 {
+            let before = Point::new(f64::from(x), 10.);
+            let target = Point::new(f64::from(x + 1), 10.);
+            accounting.register_viewer(before, target, 0);
+            assert_eq!(accounting.base.sample(target), target);
+            assert_eq!(accounting.base.displaced, vec![park, before]);
+            assert_eq!(accounting.base.motion_origins, vec![park]);
+        }
     }
 
     #[test]

@@ -2686,6 +2686,8 @@ fn account_own_mouse(msg: u32, info: &MSLLHOOKSTRUCT) {
     if msg == WM_MOUSEMOVE && inject::own_mouse_tag(info.dwExtraInfo) {
         if info.dwExtraInfo == inject::SHAPE_REFRESH_TAG {
             super::warp::accepted_refresh(cursor_pos(), info.pt);
+        } else if with_state(|st| st.pointer_lent).unwrap_or(false) {
+            super::warp::accepted_viewer(cursor_pos(), info.pt);
         } else {
             super::warp::accepted(cursor_pos(), info.pt);
         }
@@ -3718,9 +3720,17 @@ mod tests {
     }
 
     /// The injected move of a viewer, as our own hook accounts for it.
-    fn viewer_moves(to: POINT) {
+    fn viewer_moves(st: &mut State, to: POINT) {
         use super::super::cursor::test_native as native;
-        super::super::warp::accepted(cursor_pos(), to);
+        let own = MSLLHOOKSTRUCT {
+            pt: to,
+            dwExtraInfo: INJECT_TAG,
+            ..Default::default()
+        };
+        // The accounting asks the state of its thread who moves the pointer.
+        STATE.with(|state| *state.borrow_mut() = Some(std::mem::replace(st, remote_state())));
+        account_own_mouse(WM_MOUSEMOVE, &own);
+        *st = STATE.with(|state| state.borrow_mut().take()).unwrap();
         native::warp(to);
         native::set_showing(true);
     }
@@ -3751,8 +3761,11 @@ mod tests {
         let _native = native::Guard::at(p(1870, 2156));
         let mut st = parked(park);
         st.lend_pointer(true);
-        viewer_moves(window);
-        for (dx, dy) in [(3, -2), (-1, 0)] {
+        for x in [60, 30, 0] {
+            viewer_moves(&mut st, p(window.x - x, window.y));
+        }
+        // Also back towards the places it has just come through.
+        for (dx, dy) in [(3, -2), (-1, 0), (-20, 0), (-30, 0)] {
             assert_eq!(
                 own_step(&mut st, dx, dy),
                 InputEvent::PointerDelta {
@@ -3779,7 +3792,7 @@ mod tests {
         for failed in [false, true] {
             let _native = native::Guard::at(p(1870, 2156));
             let mut st = parked(park);
-            viewer_moves(p(5200, 2900));
+            viewer_moves(&mut st, p(5200, 2900));
             own_step(&mut st, 1, 0);
             native::set_showing(false);
             let marker = st.cover_acknowledged(2).unwrap();
@@ -3814,7 +3827,7 @@ mod tests {
         let _native = native::Guard::at(p(1870, 2156));
         let mut st = parked(p(1920, 1080));
         st.lend_pointer(true);
-        viewer_moves(p(5200, 2900));
+        viewer_moves(&mut st, p(5200, 2900));
         let marker = st.request(Transition::Local(Some(entry))).unwrap();
         assert!(matches!(st.prepare_marker(entry, marker.extra), Prepared::Pass));
         // Windows accepted the matching hook target, but its position never applied.
