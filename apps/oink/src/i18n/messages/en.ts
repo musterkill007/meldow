@@ -154,6 +154,7 @@ export const en = {
   "请在 Mac 的“系统设置 › 隐私与安全性 › 屏幕录制”中允许 Meldow": "Allow Meldow in System Settings › Privacy & Security › Screen Recording on the Mac.",
   "屏幕录制已允许，但 macOS 要求重新打开 Mac 上的 Meldow 才能生效": "Screen Recording is allowed, but macOS applies it only after Meldow on the Mac is reopened.",
   "macOS 还没有允许 Meldow 使用本地网络。如果屏幕上有 macOS 的询问，请点“允许”；否则请在“系统设置 › 隐私与安全性 › 本地网络”中打开每一个 Meldow。然后重新开启扩展屏。": "macOS has not let Meldow use the local network yet. If macOS is asking on screen, choose Allow. Otherwise turn on every Meldow entry in System Settings › Privacy & Security › Local Network. Then start the extended display again.",
+  "如果 macOS 正在问能否使用本地网络，请点“允许”，画面随后就会出现。": "If macOS is asking about the local network, choose Allow. The picture will then appear.",
   "打开本地网络设置": "Open Local Network Settings",
 
   "打开 Meldow 窗口": "Open the Meldow window",

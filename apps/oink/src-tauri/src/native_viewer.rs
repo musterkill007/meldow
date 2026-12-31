@@ -371,6 +371,14 @@ impl NativeViewer {
                 });
             }
         });
+        // macOS may ask the person first. The page then tells them to look for it.
+        #[cfg(target_os = "macos")]
+        if let Some(offer) = offer {
+            oink_video::receiver::wait_for_local_network(offer, || {
+                let _ = app.emit_to(EventTarget::webview_window(label), "viewer-local-network", ());
+            })
+            .await?;
+        }
         let (receiver, answer) = if let Some(Subscription { group, slot }) = subscription {
             let (track, answer) = group.attach(slot, &shared, offer, on_frame).await?;
             (Media::Track(track), answer)

@@ -39,6 +39,8 @@ export function ViewerApp() {
   const [nativeStatus, setNativeStatus] = useState<NativeStatus | null>(null);
   const [pausedId, setPausedId] = useState<string | null>(null);
   const [startVisible, setStartVisible] = useState(true);
+  // The window cannot answer the source before macOS lets it into the local network.
+  const [awaitsNetwork, setAwaitsNetwork] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLElement>(null);
@@ -119,9 +121,11 @@ export function ViewerApp() {
       });
       await on<string>('viewer-paused', setPausedId);
       await on<boolean>('viewer-start-visible', setStartVisible);
+      await on('viewer-local-network', () => setAwaitsNetwork(true));
       if (stopped) return;
       const attached = await viewer.attach();
       if (stopped) return;
+      setAwaitsNetwork(false);
       setLanguage(attached.language);
       // A status event may have overtaken this reply's snapshot.
       const snapshot = attached.native;
@@ -290,7 +294,8 @@ export function ViewerApp() {
   const status = error ?? (session?.state === 'failed' ? tr('窗口连接已中断')
     : session?.state === 'closed' ? (display ? tr('扩展屏已结束') : tr('窗口共享已结束'))
     : paused ? tr('窗口已暂停')
-    : !showing ? (display ? tr('正在连接扩展屏…') : tr('正在连接共享窗口…')) : null);
+    : !showing ? (awaitsNetwork ? tr('如果 macOS 正在问能否使用本地网络，请点“允许”，画面随后就会出现。')
+      : display ? tr('正在连接扩展屏…') : tr('正在连接共享窗口…')) : null);
   const name = session ? (display ? tr('{0} 的扩展屏', session.source_window.app_name) : session.source_window.app_name) : 'Meldow';
   return <OinkProvider defaultTheme="dark" defaultAccent={DEFAULT_ACCENT.value} locale={language === 'zh-Hans' ? 'zh-CN' : 'en-US'}><main className="window-viewer" data-fullscreen={fullscreen}>
     <div className="window-viewer__stage" ref={stage}>

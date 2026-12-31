@@ -40,16 +40,21 @@ mod access {
     /// some of them opening its display, and the connection needs the rest.
     const PATIENCE: Duration = Duration::from_secs(15);
     const RETRY: Duration = Duration::from_millis(250);
+    /// macOS also refuses a new build for a moment without asking anybody. Only
+    /// a longer refusal is worth a word to the person.
+    const TELL_AFTER: Duration = Duration::from_secs(1);
     /// The discard port. The datagram only has to leave this Mac; nothing on
     /// the source reads it.
     const PROBE_PORT: u16 = 9;
 
-    /// Returns once a datagram from `bind` to the source's host leaves.
+    /// Returns once a datagram from `bind` to the source's host leaves. `tell`
+    /// runs once if macOS refuses for longer than a moment.
     pub(in crate::receiver) async fn wait_for_access(
         bind: SocketAddr,
         source: SocketAddr,
+        tell: impl FnOnce(),
     ) -> Result<(), LocalNetworkBlocked> {
-        wait_until_sent(|| probe(bind, source), PATIENCE, RETRY).await
+        wait_until_sent(|| probe(bind, source), tell, TELL_AFTER, PATIENCE, RETRY).await
     }
 
     /// A new socket for each try, in case macOS keeps a refusal with the socket.
@@ -60,11 +65,14 @@ mod access {
 
     async fn wait_until_sent(
         mut probe: impl FnMut() -> io::Result<()>,
+        tell: impl FnOnce(),
+        tell_after: Duration,
         patience: Duration,
         retry: Duration,
     ) -> Result<(), LocalNetworkBlocked> {
         let started = Instant::now();
         let mut refused = false;
+        let mut tell = Some(tell);
         loop {
             // Only this refusal is the wait's business. With any other result
             // the datagram left, or the connection reports the fault as before.
@@ -85,6 +93,11 @@ mod access {
                 refused = true;
                 tracing::info!("the extended display waits for local network access on this Mac");
             }
+            if started.elapsed() >= tell_after
+                && let Some(tell) = tell.take()
+            {
+                tell();
+            }
             tokio::time::sleep(retry).await;
         }
     }
@@ -94,6 +107,7 @@ mod access {
         use super::*;
         use std::cell::Cell;
 
+        const TELL_AFTER: Duration = Duration::from_millis(20);
         const PATIENCE: Duration = Duration::from_millis(60);
         const RETRY: Duration = Duration::from_millis(5);
 
@@ -109,6 +123,8 @@ mod access {
                     tries.set(tries.get() + 1);
                     Ok(())
                 },
+                || {},
+                TELL_AFTER,
                 PATIENCE,
                 RETRY,
             )
@@ -124,6 +140,8 @@ mod access {
                     tries.set(tries.get() + 1);
                     if tries.get() < 4 { Err(refusal()) } else { Ok(()) }
                 },
+                || {},
+                TELL_AFTER,
                 PATIENCE,
                 RETRY,
             )
@@ -134,9 +152,44 @@ mod access {
         #[tokio::test]
         async fn a_refusal_that_lasts_ends_the_wait_as_blocked() {
             let started = Instant::now();
-            let result = wait_until_sent(|| Err(refusal()), PATIENCE, RETRY).await;
+            let result = wait_until_sent(|| Err(refusal()), || {}, TELL_AFTER, PATIENCE, RETRY).await;
             assert_eq!(result, Err(LocalNetworkBlocked));
             assert!(started.elapsed() >= PATIENCE);
+        }
+
+        #[tokio::test]
+        async fn a_longer_refusal_is_told_while_the_wait_goes_on() {
+            let started = Instant::now();
+            let told = Cell::new(None);
+            // The person allows access only once they were told.
+            let result = wait_until_sent(
+                || told.get().map(drop).ok_or_else(refusal),
+                || told.set(Some(started.elapsed())),
+                TELL_AFTER,
+                Duration::from_secs(10),
+                RETRY,
+            )
+            .await;
+            assert_eq!(result, Ok(()));
+            assert!(told.get().is_some_and(|after| after >= TELL_AFTER));
+        }
+
+        #[tokio::test]
+        async fn a_short_refusal_is_not_worth_a_word() {
+            let tries = Cell::new(0);
+            let told = Cell::new(false);
+            let result = wait_until_sent(
+                || {
+                    tries.set(tries.get() + 1);
+                    if tries.get() < 4 { Err(refusal()) } else { Ok(()) }
+                },
+                || told.set(true),
+                Duration::from_secs(10),
+                Duration::from_secs(10),
+                RETRY,
+            )
+            .await;
+            assert_eq!((result, told.get()), (Ok(()), false));
         }
 
         #[tokio::test]
@@ -148,6 +201,8 @@ mod access {
                         tries.set(tries.get() + 1);
                         Err(kind.into())
                     },
+                    || {},
+                    TELL_AFTER,
                     PATIENCE,
                     RETRY,
                 )
@@ -160,7 +215,7 @@ mod access {
         async fn this_machine_can_send_to_itself() {
             let bind = "127.0.0.1:0".parse().unwrap();
             let source = "127.0.0.1:47470".parse().unwrap();
-            assert_eq!(wait_for_access(bind, source).await, Ok(()));
+            assert_eq!(wait_for_access(bind, source, || {}).await, Ok(()));
         }
     }
 }

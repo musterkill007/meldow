@@ -312,6 +312,16 @@ async fn read_cursor(state: Arc<State>, channel: Arc<dyn DataChannel>, on_cursor
     on_cursor(None);
 }
 
+/// Call this before answering `offer`. It returns once macOS lets this program
+/// send to the source, or fails with `LocalNetworkBlocked`. `tell` runs once if
+/// that takes longer than a moment, because macOS may be asking the person.
+#[cfg(target_os = "macos")]
+pub async fn wait_for_local_network(offer: &str, tell: impl FnOnce()) -> Result<()> {
+    let (bind, source) = route(offer)?;
+    super::local_network::wait_for_access(bind, source, tell).await?;
+    Ok(())
+}
+
 /// Receives the single video track of one extended display. SDP strings are
 /// plain SDP; callers must authenticate the peer before exchanging them.
 pub struct Receiver {
@@ -367,10 +377,7 @@ impl Receiver {
             "invalid window video offer size"
         );
         let runtime = tokio::runtime::Handle::try_current().context("window video needs an async runtime")?;
-        let source = offered_host(offer).context("the window video offer has no usable address")?;
-        let bind = crate::route::media_bind_address(source).context("cannot select a route for window video")?;
-        #[cfg(target_os = "macos")]
-        super::local_network::wait_for_access(bind, source).await?;
+        let (bind, _) = route(offer)?;
         let (gathering, _) = watch::channel(false);
         let state = Arc::new(State {
             closed: AtomicBool::new(false),
@@ -550,6 +557,13 @@ impl Drop for Receiver {
             let _ = connection.close().await;
         });
     }
+}
+
+/// This machine's address for the way to the source, and the source's own.
+fn route(offer: &str) -> Result<(SocketAddr, SocketAddr)> {
+    let source = offered_host(offer).context("the window video offer has no usable address")?;
+    let bind = crate::route::media_bind_address(source).context("cannot select a route for window video")?;
+    Ok((bind, source))
 }
 
 /// The first concrete host address the source offered.

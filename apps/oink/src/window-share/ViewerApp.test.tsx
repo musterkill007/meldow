@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { setLanguage } from '../i18n';
 import { ViewerApp } from './ViewerApp';
 import type { NativeStatus, WindowSession } from './types';
 
@@ -15,6 +16,7 @@ const native = vi.hoisted(() => ({
   startVisible: null as null | ((event: { payload: boolean }) => void),
   screen: null as null | ((event: { payload: boolean }) => void),
   toolbar: null as null | ((event: { payload: boolean }) => void),
+  network: null as null | (() => void),
 }));
 vi.mock('./api', () => ({ viewer: native }));
 vi.mock('../api/client', () => ({ shell: { ready: native.ready, close: native.close } }));
@@ -27,6 +29,7 @@ async function listen(name: string, callback: (event: { payload: never }) => voi
   if (name === 'viewer-start-visible') native.startVisible = callback as (event: { payload: boolean }) => void;
   if (name === 'viewer-fullscreen') native.screen = callback as (event: { payload: boolean }) => void;
   if (name === 'viewer-toolbar') native.toolbar = callback as (event: { payload: boolean }) => void;
+  if (name === 'viewer-local-network') native.network = () => callback({ payload: null as never });
   return native.unlisten;
 }
 // As in the package: without a window's label it hears the events of all windows.
@@ -78,6 +81,7 @@ beforeEach(() => {
   native.startVisible = null;
   native.toolbar = null;
   native.screen = null;
+  native.network = null;
   sequence = 0;
   native.attach.mockResolvedValue({ session: session(), language: 'en' });
   native.answer.mockImplementation(async () => {
@@ -116,10 +120,10 @@ async function publishSession(next: WindowSession) {
 it('hears the events of its own window only, until it is gone', async () => {
   const view = await openViewer();
   expect(native.listen.mock.calls).toEqual(['viewer-session', 'viewer-native', 'viewer-toolbar', 'viewer-fullscreen',
-    'viewer-paused', 'viewer-start-visible'].map(name => [name, 'viewer-1']));
+    'viewer-paused', 'viewer-start-visible', 'viewer-local-network'].map(name => [name, 'viewer-1']));
   expect(native.unlisten).not.toHaveBeenCalled();
   view.unmount();
-  expect(native.unlisten).toHaveBeenCalledTimes(6);
+  expect(native.unlisten).toHaveBeenCalledTimes(7);
 });
 
 it('keeps the answered receiver and its deadline alive when the native session clears the offer', async () => {
@@ -466,6 +470,37 @@ it('names a local network refusal on this Mac and leads to its switch in System 
   expect(native.networkSettings).toHaveBeenCalledOnce();
   // The session has ended, and the reason stays until the person closes the window.
   await publishSession({ ...session(), state: 'closed', offer_sdp: null });
+  expect(view.getByText('Open Local Network Settings')).toBeTruthy();
+});
+
+it.each([
+  ['en', 'If macOS is asking about the local network, choose Allow. The picture will then appear.', 'Connecting to the extended display…'],
+  ['zh-Hans', '如果 macOS 正在问能否使用本地网络，请点“允许”，画面随后就会出现。', '正在连接扩展屏…'],
+])('points to the question of macOS while the window waits for it in %s', async (language, hint, connecting) => {
+  setLanguage(language);
+  let attached!: (value: { session: WindowSession; language: string; native: NativeStatus }) => void;
+  native.attach.mockReturnValue(new Promise(resolve => { attached = resolve; }));
+  const view = await openViewer();
+  expect(view.getByRole('status').textContent).not.toBe(hint);
+  act(() => native.network?.());
+  expect(view.getByRole('status').textContent).toBe(hint);
+  // The person allowed it: the window has answered, and the picture is on its way.
+  await act(async () => { attached({ session: session(), language, native: waiting }); });
+  expect(view.getByRole('status').textContent).toBe(connecting);
+  await publishPicture({ playing: true, presented_revision: 1, error: null });
+  expect(view.queryByRole('status')).toBeNull();
+  setLanguage('en');
+});
+
+it('names the refusal in place of the hint when nobody allowed the local network in time', async () => {
+  let attached!: (value: { session: WindowSession; language: string; native: NativeStatus }) => void;
+  native.attach.mockReturnValue(new Promise(resolve => { attached = resolve; }));
+  const view = await openViewer();
+  act(() => native.network?.());
+  await act(async () => { attached({ session: session(), language: 'en',
+    native: { ...waiting, sequence: 1, error: 'local_network_permission_required' } }); });
+  expect(view.queryByRole('status')).toBeNull();
+  expect(view.getByRole('alert').textContent).toContain('macOS has not let Meldow use the local network yet.');
   expect(view.getByText('Open Local Network Settings')).toBeTruthy();
 });
 
