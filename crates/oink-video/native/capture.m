@@ -2023,7 +2023,8 @@ static NSHashTable<OinkDisplayCapture *> *window_captures(void) {
         if (fps) self.requestedFps = fps;
         uint32_t nextFps = oink_video_capped_fps(next.width, next.height, self.requestedFps);
         BOOL rateChanged = nextFps != atomic_load(&self->targetFps);
-        BOOL formatChanged = cursorChanged || current.width != next.width || current.height != next.height;
+        BOOL sizeChanged = current.width != next.width || current.height != next.height;
+        BOOL formatChanged = cursorChanged || sizeChanged;
         self.geometry = next;
         if (!formatChanged && !rateChanged) {
             // A static window may move without producing a new sample. Anchor
@@ -2062,11 +2063,19 @@ static NSHashTable<OinkDisplayCapture *> *window_captures(void) {
         // encoder's first IDR. A cursor or size change invalidates that picture.
         if (formatChanged) [self pauseFrames];
         else self.freshSlotUs = 0;
-        [self clearEncoder];
+        // A change of the cursor alone needs no new encoder. The pictures still
+        // inside show the old mode and are dropped while `configuring` is set.
+        // The capture interval belongs to the encoder: after a rate was lowered
+        // in place, it is still the one that the way back up needs.
+        if (sizeChanged || rateChanged) {
+            [self clearEncoder];
+            self.configuration.minimumFrameInterval = capture_interval(nextFps);
+        } else if (self.encoder) {
+            VTCompressionSessionCompleteFrames(self.encoder, kCMTimeInvalid);
+        }
         self.configuration.width = next.width;
         self.configuration.height = next.height;
         self.configuration.showsCursor = showsCursor;
-        self.configuration.minimumFrameInterval = capture_interval(nextFps);
         [self.stream updateConfiguration:self.configuration completionHandler:^(NSError *failure) {
             uint64_t applied = cursorChanged ? mach_absolute_time() : 0;
             dispatch_async(self.queue, ^{
