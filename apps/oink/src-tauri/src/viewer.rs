@@ -110,12 +110,15 @@ impl Entry {
     }
 }
 
-/// Where a Mac's viewer is between minimizing in full screen and full screen.
+/// Where a Mac's viewer is that has left full screen for a while, because it was
+/// minimized or goes to another monitor.
 #[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Away {
     /// On its way out of full screen, to be put away then.
     Leaving,
+    /// On its way out of full screen, to go to another monitor then.
+    Moving,
     /// Put away. macOS reports this, and later the return. It reports neither
     /// for a window that Stage Manager moves to the side of the screen.
     Gone {
@@ -147,6 +150,10 @@ enum Report {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Next {
     PutAway,
+    /// Out of full screen, which it has only just reached.
+    Leave,
+    /// To the other monitor, and into full screen there.
+    Move,
     FullScreen,
     TellPage(bool),
 }
@@ -156,10 +163,14 @@ fn after(away: &mut Option<Away>, report: Report) -> Option<Next> {
     let (state, next) = match (*away, report) {
         // Minimized on the way into full screen. The way out follows.
         (Some(Away::Leaving), Report::Entered) => (*away, Some(Next::TellPage(true))),
+        (Some(Away::Moving), Report::Entered) => (*away, Some(Next::Leave)),
         (_, Report::Entered) => (None, Some(Next::TellPage(true))),
         // The page keeps its full-screen layout, and with it the size that it
         // asks for when the window is back.
         (Some(Away::Leaving), Report::Exited) => (*away, Some(Next::PutAway)),
+        (Some(Away::Moving), Report::Exited | Report::Still { full_screen: false }) => {
+            (Some(Away::Returning), Some(Next::Move))
+        }
         (_, Report::Exited) => (None, Some(Next::TellPage(false))),
         // A window that was put away meanwhile gets full screen once it is back.
         (Some(Away::Gone { .. }), Report::Still { .. }) => (*away, None),
@@ -513,7 +524,7 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
     if awaiting_offer(value) {
         return;
     }
-    let (label, create, native_geometry, rename, leaves) = {
+    let (label, create, native_geometry, rename, leaves, moves) = {
         let registry = app.state::<Viewers>();
         if registry
             .retired
@@ -531,6 +542,7 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
         {
             let rename = entry.group.is_some() && entry.session.source_window.title != value.source_window.title;
             let leaves = goes_away(&entry.session, value);
+            let moves = value.show_in.filter(|_| value.show_in != entry.session.show_in);
             entry.session = value.clone();
             let ended = matches!(value.state, WindowState::Closed | WindowState::Failed);
             if ended {
@@ -548,6 +560,7 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
                 entry.native.as_ref().map(NativeViewer::geometry),
                 rename,
                 leaves,
+                moves,
             )
         } else {
             if matches!(value.state, WindowState::Closed | WindowState::Failed) {
@@ -604,7 +617,7 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
                     asked: None,
                 },
             );
-            (label, true, None, false, false)
+            (label, true, None, false, false, None)
         }
     };
     // The backend named the process after the application of its first window.
@@ -626,6 +639,16 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
     crate::app::on_main(app, move |app| {
         if leaves && let Some(window) = app.get_webview_window(&label) {
             minimize(app, &window);
+        }
+        if let Some(area) = moves
+            && let Some(window) = app.get_webview_window(&label)
+        {
+            #[cfg(target_os = "macos")]
+            macos::show_on(app, &window, area);
+            #[cfg(windows)]
+            if let Err(error) = show_on(&window, area) {
+                tracing::warn!(%error, "could not move the extended display to its monitor");
+            }
         }
         if let Some(title) = title
             && let Some(window) = app.get_webview_window(&label)
@@ -1282,6 +1305,26 @@ fn minimize(app: &AppHandle, window: &WebviewWindow) {
     }
 }
 
+/// The person has chosen the monitor with these bounds for the picture. A window
+/// in full screen gets full screen there again. In between it leaves it, because
+/// the place that it returns to later has to be on that monitor too.
+#[cfg(windows)]
+fn show_on(window: &WebviewWindow, area: WindowRect) -> tauri::Result<()> {
+    record_native_visibility(window)?;
+    window.unminimize()?;
+    let full_screen = window.is_fullscreen()?;
+    window.set_fullscreen(false)?;
+    crate::shell::place_display(window, area)?;
+    window.set_fullscreen(full_screen)?;
+    if window.is_visible()? {
+        // Windows may leave another program in the foreground.
+        window.set_always_on_top(true)?;
+        window.set_always_on_top(false)?;
+        crate::shell::focus_window(window)?;
+    }
+    Ok(())
+}
+
 /// The video HWND sits above WebView2 and the remote desktop can own input.
 /// Sample only in full screen and notify the page only on edge transitions.
 #[cfg(windows)]
@@ -1367,6 +1410,7 @@ pub(crate) fn viewer_stats(
 /// it. Record the native visibility through Tao first. Full screen is only
 /// requested by a click in this foreground viewer, so the activation that
 /// Tao's show performs changes nothing for the user; once recorded it is a no-op.
+/// A picture that goes to another monitor is to be active there anyway.
 #[cfg(windows)]
 fn record_native_visibility(window: &WebviewWindow) -> tauri::Result<()> {
     if window.is_visible()? {
@@ -2149,11 +2193,15 @@ pub(crate) mod tests {
         assert!(goes_away(&held, &minimized));
     }
 
-    /// What follows from each report about a viewer that was minimized in full screen.
-    fn minimized(reports: &[Report]) -> (Vec<Option<Next>>, Option<Away>) {
-        let mut away = Some(Away::Leaving);
+    /// What follows from each report about a viewer that leaves full screen for a while.
+    fn follows(left: Away, reports: &[Report]) -> (Vec<Option<Next>>, Option<Away>) {
+        let mut away = Some(left);
         let follows = reports.iter().map(|report| after(&mut away, *report)).collect();
         (follows, away)
+    }
+
+    fn minimized(reports: &[Report]) -> (Vec<Option<Next>>, Option<Away>) {
+        follows(Away::Leaving, reports)
     }
 
     #[test]
@@ -2218,6 +2266,26 @@ pub(crate) mod tests {
         let (follows, away) = minimized(&[Entered, Exited, PutAway]);
         assert_eq!(follows, [Some(Next::TellPage(true)), Some(Next::PutAway), None]);
         assert_eq!(away, Some(Away::Gone { reported: false }));
+    }
+
+    #[test]
+    fn a_viewer_in_full_screen_goes_to_another_monitor_and_is_in_full_screen_there() {
+        use Report::*;
+        let moved = |reports: &[Report]| follows(Away::Moving, reports);
+        let full_screen = Some(Next::TellPage(true));
+        // The page hears nothing of the way.
+        assert_eq!(moved(&[Exited]), (vec![Some(Next::Move)], Some(Away::Returning)));
+        assert_eq!(moved(&[Exited, Entered]), (vec![Some(Next::Move), full_screen], None));
+        // Chosen while it was on its way into full screen, on the monitor before.
+        let (follows, away) = moved(&[Entered, Exited, Entered]);
+        assert_eq!(follows, [Some(Next::Leave), Some(Next::Move), full_screen]);
+        assert_eq!(away, None);
+        // macOS refuses the way in, or the way out. The second leaves it where it is.
+        let refused = |full_screen| moved(&[Still { full_screen }]);
+        assert_eq!(refused(false), (vec![Some(Next::Move)], Some(Away::Returning)));
+        assert_eq!(refused(true), (vec![full_screen], None));
+        // It comes into sight for this, and that is no return to full screen.
+        assert_eq!(moved(&[Back, Key]), (vec![None, None], Some(Away::Moving)));
     }
 
     #[test]

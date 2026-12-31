@@ -341,6 +341,47 @@ pub(crate) fn minimize(app: &AppHandle, window: &WebviewWindow) {
     refresh_surface(app, window.label());
 }
 
+/// The person has chosen the monitor with these bounds for the picture. A window
+/// in full screen cannot change its monitor. A viewer leaves full screen first,
+/// and `follow` moves it and brings it back to full screen there.
+pub(super) fn show_on(app: &AppHandle, window: &WebviewWindow, area: WindowRect) {
+    let (Some(mtm), Some(native)) = (MainThreadMarker::new(), native_window(window)) else {
+        return;
+    };
+    let full_screen = in_full_screen(window);
+    let asked = window.is_fullscreen().unwrap_or(full_screen);
+    let changing = {
+        let registry = app.state::<Viewers>();
+        let mut entries = registry.entries.lock().unwrap();
+        let Some(entry) = entries.get_mut(window.label()) else {
+            return;
+        };
+        // On the way into full screen or out of it. A report follows from there.
+        let changing = asked != entry.toolbar_watch.is_some() && entry.asked.is_some_and(|at| at.elapsed() < REFUSED);
+        if changing || full_screen {
+            entry.away = Some(Away::Moving);
+        }
+        changing
+    };
+    if changing {
+        return;
+    }
+    let application = NSApplication::sharedApplication(mtm);
+    if full_screen {
+        application.unhideWithoutActivation();
+        set_full_screen(app, window, false);
+        return;
+    }
+    place_display(&native, Some(area));
+    // Whoever has put it away wants to see it again.
+    application.unhideWithoutActivation();
+    if native.isMiniaturized() {
+        native.deminiaturize(None);
+    } else if native.isVisible() {
+        native.orderFrontRegardless();
+    }
+}
+
 /// The process of an extended display is hidden. Command+Tab brings it back,
 /// but not a minimized window, and macOS may open such a window by itself when
 /// it activates the application after another one has quit. An application can
@@ -373,6 +414,15 @@ fn tell_page(app: &AppHandle, label: &str, fullscreen: bool) {
     let _ = app.emit_to(EventTarget::webview_window(label), "viewer-fullscreen", fullscreen);
 }
 
+/// Tao restores the window's style only after the report that it is out of full
+/// screen.
+fn afterwards(app: &AppHandle, window: &WebviewWindow, run: impl FnOnce(&AppHandle, &WebviewWindow) + Send + 'static) {
+    let (app, window) = (app.clone(), window.clone());
+    tauri::async_runtime::spawn(async move {
+        crate::app::on_main(&app, move |app| run(app, &window));
+    });
+}
+
 fn follow(app: &AppHandle, window: &WebviewWindow, report: Report) {
     crate::native_menu::full_screen_changed(app);
     let label = window.label();
@@ -387,16 +437,25 @@ fn follow(app: &AppHandle, window: &WebviewWindow, report: Report) {
         after(&mut entry.away, report)
     };
     match next {
-        // Tao restores the window's style only after this report.
-        Some(Next::PutAway) => {
-            let (app, window) = (app.clone(), window.clone());
-            tauri::async_runtime::spawn(async move {
-                crate::app::on_main(&app, move |app| {
-                    follow(app, &window, Report::PutAway);
-                    let _ = put_away(app, &window);
-                });
-            });
-        }
+        Some(Next::PutAway) => afterwards(app, window, |app, window| {
+            follow(app, window, Report::PutAway);
+            let _ = put_away(app, window);
+        }),
+        Some(Next::Leave) => set_full_screen(app, window, false),
+        Some(Next::Move) => afterwards(app, window, |app, window| {
+            // The person may have chosen another one meanwhile, or the one it is on.
+            let registry = app.state::<Viewers>();
+            let area = registry
+                .entries
+                .lock()
+                .unwrap()
+                .get(window.label())
+                .and_then(|entry| entry.session.show_in);
+            if let (Some(area), Some(native)) = (area, native_window(window)) {
+                place_display(&native, Some(area));
+            }
+            set_full_screen(app, window, true);
+        }),
         Some(Next::FullScreen) => set_full_screen(app, window, true),
         Some(Next::TellPage(fullscreen)) => tell_page(app, label, fullscreen),
         None => {}

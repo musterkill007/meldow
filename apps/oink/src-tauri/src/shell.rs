@@ -326,7 +326,7 @@ pub(crate) fn centered(size: (f64, f64), work: WindowRect) -> WindowRect {
 
 /// Puts an extended display's viewer on the monitor with these bounds.
 #[cfg(windows)]
-fn place_display(window: &tauri::WebviewWindow, area: WindowRect) -> tauri::Result<()> {
+pub(crate) fn place_display(window: &tauri::WebviewWindow, area: WindowRect) -> tauri::Result<()> {
     let center = (area.x + area.width * 0.5, area.y + area.height * 0.5);
     let Some(monitor) = window.monitor_from_point(center.0, center.1)? else {
         return Ok(());
