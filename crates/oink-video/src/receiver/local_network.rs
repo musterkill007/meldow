@@ -9,7 +9,7 @@
 //!
 //! The datagram comes from a socket that is not connected, as the connection's
 //! own do. macOS closes a connected one when it refuses it. Its send then fails
-//! with another error, which this wait would take for access.
+//! with `EPIPE`, which this wait would take for access.
 
 use std::fmt;
 
@@ -54,13 +54,16 @@ mod access {
         source: SocketAddr,
         tell: impl FnOnce(),
     ) -> Result<(), LocalNetworkBlocked> {
-        wait_until_sent(|| probe(bind, source), tell, TELL_AFTER, PATIENCE, RETRY).await
+        wait_until_sent(|| probe(bind, source).map(drop), tell, TELL_AFTER, PATIENCE, RETRY).await
     }
 
     /// A new socket for each try, in case macOS keeps a refusal with the socket.
-    fn probe(bind: SocketAddr, mut source: SocketAddr) -> io::Result<()> {
+    /// Hands it out so that a test can see that it is not connected.
+    fn probe(bind: SocketAddr, mut source: SocketAddr) -> io::Result<UdpSocket> {
         source.set_port(PROBE_PORT);
-        UdpSocket::bind(bind)?.send_to(&[0], source).map(drop)
+        let socket = UdpSocket::bind(bind)?;
+        socket.send_to(&[0], source)?;
+        Ok(socket)
     }
 
     async fn wait_until_sent(
@@ -209,6 +212,14 @@ mod access {
                 .await;
                 assert_eq!((result, tries.get()), (Ok(()), 1), "{kind:?}");
             }
+        }
+
+        #[test]
+        fn the_probe_sends_from_a_socket_that_is_not_connected() {
+            let bind = "127.0.0.1:0".parse().unwrap();
+            let source = "127.0.0.1:47470".parse().unwrap();
+            let socket = probe(bind, source).unwrap();
+            assert_eq!(socket.peer_addr().unwrap_err().kind(), io::ErrorKind::NotConnected);
         }
 
         #[tokio::test]
