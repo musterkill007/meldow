@@ -292,6 +292,25 @@ it('reveals controls above native video without resizing the stream or taking th
   expect(view.getByRole('button', { name: 'Full screen' })).toBeTruthy();
 });
 
+it('says that the connection is interrupted until clicks and keys work again, also in full screen', async () => {
+  const running = { ...session(), state: 'ready' as const, offer_sdp: null };
+  native.attach.mockResolvedValue({ session: running, language: 'en',
+    native: { sequence: 1, playing: true, presented_revision: 1, error: null } });
+  const view = await openViewer();
+  act(() => native.screen?.({ payload: true }));
+  const stop = () => view.queryByRole('button', { name: 'Stop extended display' });
+  expect(stop()).toBeNull();
+  await publishSession({ ...running, interrupted: true });
+  expect(view.getByRole('status').textContent).toBe('Connection interrupted. Reconnecting…');
+  expect(stop()).toBeTruthy();
+  native.bounds.mockClear();
+  await publishSession(running);
+  expect(view.queryByRole('status')).toBeNull();
+  expect(stop()).toBeNull();
+  // The input thread has let go of the picture and needs it once more.
+  expect(native.bounds).toHaveBeenCalled();
+});
+
 it('logs the frames the page actually presented per window and stops with the session', async () => {
   let frameCallback: ((now: number, metadata: VideoFrameCallbackMetadata) => void) | null = null;
   Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', {

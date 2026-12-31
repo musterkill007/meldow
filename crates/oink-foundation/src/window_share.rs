@@ -365,7 +365,8 @@ pub struct WindowSession {
     /// Viewer only: where the person wants an extended display, until it stands there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_in: Option<ShowIn>,
-    /// The connection to the peer is interrupted. The session goes on once it is back.
+    /// The connection to the peer is interrupted. The session goes on once it is back. Of a single
+    /// window only its viewer knows.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interrupted: bool,
 }

@@ -37,6 +37,8 @@ export interface WindowSession {
   icon?: string | null;
   /** Viewer only: the source's window is minimized, and so is the viewer's until the person brings that one back. */
   minimized?: boolean;
+  /** The connection to the peer is interrupted. The session goes on once it is back. */
+  interrupted?: boolean;
 }
 /** The pointer in the units of the viewer's system. `share` is what `held` was. */
 export interface WindowRelease { x: number; y: number; share: number }

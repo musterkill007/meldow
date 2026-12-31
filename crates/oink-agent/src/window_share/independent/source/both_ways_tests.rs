@@ -415,6 +415,39 @@ fn an_extended_display_goes_on_after_the_connection_was_lost() {
 }
 
 #[test]
+fn the_viewer_of_a_window_says_that_the_connection_is_lost_until_it_is_back() {
+    // Only a test build offers single windows.
+    if !env!("OINK_RELEASE_VERSION").ends_with("-test") {
+        return;
+    }
+    crate::test_watchdog::run(module_path!(), "lost window", Some(6), async {
+        let dir = tempfile::tempdir().unwrap();
+        let (left, right) = macs(dir.path()).await;
+        let share = Share::new(&left, &right, format!("af{:022x}000001a0", 1), false);
+        share.open().await;
+        until("it goes on", || share.goes_on()).await;
+
+        share.network(false);
+        until("both wait", || {
+            [&left, &right].into_iter().all(|node| {
+                inside(node, |owner| {
+                    let recovery = owner.apps.recovery.as_mut();
+                    // A window does not wait as long as a busy computer may need to connect again.
+                    let later = Instant::now() + resume::LIMIT;
+                    recovery.map(|recovery| recovery.started = later).is_some()
+                })
+            })
+        })
+        .await;
+        assert_eq!(share.waits(), [false, true]);
+        share.network(true);
+        until("it goes on again", || share.goes_on()).await;
+        left.shutdown().await;
+        right.shutdown().await;
+    });
+}
+
+#[test]
 fn a_display_ends_as_before_where_nobody_waits_for_the_connection() {
     if !env!("OINK_RELEASE_VERSION").ends_with("-test") {
         return;

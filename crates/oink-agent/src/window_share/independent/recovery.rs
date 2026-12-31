@@ -55,12 +55,9 @@ impl Owner {
         lock(&self.handle.catalog).suspended = true;
         let mut pending = HashSet::new();
         let mut opening = Vec::new();
-        let mut dropped = Vec::new();
         for app in &mut self.apps.windows {
             // Viewer only. The release can get lost now, and a window must not hang on the pointer for ever.
-            if app.let_go(|| self.node.input_backend().cursor_position().ok()) {
-                dropped.push(app.session.view.clone());
-            }
+            app.let_go(|| self.node.input_backend().cursor_position().ok());
             let s = &mut app.session;
             s.drag.finish(now);
             s.input_active = false;
@@ -78,13 +75,15 @@ impl Owner {
                 }
             }
             if s.view.state == WindowState::Ready {
+                // Only the one that shows the window tells the person.
+                s.view.interrupted = s.view.direction == WindowDirection::Viewer;
                 pending.insert(id);
             } else {
                 opening.push(id);
             }
         }
-        for view in &dropped {
-            self.publish_app(view);
+        for app in &self.apps.windows {
+            self.publish_app(&app.session.view);
         }
         tracing::warn!(
             windows = pending.len(),
@@ -209,6 +208,7 @@ impl Owner {
             return;
         }
         for index in 0..self.apps.windows.len() {
+            self.apps.windows[index].session.view.interrupted = false;
             self.repeat_control(index);
             #[cfg(any(target_os = "macos", windows))]
             if self.apps.windows[index].session.view.direction == WindowDirection::Source {
@@ -225,6 +225,10 @@ impl Owner {
             && let Some(input) = self.handle.input.upgrade()
         {
             input.send(InputCommand::WindowShareSurface { peer, surface });
+        }
+        drop(catalog);
+        for app in &self.apps.windows {
+            self.publish_app(&app.session.view);
         }
         tracing::info!(
             windows = self.apps.windows.len(),

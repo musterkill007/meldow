@@ -55,7 +55,9 @@ export function ViewerApp() {
   // The one native failure that a person at this Mac can end, so it is named and leads to its switch.
   const networkBlocked = native && needsLocalNetwork(nativeStatus?.error);
   const paused = independent && session.state === 'ready' && session.id === pausedId && !error && !nativeStatus?.error;
-  const overlay = fullscreen && (controls || ended || !!error || paused);
+  // The picture can go on earlier. No click and no key gets through before this ends.
+  const interrupted = session?.state === 'ready' && !!session.interrupted && !error;
+  const overlay = fullscreen && (controls || ended || !!error || paused || interrupted);
   const state = useRef({ session, playing: showing, error, presentedRevision: shownRevision, transport, native, overlay, paused });
   state.current = { session, playing: showing, error, presentedRevision: shownRevision, transport, native, overlay, paused };
 
@@ -326,6 +328,7 @@ export function ViewerApp() {
           <span className="window-viewer__size">{session.geometry.width} × {session.geometry.height}</span>}
       </span>
       {!inputCompatible && <span role="status">{tr('请更新系统浏览器组件以启用窗口控制')}</span>}
+      {interrupted && <span role="status">{tr('连接中断，正在恢复…')}</span>}
       <span className="window-viewer__actions">
         {display && <Segmented<ViewerTransport> size="sm" aria-label={tr('传输分辨率')} value={transport} disabled={ended}
           onChange={setTransport}
