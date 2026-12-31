@@ -1885,6 +1885,10 @@ impl Router {
     // ================= 本机事件（源端） =================
 
     fn local_motion(&mut self, dx: f64, dy: f64, cursor: Option<Point>, now: Micros) -> Disposition {
+        if self.mouse_local() || self.has_pointer_focus() {
+            // Also where an injected move puts it back from the viewer's place.
+            self.window_pointer_taken_back();
+        }
         if let Some(disposition) = self.hidden_local_motion(dx, dy, now) {
             return disposition;
         }

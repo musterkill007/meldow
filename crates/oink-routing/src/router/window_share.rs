@@ -35,6 +35,8 @@ struct Terminal {
     geometry: WindowGeometry,
     sequence: u64,
     position: Option<Point>,
+    // The viewer has moved the pointer since the own mouse did.
+    leads: bool,
     keys: HashMap<(DeviceId, KeyCode), (KeyCode, u32)>,
     buttons: HashSet<(DeviceId, MouseButton)>,
     gesture: Option<(DeviceId, Gesture)>,
@@ -242,6 +244,7 @@ impl Router {
             geometry,
             sequence,
             position: None,
+            leads: false,
             keys: HashMap::new(),
             buttons: HashSet::new(),
             gesture: None,
@@ -274,15 +277,23 @@ impl Router {
         self.window_share.terminal = None;
     }
     /// A viewer moves this device's pointer, from its first move until it lets
-    /// go. Keys alone do not take the pointer. A game takes relative motion,
-    /// which needs the parked pointer and passes the viewer by.
+    /// go or the own mouse moves the pointer here. Keys alone do not take the
+    /// pointer. A game takes relative motion, which needs the parked pointer and
+    /// passes the viewer by.
     pub fn pointer_lent(&self) -> bool {
         !self.game_mode().active
             && self
                 .window_share
                 .terminal
                 .as_ref()
-                .is_some_and(|terminal| terminal.position.is_some())
+                .is_some_and(|terminal| terminal.leads)
+    }
+    /// The own mouse moves the pointer. The viewer keeps its place for a press
+    /// that comes without a move.
+    pub(super) fn window_pointer_taken_back(&mut self) {
+        if let Some(terminal) = &mut self.window_share.terminal {
+            terminal.leads = false;
+        }
     }
     fn retire_window_viewer(&mut self) {
         self.release_window_viewer_input();
@@ -797,6 +808,7 @@ impl Router {
                     r.y + (v * r.height).min((r.height - 0.01).max(0.0)),
                 );
                 terminal.position = Some(p);
+                terminal.leads = true;
                 self.out.push(Output::Inject(InjectEvent::MoveTo { pos: p }));
                 return true;
             }
@@ -830,6 +842,7 @@ impl Router {
                     if !terminal.buttons.insert((origin, button)) {
                         return false;
                     }
+                    terminal.leads = true;
                     self.out.push(Output::Inject(InjectEvent::MoveTo { pos }));
                     let refs = self.button_refs.entry(button).or_default();
                     *refs += 1;
@@ -904,6 +917,7 @@ impl Router {
             return;
         };
         terminal.position = None;
+        terminal.leads = false;
         let keys: Vec<_> = terminal.keys.drain().map(|(_, (mapped, _))| mapped).collect();
         let buttons: Vec<_> = terminal.buttons.drain().map(|(_, button)| button).collect();
         let gesture = terminal.gesture.take();
@@ -1679,6 +1693,37 @@ mod tests {
                     geometry_revision: 1,
                     event,
                 });
+                assert_eq!(win.pointer_lent(), lent, "{sequence}");
+            }
+        }
+    }
+    #[test]
+    fn the_own_mouse_takes_the_pointer_back_only_while_it_is_here() {
+        let own_step = local(InputEvent::PointerDelta { dx: 1., dy: 0. });
+        for (holder, lent) in [(WIN, false), (MAC, true)] {
+            let mut win = router(WIN);
+            win.set_window_share_source(SESSION.into(), MAC, geometry());
+            win.holder = holder;
+            for (sequence, event) in [
+                (1, WindowInputEvent::Pointer { u: 0.5, v: 0.5 }),
+                // The other mouse has rested since, and presses where it is.
+                (
+                    2,
+                    WindowInputEvent::Button {
+                        button: MouseButton::Left,
+                        pressed: true,
+                    },
+                ),
+            ] {
+                assert!(win.window_share_input(WindowInput {
+                    session_id: SESSION.into(),
+                    sequence,
+                    origin: boot(MAC),
+                    geometry_revision: 1,
+                    event,
+                }));
+                assert!(win.pointer_lent());
+                win.on_local_event(&own_step, sequence);
                 assert_eq!(win.pointer_lent(), lent, "{sequence}");
             }
         }
