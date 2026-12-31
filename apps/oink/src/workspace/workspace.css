@@ -207,6 +207,7 @@
 .mw-detail > bdi, .mw-inspector .mw-tip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mw-inspector .mw-tip, .mw-inspector .mw-adjust { margin-left: auto; }
 .mw-inspector .mw-adjust { flex-shrink: 0; color: var(--ok-accent-text); }
+.mw-inspector :is(.mw-tip, .mw-adjust) + .mw-adjust { margin-left: 0; }
 .mw-inspector .mw-dim, .mw-inspector .mw-coords { font: 450 11.5px/1.35 var(--ok-font-mono); }
 @container workspace (max-width: 674px) {
   .mw-count { display: none; }

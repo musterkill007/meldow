@@ -3,6 +3,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { OinkProvider, Toaster, toast } from 'oink-ui';
 import { fingerprint } from '../api/identity';
+import type { Layout } from '../api/types';
+import { presentScreens, renderLayout } from '../arrange/adapter';
 import type { Device } from '../devices/types';
 import { setLanguage } from '../i18n';
 import type { WindowSession } from '../window-share/types';
@@ -44,7 +46,7 @@ function state(): ComponentProps<typeof DisplayAction>['display'] {
     independent: { peers: [], issue: undefined, host: undefined, sent: [], selected: null, select: vi.fn(), open: vi.fn(), waiting: false },
     lookup: 'ready', live: { localDeviceId: local.id, sessions: [] }, shared: [], driverPrompt: null,
     status: new Map([first, second].map(({ id }) => [id, { peer: id, give: available, show: hidden }])),
-    active: new Set<string>(), start: vi.fn(), stop: vi.fn(), setAccess: vi.fn(), saving: null, pending: null, grants: [],
+    active: new Set<string>(), start: vi.fn(), stop: vi.fn(), showOn: vi.fn(), setAccess: vi.fn(), saving: null, pending: null, grants: [],
   };
 }
 const action = (display: ReturnType<typeof state>, shown: Device[]) =>
@@ -128,6 +130,28 @@ it('gives the ordinary hint while an extended display has no tile of its own', (
   expect(screen.getByText('Connecting display')).toBeTruthy();
   view.rerender(inspector({ state: 'ready' }));
   expect(screen.getByText('Drag to arrange. Double-click to select a computer.')).toBeTruthy();
+});
+it('moves the extended display to the selected monitor of the computer that shows it', () => {
+  const layout = { geometry: { screens: ['inner', 'outer'].map((display, index) => ({
+    key: { device: first.id, display }, device_name: first.name, origin: { x: index, y: 0 }, size: { w: 1, h: 1 },
+    display: { key: display, name: display, bounds: { x: index * 1920, y: 0, w: 1920, h: 1920 }, is_primary: false, is_virtual: false },
+  })) } } as Layout;
+  const session = { id: 'extended', peer: first.id, display: true, direction: 'source', state: 'ready',
+    place: { monitor: 'inner', covers: true } } as WindowSession;
+  const display = { ...state(), live: { localDeviceId: local.id, sessions: [session] } };
+  const quiet = devices.map(d => ({ ...d, speaker: { mode: 'unused' } })) as Device[];
+  const visible = presentScreens(renderLayout(layout, {}), quiet, display.live);
+  const inspector = (selected: string | null) => <OinkProvider defaultMotion="reduced"><WorkspaceInspector devices={quiet}
+    visible={visible} selected={selected && first.id + ':' + selected} layout={layout} profiles={null}
+    display={display} busy={false} onPick={vi.fn()} onModeChange={vi.fn()}/></OinkProvider>;
+  const view = render(inspector(null));
+  expect(screen.getByText('Select another display of Studio to move the extended display there')).toBeTruthy();
+  view.rerender(inspector('inner'));
+  expect(screen.getByText('Showing Desk’s extended display')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  view.rerender(inspector('outer'));
+  fireEvent.click(screen.getByRole('button', { name: 'Move the extended display here' }));
+  expect(display.showOn).toHaveBeenCalledExactlyOnceWith('extended', 'outer');
 });
 it('keeps local pause separate from the group command and shows each receipt', async () => {
   const onPause = vi.fn();

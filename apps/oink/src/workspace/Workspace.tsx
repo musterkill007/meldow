@@ -5,6 +5,7 @@ import type { EmergencyDeliveryCard } from '../api/cards';
 import { type LayoutProfilesState, LayoutProfileFailure } from '../api/layoutProfiles';
 import { agent } from '../api/store';
 import type { Layout } from '../api/types';
+import { displayMove } from '../arrange/extensions';
 import { profileErrorText } from '../arrange/snapshot';
 import type { Screen } from '../arrange/geometry';
 import { Glyph } from '../devices/icons';
@@ -206,8 +207,10 @@ export function WorkspaceInspector({ devices, visible, selected, layout, profile
         description: error instanceof LayoutProfileFailure ? profileErrorText(error.problem) : copy.unavailable });
     } finally { setPending(false); lock.current = false; }
   };
+  const target = visible.find(s => displayMove(s, display.live));
   const footer = <span className="mw-tip">{!visible.length ? '' : busy ? copy.saving : extension ? copy.extensionHint
-    : route?.state === 'connecting' ? copy.waiting : standalone ? copy.empty : copy.moveHint}</span>;
+    : route?.state === 'connecting' ? copy.waiting : standalone ? copy.empty
+    : target ? tr('选中「{0}」的另一块屏幕，可把扩展屏移过去', target.name) : copy.moveHint}</span>;
   if (screen && item) {
     const native = profiles?.snapshot?.native.find(n => n.device === item.key.device)
       ?.screens.find(s => s.screen.display === item.key.display);
@@ -216,17 +219,23 @@ export function WorkspaceInspector({ devices, visible, selected, layout, profile
     const who = deviceLabel(devices, item.key.device);
     const label = screen.extension ? copy.extensionLink + ' · ' + screen.extension.viewerName
       : item.display.is_primary ? who + ' · ' + copy.primary : item.display.name || who;
+    const move = displayMove(screen, display.live);
+    const picture = move
+      ? <Button variant="ghost" size="sm" className="mw-adjust"
+          onClick={() => display.showOn(move.sessionId, move.monitor)}>{copy.moveDisplay}</Button>
+      : screen.shows && <span className="mw-tip">{tr('正在显示「{0}」的扩展屏', screen.shows.sourceName)}</span>;
     return <footer className="mw-inspector">
       <span className="mw-detail" title={label}><Monitor/><bdi>{label}</bdi></span>
       <span className="mw-dim">{size.w} × {size.h}</span>
       <span className="mw-coords" dir="ltr">X {position.x} &nbsp; Y {position.y}</span>
+      {picture}
       {owner?.availability === 'ready' && (screen.groupSize ?? 0) > 1 && !screen.offline && !screen.extension
         ? <Tooltip interactive={false} content={copy.nativeHint}>
             <Button variant="ghost" size="sm" className="mw-adjust" aria-pressed={owner.sync_system_arrangement}
               disabled={busy || pending} onClick={() => { void change(); }}>
               {owner.sync_system_arrangement ? copy.disable : copy.enable}
             </Button>
-          </Tooltip> : footer}
+          </Tooltip> : !picture && footer}
     </footer>;
   }
   return <footer className="mw-inspector">

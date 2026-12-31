@@ -18,7 +18,7 @@ const harness = vi.hoisted(() => ({
   hints: vi.fn(),
   notifications: vi.fn(async () => {}),
   share: { independentPeers: vi.fn(async () => [] as string[]), directions: vi.fn(), start: vi.fn(), request: vi.fn(), sessions: vi.fn(), stop: vi.fn(),
-    access: vi.fn(), setAccess: vi.fn() },
+    showOn: vi.fn(), access: vi.fn(), setAccess: vi.fn() },
 }));
 vi.mock('../api/store', () => ({ agent: {
   onEvent: (listener: (event: unknown) => void) => {
@@ -63,8 +63,8 @@ const refusal = 'screen_recording_permission_required: allow Meldow to record th
 function recording(state: PermissionItem['state']): PermissionItem[] {
   return [{ kind: 'screen_recording', state, required: false }];
 }
-function refused() {
-  return new ApiFailure({ code: 'unavailable', message: refusal,
+function refused(message = refusal) {
+  return new ApiFailure({ code: 'unavailable', message,
     problem: { code: 'local_service_unavailable', unknownCode: null, nativeCode: null, retryAfterMs: null } });
 }
 function emit(value: WindowSession) {
@@ -130,6 +130,18 @@ it('cannot revive a stopped extension from an older snapshot', async () => {
   expect(result.current.live.sessions).toHaveLength(0);
   unmount();
   expect(harness.listeners.size).toBe(0);
+});
+
+it('moves the extended display to a monitor and says what stands in the way', async () => {
+  harness.share.showOn.mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(refused('display_move_unsupported: update Meldow on the computer that shows the picture'));
+  const { result } = renderHook(() => useDisplayWorkspace(true, 'win', cards(win)));
+  await act(async () => { result.current.showOn(session().id, 'outer'); });
+  expect(harness.share.showOn).toHaveBeenCalledExactlyOnceWith(session().id, 'outer');
+  expect(harness.errors).not.toHaveBeenCalled();
+  await act(async () => { result.current.showOn(session().id, 'outer'); });
+  expect(harness.errors).toHaveBeenCalledExactlyOnceWith({ title: 'Could not move the extended display',
+    description: 'Update Meldow on the computer that shows the picture, then choose a monitor.' });
 });
 
 it('sends the owner grant scope and displays only the acknowledged state', async () => {

@@ -5,7 +5,7 @@ import { cornerPoint, opposite, resizeFromCorner } from './geometry';
 import { edgeProjections, sameProjections, tolerance } from './facing';
 import { presentCards } from '../devices/project';
 import type { DeviceCardsView } from '../api/cards';
-import type { DisplaySessions } from './extensions';
+import { displayMove, type DisplaySessions } from './extensions';
 
 const screen = (display: string, bounds: Rect): Screen => ({
     key: { device: 'computer', display },
@@ -111,6 +111,25 @@ describe('live extended desktops', () => {
             expect(renderTiles(physical, context(patch)).some(s => s.shows)).toBe(false);
         }
         expect(presentScreens(current, cards).some(s => s.shows)).toBe(false);
+    });
+
+    it('offers the other monitors of the computer that shows the picture, on both computers', () => {
+        const own = [tile(source.id, 'a', false), tile(source.id, 'b', false, 1000)];
+        const shown = [tile(viewer.id, 'screen-2', false), tile(viewer.id, 'screen-3', false, 1000)];
+        const running = { ...session, place: { monitor: 'screen-2', covers: true } };
+        const offered = (tiles: Screen[], context: DisplaySessions) => presentScreens(renderLayout(layout(tiles), {}), cards, context)
+            .flatMap(s => { const move = displayMove(s, context); return move ? [{ at: s.id, ...move }] : []; });
+        const onSource = (patch: object = {}): DisplaySessions => ({ ...live, sessions: [{ ...running, ...patch }] });
+        const other = { at: 'viewer:screen-3', sessionId: session.id, monitor: 'screen-3' };
+        expect(offered([...own, ...shown, physical[2]], onSource())).toEqual([other]);
+        expect(offered([...own, ...shown, physical[2]], { localDeviceId: viewer.id,
+            sessions: [{ ...running, peer: source.id, direction: 'viewer' }] })).toEqual([other]);
+        // A viewer of an earlier version does not tell where the picture is.
+        expect(offered([...own, ...shown], onSource({ place: null })).map(move => move.monitor)).toEqual(['screen-2', 'screen-3']);
+        expect(offered([...own, shown[0]], onSource({ place: null }))).toEqual([]);
+        for (const patch of [{ state: 'connecting' }, { state: 'closed' }, { display: false }]) {
+            expect(offered([...own, ...shown], onSource(patch))).toEqual([]);
+        }
     });
 
     it('ignores identical product names, coordinates and keys belonging to another device', () => {

@@ -333,7 +333,11 @@ export function useDisplayWorkspace(enabled: boolean, platform: 'mac' | 'win', d
     void Promise.all(sessions.filter(s => s.peer === id).map(s => windowShare.stop(s.id)))
       .catch(error => toast.danger({ title: tr('无法停止扩展屏'), description: describe(error) }));
   };
+  const showOn = (sessionId: string, monitor: string) => {
+    void windowShare.showOn(sessionId, monitor)
+      .catch(error => toast.danger({ title: tr('无法移动扩展屏'), description: describe(error) }));
+  };
   const active = new Set(sessions.map(s => s.peer));
-  return { status, lookup, active, start, stop, grants, saving, setAccess, pending, driverPrompt, shared: all,
+  return { status, lookup, active, start, stop, showOn, grants, saving, setAccess, pending, driverPrompt, shared: all,
     independent: { ...independent, open: openWindows }, live: { localDeviceId, sessions } } as const;
 }

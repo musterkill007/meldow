@@ -38,6 +38,9 @@ it.each([
   ['independent_gives_windows', '请先送回独立窗口，再扩展桌面。', 'Return the separate windows before extending the desktop.'],
   ['independent_other_peer', '正在和另一台电脑共享，请先停止。', 'Sharing with another computer is in progress. Stop it first.'],
   ['window video connection timed out', '画面没能接通，请重试。', 'The picture did not come through. Try again.'],
+  ['display_move_unsupported', '请在显示画面的电脑上更新 Meldow，再选择显示器。',
+    'Update Meldow on the computer that shows the picture, then choose a monitor.'],
+  ['display_monitor_missing', '这块显示器已断开，请另选一块。', 'This monitor is no longer connected. Choose another one.'],
 ])('says in both languages what %s asks for', (marker, zh, en) => {
   setLanguage('zh-Hans');
   expect(shareErrorText(marker + ': backend detail')).toBe(zh);

@@ -19,6 +19,8 @@ const KNOWN: ReadonlyArray<readonly [string, MessageKey]> = [
   ['display_request_interrupted', '扩展请求已中断，请检查设备连接。'],
   ['display_request_timeout', '桌面来源未及时响应，请重试。'],
   ['display_request_revoked', '桌面来源已收回本机的扩展屏请求权限。'],
+  ['display_move_unsupported', '请在显示画面的电脑上更新 Meldow，再选择显示器。'],
+  ['display_monitor_missing', '这块显示器已断开，请另选一块。'],
   ['display_driver_busy', '正在处理虚拟显示器驱动，请等待当前操作完成后再重试。'],
   ['display_driver_missing', '请在提供桌面的电脑上打开 Meldow 的“设置 › 布局”，按“提供扩展屏”旁的提示安装、更新或修复驱动。'],
   ['display_driver_unmanaged', '提供桌面的电脑上已有其他应用安装的虚拟显示器驱动。Meldow 不会改动它，请先在原应用中卸载驱动。'],

@@ -23,6 +23,8 @@ export const windowShare = {
   independentSend: (peer: string, { id, pid }: SharedWindow) =>
     call<null>('independent_send', { peer, id, pid }),
   sessions: () => call<WindowSession[]>('window_share_sessions'),
+  /** Moves the running extended display to `monitor`, a display key of the computer that shows it. */
+  showOn: (sessionId: string, monitor: string) => call<null>('window_share_show_on', { session_id: sessionId, monitor }),
   stop: (sessionId: string) => call<null>('window_share_stop', { session_id: sessionId }),
 };
 

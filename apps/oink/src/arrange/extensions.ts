@@ -70,6 +70,19 @@ export function displayExtensions(
   return bound;
 }
 
+/** What to ask for to see the running extended display on this monitor, which is
+ * another one of the computer that shows it. */
+export function displayMove(
+  screen: Pick<Screen, 'device' | 'displayKey' | 'groupSize'>,
+  live: DisplaySessions,
+): { sessionId: string; monitor: string } | undefined {
+  const session = live.sessions.find(s => s.display && s.state === 'ready'
+    && screen.device === (s.direction === 'viewer' ? live.localDeviceId : s.peer));
+  const monitor = screen.displayKey;
+  if (!session || !monitor || (screen.groupSize ?? 0) < 2 || session.place?.monitor === monitor) return;
+  return { sessionId: session.id, monitor };
+}
+
 /** Names may change during a drag. A change of owner or session may not. */
 export function sameDisplaySession(a?: DisplayExtension, b?: DisplayExtension): boolean {
   return a?.sessionId === b?.sessionId && a?.sourceId === b?.sourceId
