@@ -311,6 +311,8 @@ struct State {
     handler: EventHandler,
     mode: CaptureMode,
     park: POINT,
+    /// A viewer moves the pointer. It stays where the viewer has put it.
+    pointer_lent: bool,
     mouse_hook: Option<HHOOK>,
     kbd_hook: Option<HHOOK>,
     hider: Hider,
@@ -401,6 +403,12 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
         let mut s = s.try_borrow_mut().ok()?;
         s.as_mut().map(f)
     })
+}
+
+/// The routing owner calls this on its thread before it queues the move of a
+/// viewer. No later step of the own mouse takes the pointer away again then.
+pub(crate) fn lend_pointer_here(lent: bool) -> Result<(), InputError> {
+    with_state(|st| st.lend_pointer(lent)).ok_or(InputError::NotStarted)
 }
 
 /// Reentrant injection must use the owning hook state, never wait for its queue.
@@ -790,6 +798,7 @@ fn run(
                 handler,
                 mode: CaptureMode::Local,
                 park: cur,
+                pointer_lent: false,
                 mouse_hook: None,
                 kbd_hook: None,
                 hider,
@@ -1507,6 +1516,10 @@ impl State {
                 self.update_raw_capture();
             }
             Transition::Local(at) => {
+                if self.pointer_lent {
+                    // It goes home from where the viewer has put it.
+                    self.park = cursor_pos();
+                }
                 self.hider.cancel_park();
                 self.raw_capture.update(false, self.park);
                 if let Some(p) = at.filter(|_| via != Via::Marker) {
@@ -1656,6 +1669,20 @@ impl State {
         // SendInput has returned AND placement is visible. Only now may a
         // one-pixel raw/game clip be acquired; no wait for Shell hover closure.
         self.update_raw_capture();
+    }
+
+    /// A parking under way or failed ends when a viewer takes the pointer. It
+    /// would pull the pointer back, and its cover would take the clicks.
+    fn lend_pointer(&mut self, lent: bool) {
+        self.pointer_lent = lent;
+        if lent && let Some(park) = self.hider.yield_park() {
+            self.park_commit.cancel();
+            self.park_marker = None;
+            self.park_acceptance = None;
+            // Until then this was the place that the parking had started from.
+            self.park = park;
+            self.mode = CaptureMode::Remote { park: to_point(park) };
+        }
     }
 
     fn take_park_acceptance(&mut self, extra: usize) -> Option<super::warp::Acceptance> {
@@ -1905,6 +1932,7 @@ impl State {
                 let (dx, dy) = (pt.x - cur.x, pt.y - cur.y);
                 if remote {
                     if self.drag_anchor.is_none()
+                        && !self.pointer_lent
                         && !super::computer_use::OPERATING.load(Ordering::Relaxed)
                         && (native.x != self.park.x || native.y != self.park.y)
                     {
@@ -3205,6 +3233,7 @@ mod tests {
                 park: to_point(p(1920, 1080)),
             },
             park: p(1920, 1080),
+            pointer_lent: false,
             mouse_hook: None,
             kbd_hook: None,
             hider: Hider::new(Strategy::None),
@@ -3674,6 +3703,125 @@ mod tests {
             assert!(st.cover_acknowledged(1).is_none(), "failure never silently resends");
             assert!(matches!(st.prepare_marker(park, marker.extra), Prepared::Swallow));
         }
+    }
+
+    /// The mouse of this computer has gone to another one, and its pointer is parked.
+    fn parked(park: POINT) -> State {
+        use super::super::cursor::test_native as native;
+        let mut st = remote_state();
+        st.hider = native::hider();
+        st.execute(Transition::Remote(park), Via::Marker);
+        native::set_showing(false);
+        let marker = st.cover_acknowledged(1).unwrap();
+        native_park_applies(&mut st, marker);
+        st
+    }
+
+    /// The injected move of a viewer, as our own hook accounts for it.
+    fn viewer_moves(to: POINT) {
+        use super::super::cursor::test_native as native;
+        super::super::warp::accepted(cursor_pos(), to);
+        native::warp(to);
+        native::set_showing(true);
+    }
+
+    /// The mouse of this computer moves by one step. What the router gets of it.
+    fn own_step(st: &mut State, dx: i32, dy: i32) -> InputEvent {
+        let at = cursor_pos();
+        let info = MSLLHOOKSTRUCT {
+            pt: p(at.x + dx, at.y + dy),
+            ..Default::default()
+        };
+        let Prepared::Event {
+            event,
+            force_swallow: true,
+            ..
+        } = st.prepare_mouse(WM_MOUSEMOVE, &info, Instant::now())
+        else {
+            panic!("a step in remote mode leads the other computer's pointer");
+        };
+        event.event
+    }
+
+    #[test]
+    fn the_own_mouse_leaves_the_pointer_where_a_viewer_has_put_it() {
+        use super::super::cursor::test_native as native;
+        let park = p(1920, 1080);
+        let window = p(5200, 2900);
+        let _native = native::Guard::at(p(1870, 2156));
+        let mut st = parked(park);
+        st.lend_pointer(true);
+        viewer_moves(window);
+        for (dx, dy) in [(3, -2), (-1, 0)] {
+            assert_eq!(
+                own_step(&mut st, dx, dy),
+                InputEvent::PointerDelta {
+                    dx: dx.into(),
+                    dy: dy.into()
+                }
+            );
+            assert!(!st.hider.park_pending());
+            assert_eq!(cursor_pos(), window);
+        }
+        // The viewer has let go. The next step parks the pointer again.
+        st.lend_pointer(false);
+        own_step(&mut st, 1, 0);
+        native::set_showing(false);
+        let marker = st.cover_acknowledged(2).unwrap();
+        assert_eq!(marker.target, park);
+        native_park_applies(&mut st, marker);
+    }
+
+    #[test]
+    fn a_viewer_ends_a_parking_that_is_under_way_or_has_failed() {
+        use super::super::cursor::test_native as native;
+        let park = p(1920, 1080);
+        for failed in [false, true] {
+            let _native = native::Guard::at(p(1870, 2156));
+            let mut st = parked(park);
+            viewer_moves(p(5200, 2900));
+            own_step(&mut st, 1, 0);
+            native::set_showing(false);
+            let marker = st.cover_acknowledged(2).unwrap();
+            if failed {
+                st.finish_park_input(marker.extra, false);
+            }
+            st.lend_pointer(true);
+            assert!(!st.hider.park_pending());
+            assert_eq!(st.park, park);
+            assert_eq!(st.mode, CaptureMode::Remote { park: to_point(park) });
+            // Its input can still be on the way. It must not move the pointer now.
+            assert!(matches!(
+                st.prepare_marker(marker.target, marker.extra),
+                Prepared::Swallow
+            ));
+            st.finish_park_input(marker.extra, true);
+            assert!(st.hider.is_hidden());
+
+            st.lend_pointer(false);
+            own_step(&mut st, 1, 0);
+            native::set_showing(false);
+            let marker = st.cover_acknowledged(3).unwrap();
+            assert_eq!(marker.target, park);
+            native_park_applies(&mut st, marker);
+        }
+    }
+
+    #[test]
+    fn a_pointer_that_has_not_left_the_viewers_window_is_not_home() {
+        use super::super::cursor::test_native as native;
+        let entry = p(3839, 900);
+        let _native = native::Guard::at(p(1870, 2156));
+        let mut st = parked(p(1920, 1080));
+        st.lend_pointer(true);
+        viewer_moves(p(5200, 2900));
+        let marker = st.request(Transition::Local(Some(entry))).unwrap();
+        assert!(matches!(st.prepare_marker(entry, marker.extra), Prepared::Pass));
+        // Windows accepted the matching hook target, but its position never applied.
+        assert!(!st.uncover(marker.sequence));
+        st.hider.finish_show(2);
+        assert_eq!(cursor_pos(), entry);
+        assert!(!st.hider.is_hidden());
     }
 
     #[test]

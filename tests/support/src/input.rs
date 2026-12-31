@@ -31,6 +31,7 @@ struct State {
     mode: Option<CaptureMode>,
     keyboard_remote: bool,
     source_foreground: Vec<bool>,
+    pointer_lent: Vec<bool>,
     drag_anchor: Option<oink_foundation::dnd::DragAnchor>,
     cursor: Point,
     system_clip: Option<oink_foundation::Rect>,
@@ -126,6 +127,9 @@ impl std::fmt::Debug for FakeInput {
 impl FakeInput {
     pub fn source_foreground_requests(&self) -> Vec<bool> {
         self.state.lock().unwrap().source_foreground.clone()
+    }
+    pub fn pointer_lent_requests(&self) -> Vec<bool> {
+        self.state.lock().unwrap().pointer_lent.clone()
     }
 
     /// Weak, nonblocking native-state inspection for a failing test watchdog.
@@ -457,6 +461,10 @@ impl oink_input::display_power::Observation for DisplayPower {
 impl InputBackend for FakeInput {
     fn set_source_foreground(&self, enabled: bool) {
         self.state.lock().unwrap().source_foreground.push(enabled);
+    }
+    fn set_pointer_lent(&self, lent: bool) -> Result<(), InputError> {
+        self.state.lock().unwrap().pointer_lent.push(lent);
+        Ok(())
     }
 
     fn touchpad_contacts(&self) -> Option<u8> {

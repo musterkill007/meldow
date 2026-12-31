@@ -311,6 +311,10 @@ impl InputBackend for WinInput {
         g.as_ref().ok_or(InputError::NotStarted)?.set_mode(mode)
     }
 
+    fn set_pointer_lent(&self, lent: bool) -> Result<(), InputError> {
+        hook::lend_pointer_here(lent)
+    }
+
     fn set_drag_anchor(&self, anchor: Option<oink_foundation::dnd::DragAnchor>) -> Result<(), InputError> {
         if anchor.is_some() && !self.input_safety().active() {
             return Err(InputError::NotStarted);

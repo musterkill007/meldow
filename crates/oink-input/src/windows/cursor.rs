@@ -586,6 +586,20 @@ impl Hider {
         Some((request.from, park))
     }
 
+    /// Give up a parking, under way or failed. The cover waits at the parking
+    /// place, small again: stretched over both places it would take the clicks.
+    pub(crate) fn yield_park(&mut self) -> Option<POINT> {
+        let request = self.pending_park.take()?;
+        self.covered = Some(request.park);
+        if let Some(cover) = &self.cover {
+            cover.request(CoverRequest {
+                from: request.park,
+                ..request
+            });
+        }
+        Some(request.park)
+    }
+
     pub(crate) fn show(&mut self) {
         self.show_at(None);
     }
@@ -952,6 +966,23 @@ pub(super) mod test_native {
             None,
             "duplicate acknowledgement is inert"
         );
+    }
+
+    #[test]
+    fn a_parking_given_up_leaves_the_small_cover_at_the_parking_place() {
+        let from = POINT { x: 2094, y: 2156 };
+        let park = POINT { x: 1920, y: 1080 };
+        let _native = Guard::at(from);
+        let mut hider = hider();
+        assert_eq!(hider.yield_park(), None);
+        hider.hide(from, park, HWND::default());
+        assert_eq!(hider.yield_park(), Some(park));
+        let cover = (*hider.cover.as_ref().unwrap().request.load()).unwrap();
+        assert_eq!((cover.from, cover.park, cover.visible), (park, park, true));
+        assert!(hider.is_hidden() && !hider.park_pending());
+        set_showing(false);
+        assert_eq!(hider.park_target(hider.generation), None);
+        assert!(moves().is_empty());
     }
 
     #[test]

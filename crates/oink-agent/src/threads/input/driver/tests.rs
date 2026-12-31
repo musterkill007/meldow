@@ -1867,6 +1867,54 @@ fn extended_display_pointer_follows_stationary_presses_but_not_injection_or_rele
 }
 
 #[test]
+fn a_viewer_borrows_the_pointer_from_its_first_move_until_it_lets_go() {
+    use oink_foundation::{
+        input::{KeyCode, MouseButton},
+        window_share::{WindowInput, WindowInputEvent},
+    };
+    let backend = Arc::new(oink_test_support::input::FakeInput::new());
+    let mut h = Harness::with_backend(backend.clone());
+    h.driver.command(InputCommand::LocalDisplays(vec![fixture_display()]));
+    let (reader, _) = h.outbound(1);
+    h._target_outbound = Some(reader);
+    let (writer, _) = h.inbound(1);
+    opening(&writer, &remote(), true);
+    h.attach();
+    let input = extended_display_input(&mut h);
+    let send = |h: &mut Harness, sequence, event| {
+        h.driver.command(InputCommand::WindowShareInput(WindowInput {
+            sequence,
+            event,
+            ..input.clone()
+        }));
+        backend.pointer_lent_requests()
+    };
+    let point = || WindowInputEvent::Pointer { u: 0.5, v: 0.5 };
+    let press = WindowInputEvent::Button {
+        button: MouseButton::Left,
+        pressed: true,
+    };
+    let key = |pressed| WindowInputEvent::Key {
+        code: KeyCode::keyboard(4),
+        pressed,
+    };
+    assert_eq!(send(&mut h, 1, point()), [true]);
+    // A press tells the backend again, in case a parking has begun since.
+    assert_eq!(send(&mut h, 2, press), [true, true]);
+    assert_eq!(send(&mut h, 3, key(true)), [true, true]);
+    assert_eq!(send(&mut h, 4, WindowInputEvent::Release), [true, true, false]);
+    // Neither keys nor a late copy of the first move take the pointer again.
+    for (sequence, event) in [(5, key(true)), (6, key(false)), (1, point())] {
+        assert_eq!(send(&mut h, sequence, event), [true, true, false]);
+    }
+    assert_eq!(send(&mut h, 7, point()), [true, true, false, true]);
+    h.driver.command(InputCommand::WindowShareRelease {
+        session_id: input.session_id.clone(),
+    });
+    assert_eq!(backend.pointer_lent_requests(), [true, true, false, true, false]);
+}
+
+#[test]
 fn another_computers_mouse_takes_the_extended_display_pointer_back_from_the_viewer() {
     use oink_foundation::window_share::WindowInput;
     let backend = Arc::new(oink_test_support::input::FakeInput::new());

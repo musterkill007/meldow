@@ -225,9 +225,7 @@ impl Router {
                 || previous.height != geometry.height
             {
                 self.release_window_terminal_input();
-                let terminal = self.window_share.terminal.as_mut().unwrap();
-                terminal.geometry = geometry;
-                terminal.position = None;
+                self.window_share.terminal.as_mut().unwrap().geometry = geometry;
             }
             return;
         }
@@ -274,6 +272,14 @@ impl Router {
         self.retire_window_viewer();
         self.release_window_terminal_input();
         self.window_share.terminal = None;
+    }
+    /// A viewer moves this device's pointer, from its first move until it lets
+    /// go. Keys alone do not take the pointer.
+    pub fn pointer_lent(&self) -> bool {
+        self.window_share
+            .terminal
+            .as_ref()
+            .is_some_and(|terminal| terminal.position.is_some())
     }
     fn retire_window_viewer(&mut self) {
         self.release_window_viewer_input();
@@ -894,6 +900,7 @@ impl Router {
         let Some(terminal) = &mut self.window_share.terminal else {
             return;
         };
+        terminal.position = None;
         let keys: Vec<_> = terminal.keys.drain().map(|(_, (mapped, _))| mapped).collect();
         let buttons: Vec<_> = terminal.buttons.drain().map(|(_, button)| button).collect();
         let gesture = terminal.gesture.take();
@@ -1630,6 +1637,77 @@ mod tests {
         mac.out.clear();
         mac.window_share_input(WindowInput { sequence: 2, ..input });
         assert!(mac.out.is_empty());
+    }
+    #[test]
+    fn a_viewer_holds_the_pointer_from_its_first_move_until_it_lets_go() {
+        let point = || WindowInputEvent::Pointer { u: 0.5, v: 0.5 };
+        let key = |pressed| WindowInputEvent::Key {
+            code: KeyCode::keyboard(4),
+            pressed,
+        };
+        let left = |pressed| WindowInputEvent::Button {
+            button: MouseButton::Left,
+            pressed,
+        };
+        // The mouse of the viewer, and the one of this device that comes back
+        // through the viewer.
+        for origin in [MAC, WIN] {
+            let mut win = router(WIN);
+            win.set_window_share_source(SESSION.into(), MAC, geometry());
+            for (sequence, event, lent) in [
+                (1, key(true), false),
+                (2, left(true), false),
+                (3, point(), true),
+                (4, left(true), true),
+                (5, key(false), true),
+                (6, left(false), true),
+                (7, WindowInputEvent::Release, false),
+                // The keyboard can go on after the pointer has left.
+                (8, key(true), false),
+                (9, key(false), false),
+                // A late copy of the first move.
+                (3, point(), false),
+                (10, point(), true),
+            ] {
+                win.window_share_input(WindowInput {
+                    session_id: SESSION.into(),
+                    sequence,
+                    origin: boot(origin),
+                    geometry_revision: 1,
+                    event,
+                });
+                assert_eq!(win.pointer_lent(), lent, "{sequence}");
+            }
+        }
+    }
+    #[test]
+    fn the_pointer_comes_back_however_the_viewer_ends() {
+        let moved = WindowGeometry {
+            revision: 2,
+            ..geometry()
+        };
+        let ends: [fn(&mut Router, WindowGeometry); 6] = [
+            |win, _| win.release_window_share(SESSION),
+            |win, _| win.clear_window_share(),
+            |win, _| win.set_paused(true),
+            |win, _| win.detach_input(MAC),
+            |win, moved| win.set_window_share_source(SESSION.into(), MAC, moved),
+            |win, moved| win.set_window_share_source(independent_surface(0).session_id, MAC, moved),
+        ];
+        for (n, end) in ends.into_iter().enumerate() {
+            let mut win = router(WIN);
+            win.set_window_share_source(SESSION.into(), MAC, geometry());
+            win.window_share_input(WindowInput {
+                session_id: SESSION.into(),
+                sequence: 1,
+                origin: boot(MAC),
+                geometry_revision: 1,
+                event: WindowInputEvent::Pointer { u: 0.5, v: 0.5 },
+            });
+            assert!(win.pointer_lent());
+            end(&mut win, moved);
+            assert!(!win.pointer_lent(), "{n}");
+        }
     }
     #[test]
     fn window_share_windows_alt_tab_returns_to_local_desktop_with_balanced_modifiers() {

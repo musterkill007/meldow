@@ -238,6 +238,12 @@ pub trait InputBackend: Send + Sync {
     fn set_keyboard_remote(&self, _remote: bool) -> Result<(), InputError> {
         Ok(())
     }
+    /// A viewer on another computer moves this pointer, from its first move until
+    /// it lets go. Windows parks the pointer in `Remote` and must not do so
+    /// meanwhile, above all when its own mouse is the one that leads the viewer.
+    fn set_pointer_lent(&self, _lent: bool) -> Result<(), InputError> {
+        Ok(())
+    }
     /// Keep the original native drag on its catcher while input is remote. The
     /// catcher is also the cursor-hiding surface; an unrelated cover must never
     /// displace it. Clear only after native return/end for the same generation.

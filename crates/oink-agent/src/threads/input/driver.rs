@@ -85,6 +85,10 @@ pub(super) struct Driver {
     relative_capture: bool,
     queued_cursor_constraints: bool,
     keyboard_remote: bool,
+    /// The backend knows that a viewer moves the pointer, see
+    /// `Router::pointer_lent`. `Shared::viewer_pointer` says something else:
+    /// which of the two pointers the picture shows.
+    pointer_lent: bool,
     source_foreground: bool,
     source_modes_revision: u64,
     inject: InjectHandle,
@@ -256,6 +260,7 @@ impl Driver {
             relative_capture: false,
             queued_cursor_constraints: false,
             keyboard_remote: false,
+            pointer_lent: false,
             source_foreground: false,
             source_modes_revision: 1,
             inject,
@@ -792,6 +797,9 @@ impl Driver {
                 // hide the pointer that just took over on the source.
                 if self.adapter.router_mut().window_share_input(input) {
                     self.shared.viewer_pointer.store(true, Ordering::Release);
+                    // Every time: a parking may have begun since the last one.
+                    self.pointer_lent = true;
+                    let _ = self.inject.backend().set_pointer_lent(true);
                 }
             }
             InputCommand::WindowShareRelease { session_id } => {
@@ -1729,6 +1737,12 @@ impl Driver {
         if self.keyboard_remote != keyboard_remote && self.inject.backend().set_keyboard_remote(keyboard_remote).is_ok()
         {
             self.keyboard_remote = keyboard_remote;
+        }
+        if self.pointer_lent
+            && !self.adapter.router().pointer_lent()
+            && self.inject.backend().set_pointer_lent(false).is_ok()
+        {
+            self.pointer_lent = false;
         }
         let mut outputs = self.adapter.router_mut().drain_outputs();
         if !outputs.is_empty() {
