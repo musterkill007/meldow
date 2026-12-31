@@ -360,10 +360,9 @@ pub struct WindowSession {
     /// until the person brings that one back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub minimized: bool,
-    /// Viewer only: the bounds of the monitor on which the person wants an
-    /// extended display, until it stands there. In the units of [`WindowRelease`].
+    /// Viewer only: where the person wants an extended display, until it stands there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub show_in: Option<WindowRect>,
+    pub show_in: Option<ShowIn>,
 }
 impl WindowSession {
     /// The person brings the window here with the pointer, or just did.
@@ -379,6 +378,17 @@ impl WindowSession {
             .filter(|_| !self.display)
             .unwrap_or(&self.id)
     }
+}
+
+/// The monitor on which the person wants an extended display.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShowIn {
+    /// Its bounds, in the units of [`WindowRelease`].
+    pub area: WindowRect,
+    /// They have just chosen it at the computer that shows the picture. Only then
+    /// may the picture take the keyboard there.
+    pub here: bool,
 }
 
 /// The pointer's global position, as the viewer's system counts it: points from

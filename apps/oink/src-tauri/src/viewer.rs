@@ -143,6 +143,8 @@ enum Report {
     Back,
     /// The window has the keyboard.
     Key,
+    /// The person has called it to a monitor.
+    Called,
 }
 
 /// What follows from that.
@@ -180,7 +182,8 @@ fn after(away: &mut Option<Away>, report: Report) -> Option<Next> {
         (Some(Away::Gone { .. } | Away::Returning), Report::Stowed) => (Some(Away::Gone { reported: true }), None),
         // A window may get the keyboard before it is out of the Dock, and macOS
         // may refuse full screen until it is. That return has its own report.
-        (Some(Away::Gone { .. }), Report::Back) | (Some(Away::Gone { reported: false }), Report::Key) => {
+        (Some(Away::Gone { .. }), Report::Back)
+        | (Some(Away::Gone { reported: false }), Report::Key | Report::Called) => {
             (Some(Away::Returning), Some(Next::FullScreen))
         }
         _ => (*away, None),
@@ -640,13 +643,13 @@ pub(crate) fn update(app: &AppHandle, value: &WindowSession) {
         if leaves && let Some(window) = app.get_webview_window(&label) {
             minimize(app, &window);
         }
-        if let Some(area) = moves
+        if let Some(wish) = moves
             && let Some(window) = app.get_webview_window(&label)
         {
             #[cfg(target_os = "macos")]
-            macos::show_on(app, &window, area);
+            macos::show_on(app, &window, wish.area);
             #[cfg(windows)]
-            if let Err(error) = show_on(&window, area) {
+            if let Err(error) = show_on(&window, wish) {
                 tracing::warn!(%error, "could not move the extended display to its monitor");
             }
         }
@@ -1305,22 +1308,39 @@ fn minimize(app: &AppHandle, window: &WebviewWindow) {
     }
 }
 
-/// The person has chosen the monitor with these bounds for the picture. A window
-/// in full screen gets full screen there again. In between it leaves it, because
-/// the place that it returns to later has to be on that monitor too.
+/// The person has chosen a monitor for the picture. A window in full screen, or a
+/// maximized one, is the same there again. In between it is an ordinary window,
+/// because the place that it returns to later has to be on that monitor too.
 #[cfg(windows)]
-fn show_on(window: &WebviewWindow, area: WindowRect) -> tauri::Result<()> {
+fn show_on(window: &WebviewWindow, wish: oink_foundation::window_share::ShowIn) -> tauri::Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+    // SAFETY: a query without arguments.
+    let front = unsafe { GetForegroundWindow() };
     record_native_visibility(window)?;
     window.unminimize()?;
     let full_screen = window.is_fullscreen()?;
     window.set_fullscreen(false)?;
-    crate::shell::place_display(window, area)?;
+    let maximized = window.is_maximized()?;
+    window.unmaximize()?;
+    crate::shell::place_display(window, wish.area)?;
+    if maximized {
+        window.maximize()?;
+    }
     window.set_fullscreen(full_screen)?;
     if window.is_visible()? {
         // Windows may leave another program in the foreground.
         window.set_always_on_top(true)?;
         window.set_always_on_top(false)?;
-        crate::shell::focus_window(window)?;
+        if wish.here {
+            crate::shell::focus_window(window)?;
+        }
+    }
+    // Most of these calls take the keyboard when another window of Meldow has it.
+    // SAFETY: both only name windows. One that is gone by now gets nothing.
+    unsafe {
+        if !wish.here && GetForegroundWindow() != front {
+            let _ = SetForegroundWindow(front);
+        }
     }
     Ok(())
 }
@@ -1410,7 +1430,7 @@ pub(crate) fn viewer_stats(
 /// it. Record the native visibility through Tao first. Full screen is only
 /// requested by a click in this foreground viewer, so the activation that
 /// Tao's show performs changes nothing for the user; once recorded it is a no-op.
-/// A picture that goes to another monitor is to be active there anyway.
+/// [`show_on`] has its own way with it.
 #[cfg(windows)]
 fn record_native_visibility(window: &WebviewWindow) -> tauri::Result<()> {
     if window.is_visible()? {
@@ -2035,6 +2055,25 @@ mod full_screen_windows_tests {
     }
 
     #[test]
+    fn a_maximized_viewer_has_its_own_size_on_the_way_to_another_monitor() {
+        let event_loop = EventLoopBuilder::new().with_any_thread(true).build();
+        let viewer = revealed_viewer(&event_loop);
+        viewer.set_visible(true);
+        let own = viewer.outer_size();
+        viewer.set_maximized(true);
+        let maximized = viewer.outer_size();
+        viewer.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        // What `show_on` does.
+        viewer.set_fullscreen(None);
+        assert!(viewer.is_maximized());
+        viewer.set_maximized(false);
+        assert_eq!(viewer.outer_size(), own);
+        viewer.set_maximized(true);
+        assert_eq!(viewer.outer_size(), maximized);
+        assert!(shown(&viewer) && own != maximized);
+    }
+
+    #[test]
     fn only_the_cover_of_the_parked_pointer_may_lie_over_a_viewer() {
         let event_loop = EventLoopBuilder::new().with_any_thread(true).build();
         // All in one place, each over the one before.
@@ -2286,6 +2325,22 @@ pub(crate) mod tests {
         assert_eq!(refused(true), (vec![full_screen], None));
         // It comes into sight for this, and that is no return to full screen.
         assert_eq!(moved(&[Back, Key]), (vec![None, None], Some(Away::Moving)));
+    }
+
+    #[test]
+    fn a_viewer_that_was_put_away_is_in_full_screen_on_the_monitor_to_which_it_is_called() {
+        use Report::*;
+        // From the side, where Stage Manager says nothing of its return.
+        let (follows, away) = minimized(&[Exited, PutAway, Called, Entered]);
+        assert_eq!(follows[2..], [Some(Next::FullScreen), Some(Next::TellPage(true))]);
+        assert_eq!(away, None);
+        // Out of hiding. That has a report of its own.
+        let (follows, away) = minimized(&[Exited, PutAway, Stowed, Called, Back]);
+        assert_eq!(follows[3..], [None, Some(Next::FullScreen)]);
+        assert_eq!(away, Some(Away::Returning));
+        // One that was a window stays a window.
+        let mut away = None;
+        assert_eq!((after(&mut away, Called), away), (None, None));
     }
 
     #[test]

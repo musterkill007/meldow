@@ -84,7 +84,7 @@ impl Owner {
             return Err(unavailable(request::INTERRUPTED));
         };
         if view.direction == WindowDirection::Viewer {
-            return self.choose_monitor(monitor);
+            return self.choose_monitor(monitor, true);
         }
         let peer = view.peer;
         if self.streams.extends(peer) && !self.streams.show_on(peer) {
@@ -94,8 +94,9 @@ impl Owner {
         sent.map_err(|_| unavailable(request::INTERRUPTED))
     }
 
-    /// Viewer only: the person wants the picture on this monitor, now and the next time.
-    pub(super) fn choose_monitor(&mut self, monitor: String) -> ApiResult<()> {
+    /// Viewer only: the person wants the picture on this monitor, now and the next time. See
+    /// [`ShowIn::here`].
+    pub(super) fn choose_monitor(&mut self, monitor: String, here: bool) -> ApiResult<()> {
         let own = self.node.link_config()?.local_displays();
         let Some(area) = bounds(&own.displays, &monitor) else {
             return Err(unavailable(MISSING));
@@ -104,7 +105,7 @@ impl Owner {
         let Some(view) = view.filter(|view| view.direction == WindowDirection::Viewer) else {
             return Err(unavailable(request::INTERRUPTED));
         };
-        tracing::info!(%monitor, "extended display is to move to a monitor");
+        tracing::info!(%monitor, here, "extended display is to move to a monitor");
         let (peer, before) = (view.peer, view.show_in.take());
         let there = view.place.as_ref().is_some_and(|place| place.monitor == monitor);
         if before.is_some() {
@@ -112,7 +113,7 @@ impl Owner {
             self.publish();
         }
         if !there && let Some(session) = self.session.as_mut() {
-            session.view.show_in = Some(area);
+            session.view.show_in = Some(ShowIn { area, here });
             self.publish();
         }
         self.remember_monitor(peer, monitor);
@@ -121,9 +122,10 @@ impl Owner {
 
     /// Where the extended display of `peer` is to open, if the person has moved one here before
     /// and that monitor is there.
-    pub(super) fn wanted_monitor(&self, peer: DeviceId) -> Option<WindowRect> {
+    pub(super) fn wanted_monitor(&self, peer: DeviceId) -> Option<ShowIn> {
         let monitor = self.node.display_monitor(peer)?;
-        bounds(&self.node.link_config().ok()?.local_displays().displays, &monitor)
+        let area = bounds(&self.node.link_config().ok()?.local_displays().displays, &monitor)?;
+        Some(ShowIn { area, here: false })
     }
 
     fn remember_monitor(&self, peer: DeviceId, monitor: String) {

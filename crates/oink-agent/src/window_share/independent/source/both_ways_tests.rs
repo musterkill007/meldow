@@ -241,7 +241,13 @@ fn both_computers_choose_the_monitor_of_an_extended_display_and_the_next_one_ope
             let displays = right.link_config().unwrap().local_displays();
             monitor::bounds(&displays.displays, monitor)
         };
-        let wishes: Arc<Mutex<Vec<Option<WindowRect>>>> = Arc::default();
+        let wish = |monitor: &str, here| {
+            Some(ShowIn {
+                area: area(monitor).unwrap(),
+                here,
+            })
+        };
+        let wishes: Arc<Mutex<Vec<Option<ShowIn>>>> = Arc::default();
         let seen = wishes.clone();
         right.subscribe(Arc::new(move |event: &ApiEvent| {
             if let ApiEvent::WindowShare { session } = event {
@@ -279,10 +285,10 @@ fn both_computers_choose_the_monitor_of_an_extended_display_and_the_next_one_ope
 
         // The one that gives the screen has the arrangement in front of it.
         left.window_share_show_on(id.clone(), "outer".into()).unwrap();
-        until("the wish has arrived", || show_in() == area("outer")).await;
+        until("the wish has arrived", || show_in() == wish("outer", false)).await;
         remembers("outer").await;
         stands("laptop", false).await;
-        assert_eq!(show_in(), area("outer"), "it is still on its way");
+        assert_eq!(show_in(), wish("outer", false), "it is still on its way");
         stands("outer", true).await;
         assert_eq!(show_in(), None);
 
@@ -293,7 +299,7 @@ fn both_computers_choose_the_monitor_of_an_extended_display_and_the_next_one_ope
         for _ in 0..2 {
             right.window_share_show_on(id.clone(), "laptop".into()).unwrap();
         }
-        assert_eq!(*lock(&wishes), [area("laptop"), None, area("laptop")]);
+        assert_eq!(*lock(&wishes), [wish("laptop", true), None, wish("laptop", true)]);
         remembers("laptop").await;
         right.window_share_show_on(id.clone(), "outer".into()).unwrap();
         assert_eq!(show_in(), None, "it is there");
@@ -303,7 +309,7 @@ fn both_computers_choose_the_monitor_of_an_extended_display_and_the_next_one_ope
         let share = Share::new(&left, &right, format!("{:032x}", 2), true);
         share.open().await;
         let opens = sessions(&right).into_iter().find(|s| s.id == share.view.id).unwrap();
-        assert_eq!(opens.show_in, area("outer"));
+        assert_eq!(opens.show_in, wish("outer", false));
         share.end(End::Viewer).await;
         left.shutdown().await;
         right.shutdown().await;

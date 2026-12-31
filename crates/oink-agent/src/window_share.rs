@@ -1260,7 +1260,7 @@ impl Owner {
         {
             // It has opened, or has arrived where the person wants it.
             let there = monitor::bounds(&own.displays, &place.monitor);
-            if session.view.place.is_none() || session.view.show_in == there {
+            if session.view.place.is_none() || session.view.show_in.map(|wish| wish.area) == there {
                 session.view.show_in = None;
             }
             session.view.place = Some(place.clone());
@@ -1381,7 +1381,7 @@ impl Owner {
                 }
             }
             Action::ShowOn { monitor, .. } => {
-                if let Err(error) = self.choose_monitor(monitor) {
+                if let Err(error) = self.choose_monitor(monitor, false) {
                     tracing::warn!(?error, "extended display stays on its monitor");
                 }
             }

@@ -3,7 +3,8 @@ use std::sync::Mutex;
 
 use oink_agent::backend::PanelAnchor;
 #[cfg(any(windows, test))]
-use oink_foundation::window_share::{ViewerSize, WindowRect};
+use oink_foundation::window_share::ViewerSize;
+use oink_foundation::window_share::WindowRect;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::shell_policy::{Activation, OpenTrigger, PANEL_HEIGHT, PANEL_WIDTH, View, panel_bounds};
@@ -590,10 +591,11 @@ fn create_viewer(app: &AppHandle, label: &str) -> tauri::Result<()> {
         }
     }
     if slot.is_none() {
+        let area = session.show_in.map(|wish| wish.area);
         #[cfg(target_os = "macos")]
-        crate::viewer::macos::prepare_display(&window, session.show_in);
+        crate::viewer::macos::prepare_display(&window, area);
         #[cfg(windows)]
-        if let Some(area) = session.show_in
+        if let Some(area) = area
             && let Err(error) = place_display(&window, area)
         {
             tracing::warn!(%error, "could not open the extended display on its monitor");

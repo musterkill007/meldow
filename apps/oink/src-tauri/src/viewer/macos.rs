@@ -302,15 +302,19 @@ pub(crate) fn set_full_screen(app: &AppHandle, window: &WebviewWindow, wanted: b
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(REFUSED).await;
         crate::app::on_main(&app, move |app| {
-            let last = app
+            let full_screen = in_full_screen(&window);
+            let refused = app
                 .state::<Viewers>()
                 .entries
                 .lock()
                 .unwrap()
                 .get(window.label())
-                .is_some_and(|entry| entry.asked == Some(asked));
-            let full_screen = in_full_screen(&window);
-            if last && full_screen != wanted {
+                .is_some_and(|entry| {
+                    // The person may have turned back from a way that was refused.
+                    let returning = !wanted && entry.away == Some(Away::Returning);
+                    entry.asked == Some(asked) && (full_screen != wanted || returning)
+                });
+            if refused {
                 tracing::info!(view = %window.label(), full_screen, "macOS refused to change full screen");
                 follow(app, &window, Report::Still { full_screen });
                 refresh_surface(app, window.label());
@@ -380,6 +384,8 @@ pub(super) fn show_on(app: &AppHandle, window: &WebviewWindow, area: WindowRect)
     } else if native.isVisible() {
         native.orderFrontRegardless();
     }
+    // macOS says nothing of a window that comes back from the side of the screen.
+    follow(app, window, Report::Called);
 }
 
 /// The process of an extended display is hidden. Command+Tab brings it back,
@@ -450,7 +456,8 @@ fn follow(app: &AppHandle, window: &WebviewWindow, report: Report) {
                 .lock()
                 .unwrap()
                 .get(window.label())
-                .and_then(|entry| entry.session.show_in);
+                .and_then(|entry| entry.session.show_in)
+                .map(|wish| wish.area);
             if let (Some(area), Some(native)) = (area, native_window(window)) {
                 place_display(&native, Some(area));
             }
