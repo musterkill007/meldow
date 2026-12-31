@@ -842,6 +842,13 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
                 bits_per_second: bps as f64,
             });
         }
+        // Every report counts, but only a request for a keyframe gets as far as the track.
+        if matches!(packet.message.packet, Packet::Rtcp(_)) {
+            for (_, frames) in &self.streams {
+                let sent = frames.packets.load(Ordering::Relaxed);
+                frames.reported.store(sent, Ordering::Relaxed);
+            }
+        }
         self.read.push_back(packet);
         Ok(())
     }
@@ -1333,11 +1340,11 @@ async fn send_frames(media: Media<'_>) -> Result<()> {
             _ = std::future::ready(()) => {}
         }
         if frames.unreported() >= UNREPORTED_PACKETS {
+            // A report wakes nobody. The first picture after it must stand for itself.
             tokio::select! {
                 _ = state.closed() => return Ok(()),
-                event = track.poll() => handle_feedback(event, frames)?,
+                _ = tokio::time::sleep(Duration::from_millis(100)) => frames.recover(),
             }
-            frames.recover();
             continue;
         }
         if frames.take_keyframe_request()
@@ -1359,12 +1366,10 @@ async fn send_frames(media: Media<'_>) -> Result<()> {
 
 fn handle_feedback(event: Option<TrackLocalEvent>, frames: &FrameQueue) -> Result<()> {
     match event {
-        Some(TrackLocalEvent::OnRtcpPacket(packets)) => {
-            let sent = frames.packets.load(Ordering::Relaxed);
-            frames.reported.store(sent, Ordering::Relaxed);
-            if packets.iter().any(|packet| is_keyframe_request(packet.as_ref())) {
-                frames.on_keyframe_request();
-            }
+        Some(TrackLocalEvent::OnRtcpPacket(packets))
+            if packets.iter().any(|packet| is_keyframe_request(packet.as_ref())) =>
+        {
+            frames.on_keyframe_request();
         }
         Some(_) => {}
         None => bail!("window video track ended"),
@@ -1588,7 +1593,8 @@ impl FrameQueue {
 
     /// How many packets have left since the receiver was last heard.
     fn unreported(&self) -> u64 {
-        self.packets.load(Ordering::Relaxed) - self.reported.load(Ordering::Relaxed)
+        let sent = self.packets.load(Ordering::Relaxed);
+        sent.saturating_sub(self.reported.load(Ordering::Relaxed))
     }
 
     fn take_keyframe_request(&self) -> bool {
@@ -2544,6 +2550,27 @@ mod tests {
             }
             changed.changed().await?;
         }
+    }
+
+    #[test]
+    fn a_report_counts_even_if_it_asks_for_nothing() {
+        let frames = Arc::new(FrameQueue::default());
+        frames.packets.store(UNREPORTED_PACKETS, Ordering::Relaxed);
+        let mut wire = WireObserver {
+            streams: vec![(1, Arc::clone(&frames))],
+            read: VecDeque::new(),
+            write: VecDeque::new(),
+            #[cfg(feature = "test-support")]
+            remaining: Arc::default(),
+        };
+        let report = rtc::rtcp::receiver_report::ReceiverReport::default();
+        let packet = TaggedPacket {
+            now: Instant::now(),
+            transport: Default::default(),
+            message: Packet::Rtcp(vec![Box::new(report)]).into(),
+        };
+        wire.handle_read(packet).unwrap();
+        assert_eq!(frames.unreported(), 0);
     }
 
     #[tokio::test]

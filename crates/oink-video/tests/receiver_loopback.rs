@@ -45,6 +45,19 @@ fn fixture_frames() -> Vec<Vec<u8>> {
     frames
 }
 
+/// `picture`, which stands for itself, after many small NAL units. Each of them fills a packet.
+fn in_many_packets(picture: &[u8], units: u16) -> Vec<u8> {
+    let mut data = Vec::new();
+    for index in 0..units {
+        data.extend([0, 0, 0, 1, 0x06, 5, 18]);
+        data.extend([0x55; 16]);
+        data.extend(index.to_be_bytes().map(|byte| byte | 0x80));
+        data.push(0x80);
+    }
+    data.extend_from_slice(picture);
+    data
+}
+
 /// Everything but the sequence parameter set, which the receiver may rewrite.
 fn picture_units(data: &[u8]) -> Vec<&[u8]> {
     nal_units(data).into_iter().filter(|nal| nal[0] & 0x1f != 7).collect()
@@ -232,6 +245,18 @@ async fn receiver_without_cursor_support_still_gets_video() -> Result<()> {
     link.close().await
 }
 
+/// Far more packets leave than may leave unreported. Nothing is lost, so the receiver asks for nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_picture_goes_on_while_the_receiver_only_reports() -> Result<()> {
+    let link = connect().await?;
+    let picture = in_many_packets(&fixture_frames()[0], 100);
+    let enough = |link: &Link| link.count() >= 330 && link.sender.counters().packets > 0x8000;
+    link.play(&[picture], Duration::from_secs(20), enough).await;
+    let (count, sent) = (link.count(), link.sender.counters());
+    ensure!(enough(&link), "only {count} pictures arrived: {sent:?}");
+    link.close().await
+}
+
 /// A film runs on while the network stands still, so more packets are lost in a row than a receiver
 /// can count.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -268,15 +293,7 @@ async fn picture_and_cursor_go_on_after_the_network_has_stood_still() -> Result<
         .await
         .context("no cursor before the stall")??;
 
-    // One small NAL unit fills a packet, and every picture stands for itself.
-    let mut picture = Vec::new();
-    for index in 0..400_u16 {
-        picture.extend([0, 0, 0, 1, 0x06, 5, 18]);
-        picture.extend([0x55; 16]);
-        picture.extend(index.to_be_bytes().map(|byte| byte | 0x80));
-        picture.push(0x80);
-    }
-    picture.extend_from_slice(&frames[0]);
+    let picture = in_many_packets(&frames[0], 400);
     still.store(true, Ordering::Relaxed);
     x.store(45, Ordering::Relaxed);
     let (began, before) = (Instant::now(), link.sender.counters().packets);
