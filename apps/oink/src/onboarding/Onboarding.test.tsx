@@ -287,6 +287,8 @@ it('opens on the permission page again when Meldow was closed there, as macOS do
   expect(screen.getByText('Welcome to Meldow', { selector: 'h1' })).toBeTruthy();
   await next();
   await screen.findByText('Grant the required permissions');
+  // The note for the next start comes only after the page is drawn.
+  await waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
   // "Quit & Reopen" ends the process. Nothing on the page gets to clean up.
   const left = { ...localStorage };
   unmount();
