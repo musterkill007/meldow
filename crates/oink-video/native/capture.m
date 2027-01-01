@@ -2193,7 +2193,8 @@ static NSHashTable<OinkDisplayCapture *> *window_captures(void) {
     NSHashTable<OinkDisplayCapture *> *captures = window_captures();
     @synchronized (captures) {
         for (OinkDisplayCapture *other in captures) {
-            if (other != self && !atomic_load(&other->stopping)
+            // A phone can show the same window.
+            if (other != self && !atomic_load(&other->stopping) && other.window.windowID != self.window.windowID
                 && other.window.owningApplication.processID == self.window.owningApplication.processID)
                 [others addObject:other.window];
         }
