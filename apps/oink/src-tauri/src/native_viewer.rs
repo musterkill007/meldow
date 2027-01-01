@@ -75,6 +75,9 @@ fn picture_matches(geometry: WindowGeometry, picture: Picture) -> bool {
 struct State {
     geometry: WindowGeometry,
     picture: Option<Picture>,
+    /// The anchor that the pictures have reached. The clock does not decide about it again: half a
+    /// turn takes less than seven hours, and a display that only moves keeps its anchor.
+    reached: Option<u32>,
     /// The first failure; presentation does not resume after one.
     error: Option<String>,
     cursor: CursorState,
@@ -138,14 +141,17 @@ impl State {
             presented_revision: self
                 .picture
                 .filter(|picture| {
-                    // The clock decides on the first picture only: half a turn takes less than seven hours.
                     picture_matches(self.geometry, *picture)
-                        || (self.status.presented_revision == self.geometry.revision
+                        || (self.reached.is_some()
+                            && self.reached == self.geometry.rtp_timestamp
                             && (picture.width, picture.height) == (self.geometry.width, self.geometry.height))
                 })
                 .map_or(0, |_| self.geometry.revision),
             error: self.error.clone(),
         };
+        if status.presented_revision != 0 {
+            self.reached = self.geometry.rtp_timestamp;
+        }
         if status == self.status {
             return false;
         }
@@ -299,6 +305,7 @@ impl NativeViewer {
             state: Mutex::new(State {
                 geometry,
                 picture: None,
+                reached: None,
                 error: None,
                 cursor: CursorState::default(),
                 cadence: cadence::Cadence::default(),
@@ -675,6 +682,7 @@ mod tests {
         let mut state = State {
             geometry: geometry(1, None),
             picture: None,
+            reached: None,
             error: None,
             cursor: CursorState::default(),
             cadence: cadence::Cadence::default(),
@@ -695,31 +703,39 @@ mod tests {
         let late = 900 + 0x8000_0000;
         state.picture = Some(picture(1600, 900, late));
         assert!(!state.refresh(), "nor does half a turn of the clock, hours later");
+        // Then the display moves and keeps its anchor. What it shows still counts.
+        state.geometry = geometry(2, Some(900));
+        assert!(state.refresh());
+        assert_eq!(state.status.presented_revision, 2);
         // A resize: the old picture keeps playing but no longer counts.
         let resized = |revision, anchor| WindowGeometry {
             width: 1920,
             height: 1080,
-            ..geometry(revision, Some(anchor))
+            ..geometry(revision, anchor)
         };
-        state.geometry = resized(2, late + 4000);
-        assert!(state.refresh());
-        assert_eq!((state.status.playing, state.status.presented_revision), (true, 0));
+        for anchor in [None, Some(late + 4000)] {
+            state.geometry = resized(3, anchor);
+            state.refresh();
+            assert_eq!((state.status.playing, state.status.presented_revision), (true, 0));
+        }
         state.picture = Some(picture(1920, 1080, late + 4000));
         assert!(state.refresh());
-        assert_eq!(state.status.presented_revision, 2);
+        assert_eq!(state.status.presented_revision, 3);
         // The same size after an interruption: a picture from before it no longer counts either.
-        state.geometry = resized(3, late + 9000);
-        assert!(state.refresh());
-        assert_eq!((state.status.playing, state.status.presented_revision), (true, 0));
+        for anchor in [None, Some(late + 9000)] {
+            state.geometry = resized(4, anchor);
+            state.refresh();
+            assert_eq!((state.status.playing, state.status.presented_revision), (true, 0));
+        }
         state.picture = Some(picture(1920, 1080, late + 9000));
         assert!(state.refresh());
-        assert_eq!(state.status.presented_revision, 3);
+        assert_eq!(state.status.presented_revision, 4);
         state.error.get_or_insert("first".into());
         assert!(state.refresh());
         state.error.get_or_insert("second".into());
         assert!(!state.refresh(), "only the first failure is reported");
         assert_eq!(state.status.error.as_deref(), Some("first"));
-        assert_eq!(state.status.sequence, 7, "one step per reported change");
+        assert_eq!(state.status.sequence, 8, "one step per reported change");
     }
 
     #[test]
