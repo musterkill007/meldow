@@ -603,6 +603,7 @@ async fn read_track(state: &State, slot: &Slot, track: Arc<dyn TrackRemote>, med
     let mut asked_at: Option<Instant> = None;
     let mut rejected = 0u8;
     let started = Instant::now();
+    let mut heard = started;
     let stopping = state.stopping.notified();
     tokio::pin!(stopping);
     loop {
@@ -612,11 +613,14 @@ async fn read_track(state: &State, slot: &Slot, track: Arc<dyn TrackRemote>, med
         let keyframe_due = (!slot.target.hidden()
             && (delivery == Delivery::Waiting || (delivery == Delivery::Playing && assembler.waiting_for_keyframe())))
         .then(|| asked_at.map_or(started + FIRST_KEYFRAME_GRACE, |asked| asked + KEYFRAME_RETRY));
-        let wake = assembler.deadline().into_iter().chain(keyframe_due).min();
+        // The loss of a picture's end shows only in a later packet, and a still window sends none.
+        let quiet = (slot.target.behind() && !assembler.waiting_for_keyframe()).then(|| heard + KEYFRAME_RETRY);
+        let wake = assembler.deadline().into_iter().chain(keyframe_due).chain(quiet).min();
         let mut outputs = tokio::select! {
             _ = &mut stopping => return,
             event = track.poll() => match event {
                 Some(TrackRemoteEvent::OnRtpPacket(packet)) => {
+                    heard = Instant::now();
                     counters.packets += 1;
                     counters.bytes += packet.payload.len() as u64;
                     assembler.push(
@@ -626,21 +630,26 @@ async fn read_track(state: &State, slot: &Slot, track: Arc<dyn TrackRemote>, med
                             marker: packet.header.marker,
                             payload: packet.payload,
                         },
-                        Instant::now(),
+                        heard,
                     )
                 }
                 Some(TrackRemoteEvent::OnEnded) | None => return,
                 Some(_) => continue,
             },
             _ = tokio::time::sleep_until(wake.unwrap_or(started).into()), if wake.is_some() => {
-                assembler.poll(Instant::now())
+                let now = Instant::now();
+                if quiet.is_some_and(|due| now >= due) {
+                    assembler.require_keyframe();
+                }
+                assembler.poll(now)
             }
             _ = slot.changed.notified() => {
                 // The anchor can arrive in the middle of the first IDR of a
                 // reused track. Do not flush the packets already assembled.
                 delivery = slot.target.update(None);
+                heard = Instant::now();
                 if delivery == Delivery::Waiting {
-                    asked_at = Some(Instant::now());
+                    asked_at = Some(heard);
                 }
                 continue;
             }

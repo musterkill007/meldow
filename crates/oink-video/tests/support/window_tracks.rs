@@ -146,13 +146,23 @@ async fn four_windows_join_out_of_order_and_recover_without_renegotiating() -> R
     ensure!(packets.try_recv().is_err());
     let (source, track, remaining) = &mut windows[0];
     sender.push_encoded(*source, frame(&fixture[2], 100))?;
-    let last = next(remaining, "uninterrupted sibling").await?;
-    ensure!(!last.keyframe);
-    // The picture of a later anchor has got lost, and its window stands still.
+    ensure!(!next(remaining, "uninterrupted sibling").await?.keyframe);
+    // The picture of the next size gets lost, and the window stands still: only the anchor tells of it.
+    sender.lose_packets(u64::MAX);
+    sender.push_encoded(*source, frame(&fixture[0], 101))?;
+    let (_, resized) = next(&mut anchors, "the next geometry").await?;
     let requests = || sender.counters(*source).map_or(0, |c| c.keyframe_requests);
     let before = requests();
-    track.update_anchor(last.rtp_timestamp.wrapping_add(90_000));
+    track.update_anchor(resized.rtp_timestamp.context("the next anchor")?);
     until(|| requests() > before + 1, "repeated PLI for a lost picture").await?;
+    sender.lose_packets(0);
+    sender.push_encoded(*source, frame(&fixture[0], 101))?;
+    ensure!(next(remaining, "the picture of the next size").await?.keyframe);
+    // One more request can still be on its way.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let asked = requests();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    ensure!(requests() == asked, "asked for a picture that is here");
     drop(windows);
     drop(new);
     receiver.close().await;

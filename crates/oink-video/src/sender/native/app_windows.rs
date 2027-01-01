@@ -567,6 +567,12 @@ impl WindowSender {
         }
         Ok(())
     }
+
+    /// Like [`EncodedInput::lose_packets`], for all windows together.
+    #[cfg(feature = "test-support")]
+    pub fn lose_packets(&self, count: u64) {
+        self.transport.wire_loss.store(count, Ordering::Release);
+    }
 }
 
 impl Drop for WindowSender {

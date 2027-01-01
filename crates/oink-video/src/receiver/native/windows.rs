@@ -61,6 +61,7 @@ impl WindowReceiver {
                 token: Arc::clone(&token),
                 anchor: first_rtp_timestamp,
                 passed: None,
+                behind: false,
                 overloaded: false,
                 hidden: false,
                 on_frame,
@@ -95,10 +96,8 @@ impl std::fmt::Debug for WindowTrack {
 }
 
 impl WindowTrack {
-    /// The first anchor opens the gate. Later ones belong to regular geometry
-    /// changes: pictures go on meanwhile, but the one from the anchor on is asked
-    /// for until it is here. The loss of its end shows only in a later packet, and
-    /// a still window sends none.
+    /// The first anchor opens the gate. A later one belongs to a regular geometry
+    /// change: pictures go on meanwhile, and this only tells that one is missing.
     pub fn update_anchor(&self, timestamp: u32) {
         let mut binding = lock(self.slot.target.binding());
         if let Some(owner) = binding.owner.as_mut()
@@ -106,6 +105,7 @@ impl WindowTrack {
             && owner.anchor != Some(timestamp)
         {
             owner.anchor = Some(timestamp);
+            owner.behind = owner.passed.is_some_and(|passed| !reached(timestamp, passed));
             self.slot.changed.notify_one();
         }
     }
@@ -196,6 +196,11 @@ impl Target {
         matches!(self,Self::Window{binding,..} if lock(binding).owner.as_ref().is_some_and(|o|o.hidden))
     }
 
+    /// A later anchor was told, and its picture is not here yet.
+    pub(super) fn behind(&self) -> bool {
+        matches!(self,Self::Window{binding,..} if lock(binding).owner.as_ref().is_some_and(|o|!o.hidden && o.behind))
+    }
+
     pub(super) fn overloaded(&self) -> bool {
         matches!(self, Self::Window{binding,..} if lock(binding).owner.as_ref().is_some_and(|o|!o.hidden && o.overloaded))
     }
@@ -233,10 +238,16 @@ struct Owner {
     anchor: Option<u32>,
     /// The last picture that was passed on.
     passed: Option<u32>,
+    behind: bool,
     overloaded: bool,
     hidden: bool,
     on_frame: FrameCallback,
     on_error: ErrorCallback,
+}
+
+/// RTP's 32-bit clock wraps.
+fn reached(anchor: u32, timestamp: u32) -> bool {
+    timestamp.wrapping_sub(anchor) < 0x8000_0000
 }
 
 #[derive(Default)]
@@ -269,12 +280,12 @@ impl Binding {
             return (Delivery::Idle, None);
         };
         self.pending = None;
-        let current = |timestamp: u32| timestamp.wrapping_sub(anchor) < 0x8000_0000;
-        let frame = frame.filter(|f| owner.passed.is_some() || (f.keyframe && current(f.rtp_timestamp)));
+        let frame = frame.filter(|f| owner.passed.is_some() || (f.keyframe && reached(anchor, f.rtp_timestamp)));
         if let Some(frame) = &frame {
             owner.passed = Some(frame.rtp_timestamp);
+            owner.behind &= !reached(anchor, frame.rtp_timestamp);
         }
-        let delivery = if owner.passed.is_some_and(current) {
+        let delivery = if owner.passed.is_some() {
             Delivery::Playing
         } else {
             Delivery::Waiting
@@ -371,6 +382,7 @@ mod tests {
             token: Arc::new(()),
             anchor,
             passed: None,
+            behind: false,
             overloaded: false,
             hidden: false,
             on_frame: Arc::new(|_| {}),
@@ -474,7 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_of_a_later_anchor_is_awaited_while_earlier_ones_pass() {
+    fn a_later_anchor_misses_its_picture_until_it_is_here_and_then_never_again() {
         let first = owner(Some(100));
         let token = Arc::clone(&first.token);
         let slot = Arc::new(Slot::new(Target::Window {
@@ -489,17 +501,27 @@ mod tests {
             token,
         };
         let passes = |frame| lock(slot.target.binding()).update(Some(frame)).1.is_some();
+        assert_eq!(slot.target.update(None), Delivery::Waiting);
+        assert!(!slot.target.behind(), "the first picture has its own wait");
         assert!(passes(received(100, true)));
-        assert_eq!(slot.target.update(None), Delivery::Playing);
         track.update_anchor(200);
-        assert_eq!(slot.target.update(None), Delivery::Waiting);
-        assert!(passes(received(150, false)));
-        assert_eq!(slot.target.update(None), Delivery::Waiting);
+        assert!(slot.target.behind());
+        assert!(passes(received(150, false)), "earlier ones go on");
+        assert!(slot.target.behind());
+        track.set_visible(false);
+        assert!(!slot.target.behind(), "a hidden window sends none");
+        track.set_visible(true);
         assert!(passes(received(200, true)));
-        assert_eq!(slot.target.update(None), Delivery::Playing);
+        assert!(!slot.target.behind());
+        // Hours later the clock has turned by half.
+        let late = 200 + 0x8000_0000;
+        assert!(passes(received(late, false)));
+        track.update_anchor(200);
+        assert!(!slot.target.behind());
         // The picture can be faster than the message that names it.
-        assert!(passes(received(300, true)));
-        track.update_anchor(300);
+        assert!(passes(received(late + 100, true)));
+        track.update_anchor(late + 100);
+        assert!(!slot.target.behind());
         assert_eq!(slot.target.update(None), Delivery::Playing);
     }
 
