@@ -137,7 +137,12 @@ impl State {
             playing: self.picture.is_some(),
             presented_revision: self
                 .picture
-                .filter(|picture| picture_matches(self.geometry, *picture))
+                .filter(|picture| {
+                    // The clock decides on the first picture only: half a turn takes less than seven hours.
+                    picture_matches(self.geometry, *picture)
+                        || (self.status.presented_revision == self.geometry.revision
+                            && (picture.width, picture.height) == (self.geometry.width, self.geometry.height))
+                })
                 .map_or(0, |_| self.geometry.revision),
             error: self.error.clone(),
         };
@@ -687,23 +692,34 @@ mod tests {
         assert_eq!(state.status.presented_revision, 1);
         state.picture = Some(picture(1600, 900, 2500));
         assert!(!state.refresh(), "more pictures of the same revision change nothing");
+        let late = 900 + 0x8000_0000;
+        state.picture = Some(picture(1600, 900, late));
+        assert!(!state.refresh(), "nor does half a turn of the clock, hours later");
         // A resize: the old picture keeps playing but no longer counts.
-        state.geometry = WindowGeometry {
+        let resized = |revision, anchor| WindowGeometry {
             width: 1920,
             height: 1080,
-            ..geometry(2, Some(4000))
+            ..geometry(revision, Some(anchor))
         };
+        state.geometry = resized(2, late + 4000);
         assert!(state.refresh());
         assert_eq!((state.status.playing, state.status.presented_revision), (true, 0));
-        state.picture = Some(picture(1920, 1080, 4000));
+        state.picture = Some(picture(1920, 1080, late + 4000));
         assert!(state.refresh());
         assert_eq!(state.status.presented_revision, 2);
+        // The same size after an interruption: a picture from before it no longer counts either.
+        state.geometry = resized(3, late + 9000);
+        assert!(state.refresh());
+        assert_eq!((state.status.playing, state.status.presented_revision), (true, 0));
+        state.picture = Some(picture(1920, 1080, late + 9000));
+        assert!(state.refresh());
+        assert_eq!(state.status.presented_revision, 3);
         state.error.get_or_insert("first".into());
         assert!(state.refresh());
         state.error.get_or_insert("second".into());
         assert!(!state.refresh(), "only the first failure is reported");
         assert_eq!(state.status.error.as_deref(), Some("first"));
-        assert_eq!(state.status.sequence, 5, "one step per reported change");
+        assert_eq!(state.status.sequence, 7, "one step per reported change");
     }
 
     #[test]
