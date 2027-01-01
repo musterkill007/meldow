@@ -2094,8 +2094,8 @@ fn input_admitted(
         && input.valid()
 }
 
-/// A display that only moved has the same picture. The check of its bounds follows the move,
-/// see [`relocated_geometry`].
+/// A display that only moved keeps its picture and its anchor. The check of its bounds
+/// follows the move, see [`relocated_geometry`].
 fn changed_picture(current: WindowGeometry, rect: WindowRect, (width, height): (u32, u32)) -> Option<WindowGeometry> {
     if (current.rect.width, current.rect.height) == (rect.width, rect.height)
         && (current.width, current.height) == (width, height)
@@ -2130,8 +2130,9 @@ fn picture_size(requested: (u32, u32), rect: WindowRect, viewer: Option<ViewerSi
     encode_size(pixels, within)
 }
 
-/// A new place waits for the next picture too, which the sender makes at once. The anchor from
-/// before can be hours old. After half a turn of the clock it would look like one still to come.
+/// A pure translation does not change a single pixel. Its previous picture
+/// is already a valid anchor, even if the desktop remains completely idle.
+/// A change of logical size must wait for a newly anchored picture.
 fn relocated_geometry(current: WindowGeometry, rect: WindowRect, viewer: Option<ViewerSize>) -> Option<WindowGeometry> {
     if !rect.valid() || current.rect == rect {
         return None;
@@ -2146,7 +2147,7 @@ fn relocated_geometry(current: WindowGeometry, rect: WindowRect, viewer: Option<
     Some(WindowGeometry {
         revision: current.revision + 1,
         rect,
-        rtp_timestamp: None,
+        rtp_timestamp: if translation { current.rtp_timestamp } else { None },
         width,
         height,
     })
@@ -2680,7 +2681,7 @@ mod tests {
     }
 
     #[test]
-    fn rearranging_a_live_display_retires_the_old_input_until_its_next_picture() {
+    fn rearranging_a_live_display_retires_the_old_input_without_waiting_for_motion() {
         let (mut view, mut input) = fixture();
         let local = DeviceId([1; 32]);
         let rect = WindowRect {
@@ -2698,18 +2699,14 @@ mod tests {
         assert!(input_admitted(&view, 0, local, view.peer, &input));
         for (x, y) in [(0., 956.), (-2560., -80.), (0., -1440.)] {
             let moved = relocated_geometry(view.geometry, WindowRect { x, y, ..rect }, None).unwrap();
-            assert_eq!(moved.rtp_timestamp, None);
+            assert_eq!(moved.rtp_timestamp, view.geometry.rtp_timestamp);
             assert_eq!((moved.width, moved.height), (2560, 1440));
             assert!(geometry_newer(view.geometry, moved));
             assert!(!geometry_newer(moved, view.geometry));
             view.geometry = moved;
+            assert!(!input_admitted(&view, 0, local, view.peer, &input));
             input.geometry_revision = moved.revision;
-            assert!(!input_admitted(&view, 0, local, view.peer, &input));
-            view.geometry.rtp_timestamp = Some(6000);
-            assert!(geometry_newer(moved, view.geometry));
             assert!(input_admitted(&view, 0, local, view.peer, &input));
-            input.geometry_revision -= 1;
-            assert!(!input_admitted(&view, 0, local, view.peer, &input));
             assert_eq!(relocated_geometry(moved, moved.rect, None), None);
         }
         assert!(relocated_geometry(view.geometry, WindowRect { x: f64::NAN, ..rect }, None).is_none());
