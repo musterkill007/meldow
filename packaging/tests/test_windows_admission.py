@@ -98,6 +98,8 @@ class WindowsAdmission(unittest.TestCase):
         cleanup = source.split('#ifdef HAS_DISPLAY_DRIVER', 1)[1].split('#endif', 1)[0]
         self.assertIn('#include "display-driver-cleanup.h"', cleanup)
         self.assertIn('cleanup_driver(install, DISPLAY_DRIVER_CLEANUP', cleanup)
+        shared = source.split('static UINT cleanup_driver(', 1)[1].split('\n}', 1)[0]
+        self.assertIn('if (cleanup::preserve_user_state(maintenance::directory())) return ERROR_SUCCESS;', shared)
 
     def test_microphone_progress_and_ownership_are_shared_only_by_this_installer_and_agent(self):
         identity = json.loads((ROOT / 'packaging/identity.json').read_text())

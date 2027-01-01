@@ -493,6 +493,8 @@ extern "C" __declspec(dllexport) UINT __stdcall CleanupUserData(MSIHANDLE instal
 #include "microphone-cleanup.h"
 #include "EmbeddedPowerShell.h"
 static UINT cleanup_driver(MSIHANDLE install, std::string_view script, const wchar_t* name, const wchar_t* operation) {
+    // After a failed update the earlier version comes back, and needs its drivers.
+    if (cleanup::preserve_user_state(maintenance::directory())) return ERROR_SUCCESS;
     wchar_t system[MAX_PATH]{};
     if (!GetSystemDirectoryW(system, MAX_PATH)) return ERROR_SUCCESS;
     std::wstring executable = std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
