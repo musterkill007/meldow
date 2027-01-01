@@ -6,6 +6,7 @@ use oink_foundation::window_share::WindowInfo;
 
 const CHANNEL: &str = "meldow-phone";
 const MAX_MESSAGE: usize = 8 * 1024;
+const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct PhoneChannel {
     channel: Arc<dyn DataChannel>,
@@ -46,7 +47,7 @@ impl PhoneChannel {
         ensure!(text.len() <= MAX_MESSAGE, "phone message too large");
         tokio::select! {
             _ = self.state.closed() => bail!("phone connection ended"),
-            result = tokio::time::timeout(WRITE_TIMEOUT, self.channel.send_text(text)) => {
+            result = tokio::time::timeout(SEND_TIMEOUT, self.channel.send_text(text)) => {
                 result.context("phone channel write timed out")??;
                 Ok(())
             }
@@ -86,6 +87,9 @@ impl PhoneSender {
         let bind = crate::route::media_bind_address(peer)?;
         let sender = Sender::new(bind, Arc::new(|_| {}), on_error, None).await?;
         let transport = &sender.transport;
+        // A window that stands still is not sent again. If its last picture is
+        // lost, the phone would keep the one before and still be connected.
+        transport.state.starts_over.store(true, Ordering::Relaxed);
         // The default in-band channel is ordered and reliable. Its first
         // incoming message also proves that a static first IDR can be received.
         let channel = PhoneChannel {
@@ -240,6 +244,25 @@ mod tests {
         keyframe.geometry.revision = 2;
         selection.push(&frames, keyframe)?;
         assert!(frames.pop().is_some());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_phone_starts_over_after_an_interruption() -> Result<()> {
+        let peer = SocketAddr::from(([127, 0, 0, 1], 9));
+        let (phone, channel) = PhoneSender::new(peer, Arc::new(|_| {})).await?;
+        let state = Arc::clone(&phone.sender.transport.state);
+        let handler = Handler(Arc::clone(&state));
+        handler
+            .on_connection_state_change(RTCPeerConnectionState::Connected)
+            .await;
+        state.check_open()?;
+        handler
+            .on_connection_state_change(RTCPeerConnectionState::Disconnected)
+            .await;
+        assert!(state.check_open().is_err());
+        assert!(channel.recv().await.is_err());
+        phone.close().await;
         Ok(())
     }
 
