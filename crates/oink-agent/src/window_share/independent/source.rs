@@ -1314,6 +1314,33 @@ impl Owner {
         });
     }
 
+    /// After an interruption, for a window that this computer shares.
+    pub(super) fn renew_picture(&mut self, index: usize) {
+        let app = &mut self.apps.windows[index];
+        let Some(source) = self.apps.source.as_mut() else {
+            return;
+        };
+        let session_id = app.session.view.id.clone();
+        // One that is still on its way to the unseen screen has no picture yet.
+        let Some(group) = source.group_index(&session_id).filter(|_| app.original.is_some()) else {
+            return;
+        };
+        let (group, slot) = (&mut source.groups[group], independent_slot(&session_id).unwrap());
+        let next = WindowGeometry {
+            revision: group.next_revision(slot),
+            ..resume::renewed(app.on_desktop())
+        };
+        if group.sender.resize_slot(slot, next).is_err() {
+            return;
+        }
+        let rect = app.session.view.geometry.rect;
+        app.session.view.geometry = WindowGeometry { rect, ..next };
+        // The viewer has let go of all input. This side may not have noticed the interruption.
+        app.point = None;
+        app.session.input_active = false;
+        self.input(InputCommand::WindowShareRelease { session_id });
+    }
+
     async fn looked(&mut self, look: Look) -> Result<(), Option<String>> {
         let Look {
             display,

@@ -139,6 +139,8 @@ impl Owner {
     }
 
     fn repeat_control(&mut self, index: usize) {
+        #[cfg(any(target_os = "macos", windows))]
+        self.renew_picture(index);
         let app = &self.apps.windows[index];
         let (view, size) = (app.session.view.clone(), app.session.viewer);
         let (visible, focused) = app.visibility.unwrap_or((false, false));

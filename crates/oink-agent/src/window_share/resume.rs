@@ -6,6 +6,16 @@ use super::*;
 /// The connection of the picture gives up after the same time.
 pub(super) const LIMIT: Duration = Duration::from_secs(30);
 
+/// What the viewer shows can be from before the interruption. Its clicks count again on the next
+/// picture, as after a change of the size.
+pub(super) fn renewed(geometry: WindowGeometry) -> WindowGeometry {
+    WindowGeometry {
+        revision: geometry.revision + 1,
+        rtp_timestamp: None,
+        ..geometry
+    }
+}
+
 impl Owner {
     /// To be asked before a lost lane ends the display. False when there is nothing to wait for:
     /// it is not open yet, or the peer is of an earlier version and has closed it already.
@@ -110,6 +120,12 @@ impl Owner {
         session.view.interrupted = false;
         let elapsed_ms = recovery.started.elapsed().as_millis() as u64;
         tracing::info!(elapsed_ms, "extended display goes on");
+        let next = renewed(session.view.geometry);
+        if session.view.direction == WindowDirection::Source
+            && session.sender.as_ref().is_none_or(|sender| sender.resize(next).is_ok())
+        {
+            session.view.geometry = next;
+        }
         let (view, size) = (session.view.clone(), session.viewer);
         if view.direction == WindowDirection::Source {
             // The canvas may have changed meanwhile.

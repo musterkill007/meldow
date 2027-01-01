@@ -392,6 +392,7 @@ fn an_extended_display_goes_on_after_the_connection_was_lost() {
             view.source_display_key = Some(KEY.into());
             let mut geometry = view.geometry;
             geometry.revision += 1;
+            geometry.rtp_timestamp = Some(9);
             geometry.rect.x = -1600.;
             lock(&owner.updates).geometry = Some((view.id.clone(), geometry));
             owner.update_wake.notify_one();
@@ -401,11 +402,15 @@ fn an_extended_display_goes_on_after_the_connection_was_lost() {
         assert_eq!(share.waits(), [true; 2]);
 
         share.network(true);
+        // The viewer still has the picture from before, which no longer counts.
+        let renewed = resume::renewed(moved);
+        assert_eq!((renewed.revision, renewed.rtp_timestamp), (moved.revision + 1, None));
         until("the viewer knows the new place and the key", || {
             let shown = &sessions(&right)[0];
-            shown.geometry == moved && shown.source_display_key.as_deref() == Some(KEY) && share.goes_on()
+            shown.geometry == renewed && shown.source_display_key.as_deref() == Some(KEY) && share.goes_on()
         })
         .await;
+        assert_eq!(sessions(&left)[0].geometry, renewed);
         share.knows(false, size).await;
         share.covers(true).await;
         share.end(End::Giver).await;
