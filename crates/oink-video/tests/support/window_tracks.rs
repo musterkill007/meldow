@@ -144,9 +144,15 @@ async fn four_windows_join_out_of_order_and_recover_without_renegotiating() -> R
     new.update_anchor(anchor);
     ensure!(next(&mut replacement, "replacement IDR").await?.rtp_timestamp == anchor);
     ensure!(packets.try_recv().is_err());
-    let (source, _, remaining) = &mut windows[0];
+    let (source, track, remaining) = &mut windows[0];
     sender.push_encoded(*source, frame(&fixture[2], 100))?;
-    ensure!(!next(remaining, "uninterrupted sibling").await?.keyframe);
+    let last = next(remaining, "uninterrupted sibling").await?;
+    ensure!(!last.keyframe);
+    // The picture of a later anchor has got lost, and its window stands still.
+    let requests = || sender.counters(*source).map_or(0, |c| c.keyframe_requests);
+    let before = requests();
+    track.update_anchor(last.rtp_timestamp.wrapping_add(90_000));
+    until(|| requests() > before + 1, "repeated PLI for a lost picture").await?;
     drop(windows);
     drop(new);
     receiver.close().await;

@@ -60,7 +60,7 @@ impl WindowReceiver {
             binding.owner = Some(Owner {
                 token: Arc::clone(&token),
                 anchor: first_rtp_timestamp,
-                playing: false,
+                passed: None,
                 overloaded: false,
                 hidden: false,
                 on_frame,
@@ -95,13 +95,15 @@ impl std::fmt::Debug for WindowTrack {
 }
 
 impl WindowTrack {
-    /// Only the first anchor opens the gate. Later revisions are handled by
-    /// the viewer as regular geometry changes, not as a change of occupant.
+    /// The first anchor opens the gate. Later ones belong to regular geometry
+    /// changes: pictures go on meanwhile, but the one from the anchor on is asked
+    /// for until it is here. The loss of its end shows only in a later packet, and
+    /// a still window sends none.
     pub fn update_anchor(&self, timestamp: u32) {
         let mut binding = lock(self.slot.target.binding());
         if let Some(owner) = binding.owner.as_mut()
             && Arc::ptr_eq(&owner.token, &self.token)
-            && owner.anchor.is_none()
+            && owner.anchor != Some(timestamp)
         {
             owner.anchor = Some(timestamp);
             self.slot.changed.notify_one();
@@ -229,7 +231,8 @@ impl Target {
 struct Owner {
     token: Arc<()>,
     anchor: Option<u32>,
-    playing: bool,
+    /// The last picture that was passed on.
+    passed: Option<u32>,
     overloaded: bool,
     hidden: bool,
     on_frame: FrameCallback,
@@ -266,23 +269,17 @@ impl Binding {
             return (Delivery::Idle, None);
         };
         self.pending = None;
-        let Some(frame) = frame else {
-            return (
-                if owner.playing {
-                    Delivery::Playing
-                } else {
-                    Delivery::Waiting
-                },
-                None,
-            );
-        };
-        if !owner.playing {
-            if !frame.keyframe || frame.rtp_timestamp.wrapping_sub(anchor) >= 0x8000_0000 {
-                return (Delivery::Waiting, None);
-            }
-            owner.playing = true;
+        let current = |timestamp: u32| timestamp.wrapping_sub(anchor) < 0x8000_0000;
+        let frame = frame.filter(|f| owner.passed.is_some() || (f.keyframe && current(f.rtp_timestamp)));
+        if let Some(frame) = &frame {
+            owner.passed = Some(frame.rtp_timestamp);
         }
-        (Delivery::Playing, Some((Arc::clone(&owner.on_frame), frame)))
+        let delivery = if owner.passed.is_some_and(current) {
+            Delivery::Playing
+        } else {
+            Delivery::Waiting
+        };
+        (delivery, frame.map(|frame| (Arc::clone(&owner.on_frame), frame)))
     }
 }
 
@@ -373,7 +370,7 @@ mod tests {
         Owner {
             token: Arc::new(()),
             anchor,
-            playing: false,
+            passed: None,
             overloaded: false,
             hidden: false,
             on_frame: Arc::new(|_| {}),
@@ -474,6 +471,36 @@ mod tests {
         assert_eq!(binding.update(None).0, Delivery::Waiting);
         assert!(binding.update(Some(received(202, false))).1.is_none());
         assert!(binding.update(Some(received(203, true))).1.is_some());
+    }
+
+    #[test]
+    fn the_picture_of_a_later_anchor_is_awaited_while_earlier_ones_pass() {
+        let first = owner(Some(100));
+        let token = Arc::clone(&first.token);
+        let slot = Arc::new(Slot::new(Target::Window {
+            ssrc: 1,
+            binding: Mutex::new(Binding {
+                owner: Some(first),
+                ..Default::default()
+            }),
+        }));
+        let track = WindowTrack {
+            slot: Arc::clone(&slot),
+            token,
+        };
+        let passes = |frame| lock(slot.target.binding()).update(Some(frame)).1.is_some();
+        assert!(passes(received(100, true)));
+        assert_eq!(slot.target.update(None), Delivery::Playing);
+        track.update_anchor(200);
+        assert_eq!(slot.target.update(None), Delivery::Waiting);
+        assert!(passes(received(150, false)));
+        assert_eq!(slot.target.update(None), Delivery::Waiting);
+        assert!(passes(received(200, true)));
+        assert_eq!(slot.target.update(None), Delivery::Playing);
+        // The picture can be faster than the message that names it.
+        assert!(passes(received(300, true)));
+        track.update_anchor(300);
+        assert_eq!(slot.target.update(None), Delivery::Playing);
     }
 
     #[test]
