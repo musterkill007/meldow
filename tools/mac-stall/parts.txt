@@ -1,0 +1,2 @@
+darwin session stall
+win32 nothing

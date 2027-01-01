@@ -3,3 +3,9 @@
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"
 # Keep native dependencies compatible with the macOS 14.2 API baseline.
 MACOSX_DEPLOYMENT_TARGET = "14.2"
+
+# Throwaway: without this the encryption of the packets alone keeps a processor busy.
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev.package.oink-video]
+opt-level = 2
