@@ -16,6 +16,7 @@ use rtc::peer_connection::configuration::interceptor_registry::register_default_
 use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MediaEngine};
 use rtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest;
 use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
+use rtc::rtcp::receiver_report::ReceiverReport;
 use rtc::rtp_transceiver::rtp_sender::{
     RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters,
     RTCRtpHeaderExtensionCapability, RtpCodecKind,
@@ -55,6 +56,9 @@ const MAX_ACCESS_UNIT_BYTES: usize = 4 * 1024 * 1024;
 /// So many packets may leave without a report of the receiver, which comes every second. When more
 /// than 32767 in a row are lost it loses count and can never decrypt the stream again.
 const UNREPORTED_PACKETS: u64 = 24 * 1024;
+/// A last packet that no report has by then leaves again. Reports come every second, those of a
+/// browser up to half a second later.
+const LAST_PACKET_RETRY: Duration = Duration::from_millis(1500);
 const SIGNAL_TIMEOUT: Duration = Duration::from_secs(10);
 /// While the network stands still the socket may take nothing. The connection itself gives up earlier.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -579,7 +583,7 @@ impl Transport {
         let registry = registry.with(
             Slot::from(500),
             WireObserver {
-                streams: streams.iter().map(|s| (s.ssrc, Arc::clone(&s.frames))).collect(),
+                streams: streams.iter().map(|s| WireTrack::new(s.ssrc, &s.frames)).collect(),
                 read: VecDeque::new(),
                 write: VecDeque::new(),
                 #[cfg(feature = "test-support")]
@@ -821,11 +825,37 @@ impl EncodedInput {
 /// Count actual media and repairs after the NACK responder. Tests can
 /// simulate wire loss here without deleting the cached originals.
 struct WireObserver {
-    streams: Vec<(u32, Arc<FrameQueue>)>,
+    streams: Vec<WireTrack>,
     read: VecDeque<TaggedPacket>,
     write: VecDeque<TaggedPacket>,
     #[cfg(feature = "test-support")]
     remaining: Arc<AtomicU64>,
+}
+
+struct WireTrack {
+    ssrc: u32,
+    frames: Arc<FrameQueue>,
+    /// The last packet and when it left, until a report has it. A still window sends nothing later
+    /// that could show its viewer a loss, so this one leaves again and again. Once it is there, the
+    /// viewer asks for what is missing before it.
+    last: Option<(Instant, rtc::rtp::Packet)>,
+}
+
+impl WireTrack {
+    fn new(ssrc: u32, frames: &Arc<FrameQueue>) -> Self {
+        let (frames, last) = (Arc::clone(frames), None);
+        Self { ssrc, frames, last }
+    }
+
+    fn reported(&mut self, report: &ReceiverReport) {
+        let Some((_, last)) = &self.last else { return };
+        // The upper half of the number counts how often the lower one has begun again.
+        let here = |sequence: u32| sequence as u16 == last.header.sequence_number;
+        let mut blocks = report.reports.iter();
+        if blocks.any(|block| block.ssrc == self.ssrc && here(block.last_sequence_number)) {
+            self.last = None;
+        }
+    }
 }
 
 impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
@@ -841,7 +871,7 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
         let bps = self
             .streams
             .iter()
-            .map(|(_, frames)| frames.pacing_update.swap(0, Ordering::AcqRel))
+            .map(|track| track.frames.pacing_update.swap(0, Ordering::AcqRel))
             .max()
             .unwrap_or_default();
         if bps != 0 {
@@ -850,10 +880,14 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
             });
         }
         // Every report counts, but only a request for a keyframe gets as far as the track.
-        if matches!(packet.message.packet, Packet::Rtcp(_)) {
-            for (_, frames) in &self.streams {
-                let sent = frames.packets.load(Ordering::Relaxed);
-                frames.reported.store(sent, Ordering::Relaxed);
+        if let Packet::Rtcp(packets) = &packet.message.packet {
+            for track in &mut self.streams {
+                let sent = track.frames.packets.load(Ordering::Relaxed);
+                track.frames.reported.store(sent, Ordering::Relaxed);
+                let reports = packets
+                    .iter()
+                    .filter_map(|packet| packet.as_any().downcast_ref::<ReceiverReport>());
+                reports.for_each(|report| track.reported(report));
             }
         }
         self.read.push_back(packet);
@@ -866,18 +900,16 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
 
     fn handle_write(&mut self, packet: TaggedPacket) -> std::result::Result<(), Self::Error> {
         if let Packet::Rtp(rtp) = &packet.message.packet
-            && let Some((_, frames)) = self.streams.iter().find(|(ssrc, _)| *ssrc == rtp.header.ssrc)
+            && let Some(track) = self.streams.iter_mut().find(|track| track.ssrc == rtp.header.ssrc)
         {
-            frames.packets.fetch_add(1, Ordering::Relaxed);
+            track.frames.packets.fetch_add(1, Ordering::Relaxed);
             if packet.message.has(&Attribute::Retransmission) {
-                frames.repairs.fetch_add(1, Ordering::Relaxed);
+                track.frames.repairs.fetch_add(1, Ordering::Relaxed);
+            } else {
+                track.last = Some((packet.now, rtp.clone()));
             }
             #[cfg(feature = "test-support")]
-            if self
-                .remaining
-                .try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1))
-                .is_ok()
-            {
+            if lost(&self.remaining) {
                 return Ok(());
             }
         }
@@ -888,6 +920,44 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
     fn poll_write(&mut self) -> Option<Self::Wout> {
         self.write.pop_front()
     }
+
+    fn handle_timeout(&mut self, now: Instant) -> std::result::Result<(), Self::Error> {
+        for track in &mut self.streams {
+            let Some((left, packet)) = &mut track.last else {
+                continue;
+            };
+            if now < *left + LAST_PACKET_RETRY {
+                continue;
+            }
+            if !track.frames.goes_on() {
+                track.last = None;
+                continue;
+            }
+            *left = now;
+            #[cfg(feature = "test-support")]
+            if lost(&self.remaining) {
+                continue;
+            }
+            self.write.push_back(TaggedPacket {
+                now,
+                transport: Default::default(),
+                message: Packet::Rtp(packet.clone()).into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn poll_timeout(&mut self) -> Option<Instant> {
+        let last = self.streams.iter().filter_map(|track| track.last.as_ref());
+        last.map(|(left, _)| *left + LAST_PACKET_RETRY).min()
+    }
+}
+
+#[cfg(feature = "test-support")]
+fn lost(remaining: &AtomicU64) -> bool {
+    remaining
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1))
+        .is_ok()
 }
 
 impl Interceptor for WireObserver {
@@ -1595,6 +1665,13 @@ impl FrameQueue {
 
     fn pop(&self) -> Option<QueuedFrame> {
         lock(&self.state).frames.pop_front()
+    }
+
+    /// Whether the pictures that have left still count. A window that is hidden or has ended gives
+    /// them up, and begins again with a whole one.
+    fn goes_on(&self) -> bool {
+        let state = lock(&self.state);
+        state.chain == Chain::Ready && !state.closed
     }
 
     /// How many packets have left since the receiver was last heard.
@@ -2559,25 +2636,99 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_report_counts_even_if_it_asks_for_nothing() {
-        let frames = Arc::new(FrameQueue::default());
-        frames.packets.store(UNREPORTED_PACKETS, Ordering::Relaxed);
-        let mut wire = WireObserver {
-            streams: vec![(1, Arc::clone(&frames))],
+    fn wire(tracks: &[(u32, &Arc<FrameQueue>)]) -> WireObserver {
+        WireObserver {
+            streams: tracks
+                .iter()
+                .map(|(ssrc, frames)| WireTrack::new(*ssrc, frames))
+                .collect(),
             read: VecDeque::new(),
             write: VecDeque::new(),
             #[cfg(feature = "test-support")]
             remaining: Arc::default(),
-        };
-        let report = rtc::rtcp::receiver_report::ReceiverReport::default();
-        let packet = TaggedPacket {
-            now: Instant::now(),
+        }
+    }
+
+    fn tagged(now: Instant, packet: Packet) -> TaggedPacket {
+        TaggedPacket {
+            now,
             transport: Default::default(),
-            message: Packet::Rtcp(vec![Box::new(report)]).into(),
-        };
-        wire.handle_read(packet).unwrap();
+            message: packet.into(),
+        }
+    }
+
+    #[test]
+    fn a_report_counts_even_if_it_asks_for_nothing() {
+        let frames = Arc::new(FrameQueue::default());
+        frames.packets.store(UNREPORTED_PACKETS, Ordering::Relaxed);
+        let mut wire = wire(&[(1, &frames)]);
+        let report = Packet::Rtcp(vec![Box::new(ReceiverReport::default())]);
+        wire.handle_read(tagged(Instant::now(), report)).unwrap();
         assert_eq!(frames.unreported(), 0);
+    }
+
+    #[test]
+    fn a_last_packet_leaves_again_until_a_report_has_it() {
+        let frames = [Arc::new(FrameQueue::default()), Arc::new(FrameQueue::default())];
+        frames.iter().for_each(|frames| frames.push(frame(true)).unwrap());
+        let mut wire = wire(&[(1, &frames[0]), (2, &frames[1])]);
+        let began = Instant::now();
+        let after = |ms| began + Duration::from_millis(ms);
+        let report = |ssrc, last_sequence_number| {
+            let block = rtc::rtcp::reception_report::ReceptionReport {
+                ssrc,
+                last_sequence_number,
+                ..Default::default()
+            };
+            let reports = vec![block];
+            Packet::Rtcp(vec![Box::new(ReceiverReport {
+                reports,
+                ..Default::default()
+            })])
+        };
+        let written = |wire: &mut WireObserver| -> Vec<(u32, u16)> {
+            std::iter::from_fn(|| wire.poll_write())
+                .map(|packet| match packet.message.packet {
+                    Packet::Rtp(rtp) => (rtp.header.ssrc, rtp.header.sequence_number),
+                    other => panic!("{other:?}"),
+                })
+                .collect()
+        };
+        let leaves = |wire: &mut WireObserver, ms, ssrc, sequence| {
+            let mut packet = rtc::rtp::Packet::default();
+            (packet.header.ssrc, packet.header.sequence_number) = (ssrc, sequence);
+            wire.handle_write(tagged(after(ms), Packet::Rtp(packet))).unwrap();
+            assert_eq!(written(wire), [(ssrc, sequence)]);
+        };
+        assert_eq!(wire.poll_timeout(), None);
+        leaves(&mut wire, 0, 1, 6);
+        leaves(&mut wire, 10, 1, 7);
+        leaves(&mut wire, 100, 2, 7);
+        // Each stream has its own time, and an older packet or that of another stream is no answer.
+        assert_eq!(wire.poll_timeout(), Some(after(1510)));
+        wire.handle_timeout(after(1509)).unwrap();
+        assert!(written(&mut wire).is_empty());
+        wire.handle_read(tagged(after(1510), report(1, 6))).unwrap();
+        wire.handle_timeout(after(1510)).unwrap();
+        assert_eq!(written(&mut wire), [(1, 7)]);
+        assert_eq!(wire.poll_timeout(), Some(after(1600)));
+        wire.handle_timeout(after(3010)).unwrap();
+        assert_eq!(written(&mut wire), [(1, 7), (2, 7)]);
+        wire.handle_read(tagged(after(3020), report(1, 0x3_0007))).unwrap();
+        wire.handle_timeout(after(4510)).unwrap();
+        assert_eq!(written(&mut wire), [(2, 7)]);
+        wire.handle_read(tagged(after(4520), report(2, 7))).unwrap();
+        assert_eq!(wire.poll_timeout(), None);
+        // A hidden or ended window sends nothing, and an older picture is over once it is there again.
+        let given_up: [fn(&FrameQueue); 3] = [FrameQueue::recover, FrameQueue::restart, FrameQueue::close];
+        for (sequence, give_up) in (8..).zip(given_up) {
+            leaves(&mut wire, 5000, 1, sequence);
+            give_up(&frames[0]);
+            wire.handle_timeout(after(6500)).unwrap();
+            assert!(written(&mut wire).is_empty());
+            assert_eq!(wire.poll_timeout(), None);
+            frames[0].push(frame(true)).unwrap();
+        }
     }
 
     #[tokio::test]

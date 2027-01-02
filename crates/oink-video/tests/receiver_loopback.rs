@@ -329,6 +329,50 @@ async fn picture_and_cursor_go_on_after_the_network_has_stood_still() -> Result<
     link.close().await
 }
 
+/// A window shows one more picture while the network stands still, and then nothing moves. No later
+/// packet tells the receiver of its loss.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_last_picture_comes_once_the_network_is_back() -> Result<()> {
+    let still = Arc::new(AtomicBool::new(false));
+    let link = connect_with_cursor(None, None, Some(Arc::clone(&still))).await?;
+    let frames = fixture_frames();
+    link.play(&frames, Duration::from_secs(5), |link| link.count() >= 30)
+        .await;
+    link.settled(30).await?;
+    let (count, before) = (link.count(), link.sender.counters());
+
+    still.store(true, Ordering::Relaxed);
+    let pushed = link.pushed.load(Ordering::Relaxed);
+    let last = |link: &Link| link.pushed.load(Ordering::Relaxed) > pushed;
+    link.play(&frames, Duration::from_secs(1), last).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let sent = link.sender.counters();
+    ensure!(
+        sent.sent == before.sent + 1 && link.count() == count,
+        "the picture did not get lost: {sent:?}"
+    );
+
+    still.store(false, Ordering::Relaxed);
+    let back = Instant::now();
+    while link.count() == count {
+        let sent = link.sender.counters();
+        ensure!(back.elapsed() < Duration::from_secs(3), "the picture is lost: {sent:?}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    eprintln!("the last picture came after {:?}", back.elapsed());
+    let shown = link.received.lock().unwrap().last().cloned();
+    ensure!(
+        picture_units(&shown.context("no picture")?.data) == picture_units(&frames[pushed % frames.len()]),
+        "another picture came"
+    );
+    let sent = link.sender.counters();
+    ensure!(
+        sent.sent == before.sent + 1 && sent.keyframe_requests == before.keyframe_requests,
+        "it took a new picture: {sent:?}"
+    );
+    link.close().await
+}
+
 impl Link {
     /// Sends the looping fixture at 60 fps until `done` or the deadline, and
     /// returns when each frame of this call was handed to the sender.
@@ -352,6 +396,23 @@ impl Link {
             sent.push(now);
         }
         sent
+    }
+
+    /// Waits until all that was pushed has arrived, `least` pictures or more.
+    async fn settled(&self, least: u64) -> Result<()> {
+        let arrived = || {
+            let (sent, received) = (self.sender.counters(), self.receiver.counters().assembly.frames);
+            received >= least
+                && received == sent.sent
+                && sent.sent + sent.skipped == self.pushed.load(Ordering::Relaxed) as u64
+        };
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !arrived() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .context("warm-up frames did not arrive")
     }
 
     fn count(&self) -> usize {
@@ -520,21 +581,8 @@ async fn a_burst_beyond_the_default_srtp_window_is_repaired_in_place() -> Result
     link.play(&frames, Duration::from_secs(4), |link| link.count() >= 5)
         .await;
     // Let the final warm-up picture leave the wire before arming the loss.
-    let before = tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            let sent = link.sender.counters();
-            let received = link.receiver.counters();
-            if received.assembly.frames >= 5
-                && received.assembly.frames == sent.sent
-                && sent.sent + sent.skipped == link.pushed.load(Ordering::Relaxed) as u64
-            {
-                break received;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .context("warm-up frames did not arrive")?;
+    link.settled(5).await?;
+    let before = link.receiver.counters();
 
     // One small user_data_unregistered SEI NAL per RTP packet. The first
     // surviving packet is already 80 ahead of the first loss, independent of
