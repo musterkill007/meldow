@@ -17,6 +17,8 @@ const UNAVAILABLE: &str = "independent_unavailable: the window is no longer avai
 const LIMIT: &str = "independent_limit: return a window before sending another";
 const CONNECTING: &str = "independent_connecting: waiting for the first window";
 const WATCH: Duration = Duration::from_millis(250);
+/// After so many looks in a row without the unseen screen it is gone.
+const MISSING: u8 = 3;
 /// How often the unseen screen is searched for windows that nobody has sent there.
 const LOOK: Duration = Duration::from_secs(1);
 /// How long after a key or a button a menu or a sheet may still open over its window.
@@ -100,6 +102,8 @@ pub(super) struct Source {
     /// The displays of this computer around whose far corner the unseen screen was placed.
     monitors: Vec<DisplayInfo>,
     watch: Instant,
+    /// How many looks in a row did not find the unseen screen.
+    missing: u8,
     /// When to look for new windows of the shared applications.
     look_at: Instant,
     /// Windows that the viewer does not show and that could not leave the unseen screen.
@@ -280,6 +284,7 @@ impl Source {
             groups: Vec::new(),
             monitors: Vec::new(),
             watch: Instant::now(),
+            missing: 0,
             look_at: Instant::now(),
             stuck: Vec::new(),
             look: None,
@@ -1116,16 +1121,28 @@ impl Owner {
                 })
                 .await;
             }
-            let (dedicated, bounds) = {
+            let (bound, dedicated, bounds) = {
                 let screen = lock(screen);
                 (
-                    screen.verify_binding().is_ok() && capture::is_extended_display(screen.display_id()),
+                    screen.verify_binding().is_ok(),
+                    capture::is_extended_display(screen.display_id()),
                     screen.bounds(),
                 )
             };
-            if !dedicated || !request::recording::allowed() {
+            // A system that is busy for some seconds answers too late, and that is no answer.
+            source.missing = if bound && dedicated { 0 } else { source.missing + 1 };
+            if source.missing == MISSING || !request::recording::allowed() {
                 self.close_side(WindowDirection::Source, Some(screen::IDENTITY_LOST.into()), true)
                     .await;
+                return;
+            }
+            if source.missing > 0 {
+                tracing::warn!(
+                    bound,
+                    dedicated,
+                    looks = source.missing,
+                    "the unseen screen was not found"
+                );
                 return;
             }
             if let Ok(rect) = bounds
