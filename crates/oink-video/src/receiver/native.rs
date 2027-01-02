@@ -613,7 +613,7 @@ async fn read_track(state: &State, slot: &Slot, track: Arc<dyn TrackRemote>, med
         let keyframe_due = (!slot.target.hidden()
             && (delivery == Delivery::Waiting || (delivery == Delivery::Playing && assembler.waiting_for_keyframe())))
         .then(|| asked_at.map_or(started + FIRST_KEYFRAME_GRACE, |asked| asked + KEYFRAME_RETRY));
-        // The loss of a picture's end shows only in a later packet, and a still window sends none.
+        // A later anchor was told, but nothing comes any more: its picture is lost.
         let quiet = (slot.target.behind() && !assembler.waiting_for_keyframe()).then(|| heard + KEYFRAME_RETRY);
         let wake = assembler.deadline().into_iter().chain(keyframe_due).chain(quiet).min();
         let mut outputs = tokio::select! {

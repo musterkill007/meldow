@@ -87,8 +87,8 @@ impl PhoneSender {
         let bind = crate::route::media_bind_address(peer)?;
         let sender = Sender::new(bind, Arc::new(|_| {}), on_error, None).await?;
         let transport = &sender.transport;
-        // A window that stands still is not sent again. If its last picture is
-        // lost, the phone would keep the one before and still be connected.
+        // An interruption ends the connection of a phone. Its page makes a new
+        // one, which begins with a picture of now.
         transport.state.starts_over.store(true, Ordering::Relaxed);
         // The default in-band channel is ordered and reliable. Its first
         // incoming message also proves that a static first IDR can be received.

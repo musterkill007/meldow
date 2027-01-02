@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "Meldow Test 0.4.26 已可下载。点「下载更新」，完成后点「重启升级」。Mac 和 Windows 请更新到相同版本。\n台前调度：Mac 上几个不同程序的窗口送到 Windows 后，会同时更新画面，不再只有最后点过的那个在动。\nMac 很忙、卡住几秒的时候，送过去的窗口不再一起回到 Mac。\n最后一个窗口回家时，外接屏上的其他窗口留在原位。",
-    "en": "Meldow Test 0.4.26 is available. Choose Download update, then Restart to update. Use the same Test version on both computers.\nStage Manager: windows of several Mac programs on the PC all go on moving, not only the one that was clicked last.\nA Mac that is busy for some seconds no longer takes all shared windows back.\nWhen the last window goes home, the other windows on an external monitor stay where they are."
+    "zh-Hans": "Meldow Test 0.4.26 已可下载。点「下载更新」，完成后点「重启升级」。Mac 和 Windows 请更新到相同版本。\n台前调度：Mac 上几个不同程序的窗口送到 Windows 后，会同时更新画面，不再只有最后点过的那个在动。\nMac 很忙、卡住几秒的时候，送过去的窗口不再一起回到 Mac。\n最后一个窗口回家时，外接屏上的其他窗口留在原位。\n送到手机或另一台电脑的窗口，最后一次变化如果在断网的几秒里丢了，网络恢复后会自动补上，不再停在旧画面。",
+    "en": "Meldow Test 0.4.26 is available. Choose Download update, then Restart to update. Use the same Test version on both computers.\nStage Manager: windows of several Mac programs on the PC all go on moving, not only the one that was clicked last.\nA Mac that is busy for some seconds no longer takes all shared windows back.\nWhen the last window goes home, the other windows on an external monitor stay where they are.\nA change of a still window that got lost while the network stood still for some seconds is shown once the network is back, on a phone as well."
   }
 }
