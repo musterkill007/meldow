@@ -2,7 +2,7 @@
   "channel": "stable",
   "severity": "normal",
   "notes": {
-    "zh-Hans": "Meldow Test 0.4.25 已可下载。点「下载更新」，完成后点「重启升级」。Mac 和 Windows 请更新到相同版本。\n独立窗口：点一下画面，键盘就一直归它，直到你点了别的地方。窗口的上半部分能点了，全屏时也不会被标题栏遮住。\n扩展屏：网络卡几秒不再断开，恢复后会自动接上。可以选择把它放在哪台显示器上。\n鼠标：能顺利移进、移出扩展屏，画面里也不会一直留着一个不动的鼠标。",
-    "en": "Meldow Test 0.4.25 is available. Choose Download update, then Restart to update. Use the same Test version on both computers.\nSingle windows: after one click on the picture the keyboard stays with it until you click elsewhere. The upper half of a window takes clicks again, and the title bar no longer covers it in full screen.\nExtended display: a network stall of a few seconds no longer ends it. It continues by itself, and you can choose the monitor that shows it.\nPointer: it moves in and out of the extended display without getting stuck, and no still pointer stays behind in the picture."
+    "zh-Hans": "Meldow Test 0.4.26 已可下载。点「下载更新」，完成后点「重启升级」。Mac 和 Windows 请更新到相同版本。\n台前调度：Mac 上几个不同程序的窗口送到 Windows 后，会同时更新画面，不再只有最后点过的那个在动。\nMac 很忙、卡住几秒的时候，送过去的窗口不再一起回到 Mac。\n最后一个窗口回家时，外接屏上的其他窗口留在原位。",
+    "en": "Meldow Test 0.4.26 is available. Choose Download update, then Restart to update. Use the same Test version on both computers.\nStage Manager: windows of several Mac programs on the PC all go on moving, not only the one that was clicked last.\nA Mac that is busy for some seconds no longer takes all shared windows back.\nWhen the last window goes home, the other windows on an external monitor stay where they are."
   }
 }
