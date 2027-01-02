@@ -185,6 +185,7 @@ mod platform {
         fn oink_window_unminimize(window: u32, expected_pid: i32);
         fn oink_leave_full_screen(x: f64, y: f64, width: f64, height: f64) -> bool;
         fn oink_windows_on(x: f64, y: f64, width: f64, height: f64) -> *mut c_char;
+        fn oink_windows_onto_stage(windows: *const u32, count: u32) -> u32;
         fn oink_window_stands_alone(window: u32, expected_pid: i32) -> bool;
         fn oink_window_takes(window: u32, expected_pid: i32, x: f64, y: f64) -> bool;
         fn oink_window_ensure_focus(window: u32, expected_pid: i32, x: f64, y: f64, width: f64, height: f64) -> bool;
@@ -709,6 +710,13 @@ mod platform {
         unsafe { oink_leave_full_screen(display.x, display.y, display.width, display.height) }
     }
 
+    /// Under Stage Manager only the windows of one application are shown on a display. Puts those of
+    /// `windows` that stand at its side beside them, and returns how many there were.
+    pub fn onto_stage(windows: &[u32]) -> u32 {
+        // SAFETY: Pointer and length describe one live slice of plain values.
+        unsafe { oink_windows_onto_stage(windows.as_ptr(), windows.len() as u32) }
+    }
+
     /// An application window on `display` that is `wanted`. Only of those the program is asked.
     pub fn window_on(display: WindowRect, wanted: impl Fn(&WindowInfo) -> bool) -> Option<WindowInfo> {
         // SAFETY: Plain values go in. The result is either null or a native-owned string transferred once.
@@ -1184,7 +1192,7 @@ pub use platform::observed_window as phone_window;
 pub use platform::{
     CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus, gather_dialog,
     is_extended_display, leave_full_screen, left_drag_point, monitors, move_window_to_display, observed_window,
-    park_window, resize_window, restore_window, screenshot, shown_window, standing_windows, start_display,
+    onto_stage, park_window, resize_window, restore_window, screenshot, shown_window, standing_windows, start_display,
     start_window, unminimize_window, window_at_point, window_focused, window_geometry, window_info, window_on,
     window_scale, window_takes, windows,
 };
@@ -1197,9 +1205,9 @@ mod platform;
 #[cfg(windows)]
 pub use platform::{
     CaptureSession, VirtualDisplay, absence, application_icon_png, display_key, ensure_window_focus, gather_dialog,
-    is_extended_display, leave_full_screen, left_drag_point, move_window_to_display, observed_window, park_window,
-    resize_window, restore_window, shown_window, start_display, start_window, unminimize_window, window_at_point,
-    window_geometry, window_info, window_on, window_scale, window_takes, windows,
+    is_extended_display, leave_full_screen, left_drag_point, move_window_to_display, observed_window, onto_stage,
+    park_window, resize_window, restore_window, shown_window, start_display, start_window, unminimize_window,
+    window_at_point, window_geometry, window_info, window_on, window_scale, window_takes, windows,
 };
 #[cfg(windows)]
 pub(crate) use platform::{CursorSampler, start_sender_display, start_window_only};

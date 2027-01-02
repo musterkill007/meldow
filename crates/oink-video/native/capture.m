@@ -453,6 +453,37 @@ static BOOL ax_activate(AXUIElementRef app, AXUIElementRef window) {
     return ax_is_focused(app, window) || ax_raise(app, window);
 }
 
+static NSArray *ax_children(id element) {
+    CFTypeRef value = NULL;
+    AXUIElementCopyAttributeValue((__bridge AXUIElementRef)element, kAXChildrenAttribute, &value);
+    id children = CFBridgingRelease(value);
+    return [children isKindOfClass:NSArray.class] ? children : @[];
+}
+
+// Under Stage Manager a display shows the windows of one application. Those of the others stand
+// at its side, where they draw nothing more, and their pictures stand still. The system's own
+// action puts each of `windows` that stands there beside the shown ones. Returns how many.
+uint32_t oink_windows_onto_stage(const uint32_t *windows, uint32_t count) {
+    @autoreleasepool {
+        NSRunningApplication *manager =
+            [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.WindowManager"].firstObject;
+        if (!manager || !AXIsProcessTrusted()) return 0;
+        id app = CFBridgingRelease(copy_ax_application(manager.processIdentifier));
+        uint32_t moved = 0;
+        for (id display in ax_children(app)) for (id side in ax_children(display)) for (id thumbnail in ax_children(side)) {
+            CFTypeRef value = NULL;
+            AXUIElementCopyAttributeValue((__bridge AXUIElementRef)thumbnail, CFSTR("AXWindowsIDs"), &value);
+            id shown = CFBridgingRelease(value);
+            BOOL wanted = NO;
+            for (uint32_t i = 0; i < count && !wanted && [shown isKindOfClass:NSArray.class]; i++)
+                wanted = [shown containsObject:@(windows[i])];
+            if (wanted && AXUIElementPerformAction((__bridge AXUIElementRef)thumbnail, CFSTR("AXAddToStage")) == kAXErrorSuccess)
+                moved++;
+        }
+        return moved;
+    }
+}
+
 static BOOL rect_inside(CGRect inner, CGRect outer) {
     return CGRectContainsRect(CGRectInset(outer, -1, -1), inner);
 }

@@ -825,7 +825,15 @@ impl Owner {
             height: monitor.bounds.h,
         });
         let monitors: Vec<_> = monitors.collect();
+        let shown: Vec<_> = self
+            .apps
+            .windows
+            .iter()
+            .map(|app| app.session.view.source_window.id)
+            .collect();
         let found = tokio::task::spawn_blocking(move || {
+            // The viewer shows them all at once.
+            capture::onto_stage(&shown);
             let window = capture::window_on(display, |window| home_beside(window, &known, &monitors).is_some())?;
             let (home, shared) = home_beside(&window, &known, &monitors)?;
             Some((window, home, shared))
