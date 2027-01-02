@@ -1,0 +1,105 @@
+diff --git a/crates/oink-video/native/capture.m b/crates/oink-video/native/capture.m
+index 4225c39c..b5c7ff32 100644
+--- a/crates/oink-video/native/capture.m
++++ b/crates/oink-video/native/capture.m
+@@ -1745,7 +1745,7 @@ static BOOL same_window_picture(CVPixelBufferRef current, CVPixelBufferRef previ
+     OinkSkipSample,
+     OinkClearPicture,
+     OinkHoldWindow,
+-    OinkCacheWindow,
++    OinkCachePicture,
+     OinkUsePicture,
+ };
+ 
+@@ -1762,8 +1762,7 @@ uint32_t oink_video_sample_action(int32_t status, bool window, bool configuring,
+         case SCFrameStatusStarted:
+         case SCFrameStatusComplete:
+             if (window && emptyContent) return OinkHoldWindow;
+-            if (configuring) return window ? OinkCacheWindow : OinkSkipSample;
+-            return OinkUsePicture;
++            return configuring ? OinkCachePicture : OinkUsePicture;
+         default:
+             return OinkSkipSample;
+     }
+@@ -1995,9 +1994,10 @@ - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sampl
+     self.fresh = YES;
+     self.waited = NO;
+     atomic_fetch_add(&screenFrames, 1);
+-    // A static window's only new-size frame may precede the configuration
+-    // completion. Keep it, but publish nothing until the update succeeds.
+-    if (action == OinkCacheWindow || atomic_load(&switching)) return;
++    // The only new frame of a static window or screen may precede the
++    // configuration completion. Keep it, but publish nothing until the
++    // update succeeds.
++    if (action == OinkCachePicture || atomic_load(&switching)) return;
+     // Encode now: waiting for the next timer tick would add up to one frame of
+     // latency and, with two independent 60 Hz clocks, duplicate or skip frames.
+     [self encodeLatest];
+@@ -2010,7 +2010,7 @@ - (void)scheduleTimer:(uint32_t)fps {
+     dispatch_source_set_timer(self.timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / fps, leeway);
+ }
+ // Configuration queue only. Wait outside the capture queue so it can continue
+-// discarding old samples until ScreenCaptureKit has applied the change.
++// taking samples until ScreenCaptureKit has applied the change.
+ - (NSString *)configureGeometry:(const OinkVideoGeometry *)geometry embeddedCursor:(NSNumber *)embeddedCursor fps:(uint32_t)fps {
+     if (atomic_load(&stopping) || atomic_load(&failed)) return @"display capture has stopped";
+     dispatch_semaphore_t done = dispatch_semaphore_create(0);
+@@ -2023,7 +2023,8 @@ - (NSString *)configureGeometry:(const OinkVideoGeometry *)geometry embeddedCurs
+         if (fps) self.requestedFps = fps;
+         uint32_t nextFps = oink_video_capped_fps(next.width, next.height, self.requestedFps);
+         BOOL rateChanged = nextFps != atomic_load(&self->targetFps);
+-        BOOL formatChanged = cursorChanged || current.width != next.width || current.height != next.height;
++        BOOL sizeChanged = current.width != next.width || current.height != next.height;
++        BOOL formatChanged = cursorChanged || sizeChanged;
+         self.geometry = next;
+         if (!formatChanged && !rateChanged) {
+             // A static window may move without producing a new sample. Anchor
+@@ -2062,13 +2063,24 @@ - (NSString *)configureGeometry:(const OinkVideoGeometry *)geometry embeddedCurs
+         // encoder's first IDR. A cursor or size change invalidates that picture.
+         if (formatChanged) [self pauseFrames];
+         else self.freshSlotUs = 0;
+-        [self clearEncoder];
++        // A change of the cursor alone needs no new encoder. The pictures still
++        // inside show the old mode and are dropped while `configuring` is set.
++        // The capture interval belongs to the encoder: after a rate was lowered
++        // in place, it is still the one that the way back up needs.
++        if (sizeChanged || rateChanged) {
++            [self clearEncoder];
++            self.configuration.minimumFrameInterval = capture_interval(nextFps);
++        } else if (self.encoder) {
++            VTCompressionSessionCompleteFrames(self.encoder, kCMTimeInvalid);
++        }
+         self.configuration.width = next.width;
+         self.configuration.height = next.height;
+         self.configuration.showsCursor = showsCursor;
+-        self.configuration.minimumFrameInterval = capture_interval(nextFps);
++        // On a static screen the only frame with the new cursor mode may come
++        // before or right after the completion. Refuse just those from before
++        // the request.
++        if (cursorChanged) self.earliestDisplayTime = mach_absolute_time();
+         [self.stream updateConfiguration:self.configuration completionHandler:^(NSError *failure) {
+-            uint64_t applied = cursorChanged ? mach_absolute_time() : 0;
+             dispatch_async(self.queue, ^{
+                 if (failure) {
+                     problem = failure.localizedDescription ?: @"display capture configuration failed";
+@@ -2084,7 +2096,6 @@ - (NSString *)configureGeometry:(const OinkVideoGeometry *)geometry embeddedCurs
+                         }
+                     }
+                 }
+-                if (cursorChanged) self.earliestDisplayTime = applied;
+                 atomic_store(&self->configuring, false);
+                 atomic_store(&self->changingFormat, false);
+                 if (!failure && self.independentWindow) [self encodeLatest];
+diff --git a/crates/oink-video/src/capture.rs b/crates/oink-video/src/capture.rs
+index b8445b7a..34ea8d5f 100644
+--- a/crates/oink-video/src/capture.rs
++++ b/crates/oink-video/src/capture.rs
+@@ -1493,7 +1493,7 @@ mod tests {
+             assert_eq!(action(status, true, false, true), hold);
+             assert_eq!(action(status, true, true, true), hold);
+             assert_eq!(action(status, true, true, false), cache);
+-            assert_eq!(action(status, false, true, false), skip);
++            assert_eq!(action(status, false, true, false), cache);
+             assert_eq!(action(status, true, false, false), submit);
+         }
+         for window in [true, false] {
