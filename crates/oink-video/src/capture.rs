@@ -221,7 +221,7 @@ mod platform {
         fn oink_vdisplay_bounds(handle: *mut c_void) -> NativeRect;
         fn oink_vdisplay_refresh_rate(handle: *mut c_void) -> u32;
         fn oink_vdisplay_keeps_awake(handle: *mut c_void) -> bool;
-        fn oink_vdisplay_destroy(handle: *mut c_void);
+        fn oink_vdisplay_destroy(handle: *mut c_void) -> bool;
         fn oink_vdisplay_is_dedicated(display: u32) -> bool;
         fn oink_vdisplay_place(display: u32, place: *mut NativeRect) -> i32;
         fn oink_vdisplay_return_windows(handle: *mut c_void, moved: *mut u32, left: *mut u32) -> i32;
@@ -1007,7 +1007,9 @@ mod platform {
     impl Drop for VirtualDisplay {
         fn drop(&mut self) {
             // SAFETY: This unique owner consumes the native retained handle.
-            unsafe { oink_vdisplay_destroy(self.native.as_ptr()) };
+            if !unsafe { oink_vdisplay_destroy(self.native.as_ptr()) } {
+                tracing::warn!("the released extended display is still there");
+            }
         }
     }
 
