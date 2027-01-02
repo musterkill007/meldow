@@ -42,7 +42,8 @@
   let deadline = 0;
   let noticeTimer;
   const live = () => document.body.dataset.state === 'live' && !document.hidden;
-  const interactive = () => live() && current?.control && wantsControl;
+  const canControl = () => live() && current?.control && Number.isInteger(current.frame);
+  const interactive = () => canControl() && wantsControl;
 
   function notice(message) {
     clearTimeout(noticeTimer);
@@ -60,10 +61,10 @@
     $('retry').hidden = state !== 'error' || !key;
     $('stop').hidden = state === 'ended' || !key;
     $('title').textContent = state === 'live' ? current.title || 'Meldow' : 'Meldow';
-    control.disabled = !live() || !current?.control;
+    control.disabled = !canControl();
     control.setAttribute('aria-pressed', String(!!interactive()));
     control.querySelector('span').textContent = interactive() ? t('可操作', 'Control') : t('仅查看', 'View only');
-    control.ariaLabel = !current?.control ? t('仅查看', 'View only')
+    control.ariaLabel = control.disabled ? t('仅查看', 'View only')
       : t('允许触摸操作', 'Enable touch control');
     $('hint').textContent = interactive()
       ? t('点按操作，单指滚动，双指缩放或移动', 'Tap to click, swipe to scroll, pinch to zoom or pan.')
@@ -138,12 +139,9 @@
     clearTimeout(s.timeout);
     retryCount = 0;
     deadline = 0;
+    show('live', ready);
     if (s.control && !Number.isInteger(s.frame)) {
-      s.control = false;
-      show('live', ready);
-      notice(t('此浏览器无法确认当前画面，仅可查看。请用新版 Chrome 打开。', 'View only. Open in an updated Chrome browser to enable touch control.'));
-    } else {
-      show('live', ready);
+      notice(t('浏览器无法确认当前画面，暂时仅可查看。', 'View only until the browser can identify the current frame.'));
     }
   }
 
@@ -153,12 +151,13 @@
     s.frame = undefined;
     const presented = (_, metadata) => {
       if (s !== current || document.hidden || s.paused || !video.videoWidth || !video.videoHeight) return;
+      const hadTimestamp = Number.isInteger(s.frame);
       s.frame = metadata?.rtpTimestamp;
       // Keep the picture the user actually sees, including during a video stall.
       if (video.requestVideoFrameCallback && s.control !== false) {
         frameId = video.requestVideoFrameCallback(presented);
       }
-      if (s.fresh) return;
+      if (s.fresh && hadTimestamp === Number.isInteger(s.frame)) return;
       s.fresh = true;
       s.played = true;
       showPicture(s);
@@ -194,7 +193,7 @@
     ['covered', t('点按位置被其他窗口挡住了。请移开遮挡后重试。', 'Move other windows away from this spot and try again.')],
     ['geometry', t('窗口位置或尺寸已变化。等画面更新后再点。', 'The window moved or resized. Tap again after it updates.')],
     ['permission', t('请在电脑上检查 Meldow 的键鼠控制权限。', 'Check Meldow’s keyboard and mouse access on the computer.')],
-    ['stale', t('操作已过期。请等画面更新后重试。', 'Input expired. Wait for the picture to update and try again.')],
+    ['stale', t('操作已过期，未执行。请确认画面后重试。', 'Input expired. Check the picture and try again.')],
     ['delivery', t('电脑未能把操作送到这个窗口。', 'The computer could not deliver input to this window.')],
     ['readonly', t('当前仅可查看。请在电脑上允许触摸操作后重新扫码。', 'View only. Allow touch input on the computer and scan again.')],
   ]);
@@ -394,7 +393,7 @@
   video.onresize = resetView;
   new ResizeObserver(resetView).observe(stage);
   control.onclick = () => {
-    if (!live() || !current.control) return;
+    if (!canControl()) return;
     wantsControl = !wantsControl;
     show('live', ready);
   };
@@ -447,6 +446,7 @@
     const point = { x: event.clientX, y: event.clientY };
     points.set(event.pointerId, point);
     if (points.size === 1) {
+      if (interactive() && $('notice').textContent === inputIssue.get('stale')) notice('');
       gesture = { point, start: performance.now(), frame: current.frame, width: video.videoWidth, height: video.videoHeight,
         panX, panY, lastY: point.y, lastScroll: 0 };
     } else if (points.size === 2) {

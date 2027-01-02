@@ -230,9 +230,22 @@ async function exercise(url) {
   stage = 'control invitation';
   const second = await readInvitation(invitation + '.control');
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  // Hold back the optional presentation timestamp, not the picture itself.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    const request = HTMLVideoElement.prototype.requestVideoFrameCallback;
+    HTMLVideoElement.prototype.requestVideoFrameCallback = function (callback) {
+      return request.call(this, (now, data) => callback(now, window.showTimestamp ? data : {}));
+    };
+  ` });
   metrics.script = 0;
   requireStep(!(await cdp('Page.navigate', { url: second })).errorText);
   await waitFor(() => metrics.script === 200);
+  stage = 'view only without a picture timestamp';
+  await waitFor(() => evaluate(() => document.body?.dataset.state === 'live'
+    && document.getElementById('control').disabled), 33000);
+  await touch(0.5);
+  await evaluate(() => { window.showTimestamp = true; });
+  stage = 'control returns with picture timestamps';
   await waitFor(() => evaluate(() => document.body?.dataset.state === 'live'
     && document.getElementById('control').getAttribute('aria-pressed') === 'true'), 33000);
   stage = 'live tap and swipe';
@@ -281,9 +294,10 @@ async function exercise(url) {
   }
   stage = 'fresh tap on old picture';
   await touch(0.5);
-  await waitFor(() => evaluate(() => window.trial.errors[2] === 'stale'));
+  await waitFor(() => evaluate(() => window.trial.errors[2] === 'stale' && !!document.getElementById('notice').textContent));
   stage = 'fresh tap on current picture';
   await touch(0.75);
+  requireStep(await evaluate(() => !document.getElementById('notice').textContent));
   metrics.rejected = await evaluate(() => window.trial.errors.length);
   requireStep(metrics.rejected === 3);
   // The Rust fixture checks exactly which gestures reached its synthetic target.
