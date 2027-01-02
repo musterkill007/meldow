@@ -1609,13 +1609,30 @@ int32_t oink_vdisplay_return_windows(void *handle, uint32_t *moved, uint32_t *le
     }
 }
 
-void oink_vdisplay_destroy(void *handle) {
+static BOOL display_listed(CGDirectDisplayID id) {
+    CGDirectDisplayID ids[32];
+    uint32_t n = 0;
+    // An error says nothing about the display.
+    if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return YES;
+    for (uint32_t i = 0; i < n; i++) if (ids[i] == id) return YES;
+    return NO;
+}
+
+// Returns whether the display has gone.
+bool oink_vdisplay_destroy(void *handle) {
     @autoreleasepool {
         OinkVirtualScreen *screen = (__bridge_transfer OinkVirtualScreen *)handle;
         [screen allowSleep];
         // Releasing the last reference removes the display; macOS moves any
         // remaining windows to another display.
         screen.display = nil;
+        // It is gone some 60 ms later. Just before, the windows stand in their new places already and
+        // the other displays still in the old ones. CGDisplayIsOnline says yes for seconds.
+        for (int look = 0; look < 100; look++) {
+            if (!display_listed(screen.displayID)) return true;
+            usleep(10000);
+        }
+        return false;
     }
 }
 
