@@ -447,6 +447,11 @@ pub fn leave_full_screen(_: WindowRect) -> bool {
     false
 }
 
+/// Every window of a screen is shown here.
+pub fn onto_stage(_: &[u32], _: WindowRect) -> u32 {
+    0
+}
+
 /// The part of a monitor on which a window stands.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Part {

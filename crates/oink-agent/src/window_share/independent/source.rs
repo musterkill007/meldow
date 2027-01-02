@@ -805,7 +805,6 @@ impl Owner {
         let Some(source) = self.apps.source.as_mut() else {
             return;
         };
-        source.look_at = Instant::now() + LOOK;
         let (peer, display) = (source.marker.peer, source.marker.geometry.rect);
         let shared = self.apps.windows.iter();
         let shared = shared.map(|app| (app.session.view.source_window.clone(), app.original));
@@ -820,12 +819,19 @@ impl Owner {
             height: monitor.bounds.h,
         });
         let monitors: Vec<_> = monitors.collect();
+        // Those with a home stand on the unseen screen.
+        let placed = known.iter().filter(|(_, home)| home.is_some());
+        let placed: Vec<_> = placed.map(|(window, _)| window.id).collect();
         let found = tokio::task::spawn_blocking(move || {
+            // The viewer shows them all at once.
+            capture::onto_stage(&placed, display);
             let window = capture::window_on(display, |window| home_beside(window, &known, &monitors).is_some())?;
             let (home, shared) = home_beside(&window, &known, &monitors)?;
             Some((window, home, shared))
         })
         .await;
+        // From here, or a slow answer would leave no time for the shared windows.
+        source.look_at = Instant::now() + LOOK;
         let Some((window, home, shared)) = found.ok().flatten() else {
             return;
         };
