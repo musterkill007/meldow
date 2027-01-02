@@ -170,6 +170,13 @@ impl ExtendedScreen {
         Ok(())
     }
 
+    /// Where the display stands now, and nothing while the system is too busy to tell. An error
+    /// once it is another one than was opened, or shows more than itself.
+    pub(super) fn stands(&self) -> Result<Option<WindowRect>, String> {
+        self.verify_binding()?;
+        oink_video::capture::extended_display_place(self.display_id()).map_err(|error| error.to_string())
+    }
+
     pub(crate) fn matches(&self, mode: DisplayMode, hz: u32) -> bool {
         self.requested == (mode, hz)
     }

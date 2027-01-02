@@ -1099,7 +1099,6 @@ impl Owner {
         };
         let now = Instant::now();
         if now.duration_since(source.watch) >= WATCH {
-            source.watch = now;
             let active: usize = source.groups.iter().map(|g| g.sender.active_count()).sum();
             for g in &source.groups {
                 g.sender.set_competing(active > 1);
@@ -1116,21 +1115,18 @@ impl Owner {
                 })
                 .await;
             }
-            let (dedicated, bounds) = {
-                let screen = lock(screen);
-                (
-                    screen.verify_binding().is_ok() && capture::is_extended_display(screen.display_id()),
-                    screen.bounds(),
-                )
-            };
-            if !dedicated || !request::recording::allowed() {
+            let stands = lock(screen).stands();
+            let (Ok(stands), true) = (stands, request::recording::allowed()) else {
                 self.close_side(WindowDirection::Source, Some(screen::IDENTITY_LOST.into()), true)
                     .await;
                 return;
-            }
-            if let Ok(rect) = bounds
-                && rect != display
-            {
+            };
+            // A busy system does not tell for some seconds. Nothing is done with the screen until then.
+            let Some(rect) = stands else {
+                return;
+            };
+            source.watch = now;
+            if rect != display {
                 source.reposition(rect);
                 self.publish_app(&self.apps.source.as_ref().unwrap().marker);
             }
@@ -1417,10 +1413,6 @@ impl Owner {
             tracing::info!(slot, "independent window observation restored");
             if !matches!(app.visibility, Some((false, _)))
                 && !request::source_paused(&self.node)
-                && source
-                    .screen
-                    .as_ref()
-                    .is_some_and(|screen| capture::is_extended_display(lock(screen).display_id()))
                 && request::recording::allowed()
             {
                 let sender = Arc::clone(&group.sender);
