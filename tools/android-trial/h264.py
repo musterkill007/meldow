@@ -54,6 +54,11 @@ async def main():
     channel = pc.createDataChannel('meldow-phone')
     report = {'stage': 'start', 'codec': 'H264', 'profile': '42e01f'}
     tapped, stopped, ended = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+
+    def clock():
+        return int((loop.time() - start) * 1000)
 
     @channel.on('message')
     def message(text):
@@ -61,11 +66,11 @@ async def main():
         kind = data.get('type')
         if not track.ready.is_set():
             if kind == 'auth' and data.get('key') == 'A' * 43:
-                channel.send(json.dumps(dict(type='live', key='B' * 43, control=True, title='Meldow')))
+                channel.send(json.dumps(dict(type='live', clock=clock(), key='B' * 43, control=True, title='Meldow')))
                 track.ready.set()
                 report['stage'] = 'authenticated'
         elif kind == 'ping':
-            channel.send('{"type":"pong"}')
+            channel.send(json.dumps(dict(type='pong', clock=clock())))
         elif kind == 'tap' and (data.get('width'), data.get('height')) == (640, 360):
             if abs(data['x'] - 0.5) < 0.05 and abs(data['y'] - 0.5) < 0.05:
                 tapped.set()

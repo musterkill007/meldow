@@ -115,6 +115,8 @@
     stats.sendProfiles = profiles(sendCodecs);
     const timer = setInterval(draw, 90);
     const send = message => dc.send(JSON.stringify(message));
+    const start = performance.now();
+    const clock = () => Math.floor(performance.now() - start);
     let authorized = false;
     session = { pc, dc, track, sender, send,
       close() { clearInterval(timer); track.stop(); dc.close(); pc.close(); } };
@@ -124,13 +126,14 @@
         if (m.type !== 'auth' || m.key !== key(number)) return fail('wrong_auth');
         authorized = true;
         stats.connections++;
-        send({ type: 'live', title: 'Meldow', control: number === 0, key: key(number + 1) });
+        send({ type: 'live', clock: clock(), title: 'Meldow', control: number === 0, key: key(number + 1) });
       } else if (m.type === 'ping') {
-        send({ type: 'pong' });
+        send({ type: 'pong', clock: clock() });
       } else if (m.type === 'visibility') {
         stats.visibility++;
       } else if (m.type === 'tap' || m.type === 'scroll') {
         if (number !== 0 || state() !== 'live') return fail('unauthorized_input');
+        if (!Number.isInteger(m.frame) || !Number.isSafeInteger(m.at) || m.at > clock() + 2) return fail('input_stamp');
         if (m.width !== width || m.height !== height || !(m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1)) {
           return fail('input_geometry');
         }

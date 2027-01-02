@@ -838,7 +838,7 @@ struct WireTrack {
     /// The last packet and when it left, until a report has it. A still window sends nothing later
     /// that could show its viewer a loss, so this one leaves again and again. Once it is there, the
     /// viewer asks for what is missing before it.
-    last: Option<(Instant, rtc::rtp::Packet)>,
+    last: Option<(Instant, u64, rtc::rtp::Packet)>,
 }
 
 impl WireTrack {
@@ -848,9 +848,9 @@ impl WireTrack {
     }
 
     fn reported(&mut self, report: &ReceiverReport) {
-        let Some((_, last)) = &self.last else { return };
+        let Some((.., rtp)) = &self.last else { return };
         // The upper half of the number counts how often the lower one has begun again.
-        let here = |sequence: u32| sequence as u16 == last.header.sequence_number;
+        let here = |sequence: u32| sequence as u16 == rtp.header.sequence_number;
         let mut blocks = report.reports.iter();
         if blocks.any(|block| block.ssrc == self.ssrc && here(block.last_sequence_number)) {
             self.last = None;
@@ -902,11 +902,11 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
         if let Packet::Rtp(rtp) = &packet.message.packet
             && let Some(track) = self.streams.iter_mut().find(|track| track.ssrc == rtp.header.ssrc)
         {
-            track.frames.packets.fetch_add(1, Ordering::Relaxed);
+            let index = track.frames.packets.fetch_add(1, Ordering::Relaxed);
             if packet.message.has(&Attribute::Retransmission) {
                 track.frames.repairs.fetch_add(1, Ordering::Relaxed);
             } else {
-                track.last = Some((packet.now, rtp.clone()));
+                track.last = Some((packet.now, index, rtp.clone()));
             }
             #[cfg(feature = "test-support")]
             if lost(&self.remaining) {
@@ -923,13 +923,13 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
 
     fn handle_timeout(&mut self, now: Instant) -> std::result::Result<(), Self::Error> {
         for track in &mut self.streams {
-            let Some((left, packet)) = &mut track.last else {
+            let Some((left, index, packet)) = &mut track.last else {
                 continue;
             };
             if now < *left + LAST_PACKET_RETRY {
                 continue;
             }
-            if !track.frames.goes_on() {
+            if !track.frames.can_repeat(*index) {
                 track.last = None;
                 continue;
             }
@@ -949,7 +949,7 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for WireObserver {
 
     fn poll_timeout(&mut self) -> Option<Instant> {
         let last = self.streams.iter().filter_map(|track| track.last.as_ref());
-        last.map(|(left, _)| *left + LAST_PACKET_RETRY).min()
+        last.map(|(left, ..)| *left + LAST_PACKET_RETRY).min()
     }
 }
 
@@ -1551,6 +1551,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[derive(Default)]
 struct FrameQueue {
     state: Mutex<Frames>,
+    phone_pictures: std::sync::OnceLock<Mutex<phone::Pictures>>,
     cadence: Mutex<FrameRate>,
     pacing_update: AtomicU64,
     changed: Arc<Notify>,
@@ -1576,6 +1577,9 @@ struct FrameQueue {
 struct Frames {
     frames: VecDeque<QueuedFrame>,
     chain: Chain,
+    /// First wire packet index after the last reset. A replacement IDR can make the queue
+    /// ready before it reaches the wire, especially when a slot changes hands.
+    retry_from: u64,
     closed: bool,
     skipped_duration: Duration,
 }
@@ -1637,10 +1641,11 @@ impl FrameQueue {
                     .filter(|index| *index > 0)
                     .unwrap_or(FRAME_QUEUE_LIMIT)
             };
-            self.skipped.fetch_add(drop_count as u64, Ordering::Relaxed);
-            state.discard(drop_count);
-            if state.frames.is_empty() {
-                state.chain = Chain::NeedIdr;
+            if drop_count == FRAME_QUEUE_LIMIT {
+                self.invalidate(&mut state);
+            } else {
+                self.skipped.fetch_add(drop_count as u64, Ordering::Relaxed);
+                state.discard(drop_count);
             }
         }
         if state.chain != Chain::Ready && !idr {
@@ -1667,11 +1672,9 @@ impl FrameQueue {
         lock(&self.state).frames.pop_front()
     }
 
-    /// Whether the pictures that have left still count. A window that is hidden or has ended gives
-    /// them up, and begins again with a whole one.
-    fn goes_on(&self) -> bool {
+    fn can_repeat(&self, index: u64) -> bool {
         let state = lock(&self.state);
-        state.chain == Chain::Ready && !state.closed
+        index >= state.retry_from && state.chain == Chain::Ready && !state.closed
     }
 
     /// How many packets have left since the receiver was last heard.
@@ -1708,6 +1711,7 @@ impl FrameQueue {
         let count = state.frames.len();
         self.skipped.fetch_add(count as u64, Ordering::Relaxed);
         state.discard(count);
+        state.retry_from = self.packets.load(Ordering::Relaxed);
         state.chain = Chain::NeedIdr;
     }
 
@@ -1720,10 +1724,8 @@ impl FrameQueue {
 
     fn restart(&self) {
         let mut state = lock(&self.state);
-        self.skipped.fetch_add(state.frames.len() as u64, Ordering::Relaxed);
-        state.frames.clear();
+        self.invalidate(&mut state);
         state.skipped_duration = Duration::ZERO;
-        state.chain = Chain::NeedIdr;
         drop(state);
         self.changed.notify_one();
     }
@@ -2194,6 +2196,9 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for MediaObserver {
                     return Ok(());
                 };
                 stream.last_timestamp = Some(rtp.header.timestamp);
+                if let Some(pictures) = stream.frames.phone_pictures.get() {
+                    lock(pictures).sent(rtp.header.timestamp, geometry.revision, packet.now);
+                }
                 if stream.last_geometry != Some(geometry) {
                     stream.last_geometry = Some(geometry);
                     let mut anchored = geometry;
@@ -2719,15 +2724,31 @@ mod tests {
         assert_eq!(written(&mut wire), [(2, 7)]);
         wire.handle_read(tagged(after(4520), report(2, 7))).unwrap();
         assert_eq!(wire.poll_timeout(), None);
+        // Reopening a window or reusing its slot must not revive the old retry while
+        // the next keyframe is queued. The new packet still gets its own retry.
+        let mut ms = 5000;
+        for (sequence, reset) in (8..).step_by(2).zip([FrameQueue::recover, FrameQueue::restart]) {
+            leaves(&mut wire, ms, 1, sequence);
+            reset(&frames[0]);
+            frames[0].push(frame(true)).unwrap();
+            wire.handle_timeout(after(ms + 1500)).unwrap();
+            assert!(written(&mut wire).is_empty());
+            assert_eq!(wire.poll_timeout(), None);
+            leaves(&mut wire, ms + 1600, 1, sequence + 1);
+            wire.handle_timeout(after(ms + 3100)).unwrap();
+            assert_eq!(written(&mut wire), [(1, sequence + 1)]);
+            ms += 3200;
+        }
         // A hidden or ended window sends nothing, and an older picture is over once it is there again.
         let given_up: [fn(&FrameQueue); 3] = [FrameQueue::recover, FrameQueue::restart, FrameQueue::close];
-        for (sequence, give_up) in (8..).zip(given_up) {
-            leaves(&mut wire, 5000, 1, sequence);
+        for (sequence, give_up) in (12..).zip(given_up) {
+            leaves(&mut wire, ms, 1, sequence);
             give_up(&frames[0]);
-            wire.handle_timeout(after(6500)).unwrap();
+            wire.handle_timeout(after(ms + 1500)).unwrap();
             assert!(written(&mut wire).is_empty());
             assert_eq!(wire.poll_timeout(), None);
             frames[0].push(frame(true)).unwrap();
+            ms += 1600;
         }
     }
 

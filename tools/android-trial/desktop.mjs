@@ -1,5 +1,5 @@
 // Hosted interoperability check. A Rust sender replays the H.264 test card
-// through the production signaling endpoint and an unmodified phone page.
+// through the production signaling endpoint and the shipped phone page.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -52,6 +52,13 @@ async function waitFor(test, ms = 10000) {
     await delay(125);
   } while (Date.now() < deadline);
   throw new Error(stage);
+}
+
+function readInvitation(path) {
+  return waitFor(async () => {
+    const value = (await readFile(path, 'utf8').catch(() => '')).trim();
+    return /^http:\/\/127\.0\.0\.1:\d{1,5}\/#[-\w]{43}$/.test(value) && value;
+  }, 90000);
 }
 
 async function connect() {
@@ -123,6 +130,27 @@ async function exercise(url) {
       await cdp('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
     }
     metrics.clicks++;
+  }
+  async function stop() {
+    stage = 'stop';
+    await click('stop');
+    await waitFor(() => evaluate(() => document.body.dataset.state === 'ended' && !document.getElementById('video').srcObject));
+    metrics.state = 'ended';
+  }
+  async function touch(fraction, distance = 0) {
+    const point = await evaluate(x => {
+      const rect = document.getElementById('video').getBoundingClientRect();
+      return { x: rect.left + rect.width * x, y: rect.top + rect.height / 2 };
+    }, fraction);
+    await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    if (distance) {
+      await delay(70);
+      point.y += distance;
+      await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+    }
+    await delay(60);
+    await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await delay(120);
   }
 
   await cdp('Network.enable', { maxPostDataSize: 32768 });
@@ -197,10 +225,69 @@ async function exercise(url) {
   stage = 'fit';
   await click('fit');
   await waitFor(() => evaluate(w => Math.abs(document.getElementById('video').getBoundingClientRect().width - w) < 1, width));
-  stage = 'stop';
-  await click('stop');
-  await waitFor(() => evaluate(() => document.body.dataset.state === 'ended' && !document.getElementById('video').srcObject));
-  metrics.state = 'ended';
+  await stop();
+
+  stage = 'control invitation';
+  const second = await readInvitation(invitation + '.control');
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  metrics.script = 0;
+  requireStep(!(await cdp('Page.navigate', { url: second })).errorText);
+  await waitFor(() => metrics.script === 200);
+  await waitFor(() => evaluate(() => document.body?.dataset.state === 'live'
+    && document.getElementById('control').getAttribute('aria-pressed') === 'true'), 33000);
+  stage = 'live tap and swipe';
+  await touch(0.25);
+  await touch(0.5, -45);
+
+  stage = 'hold swipe and tap';
+  // Delay only gestures, leaving the clock, heartbeat and picture live.
+  await evaluate(() => {
+    const send = RTCDataChannel.prototype.send;
+    const held = [];
+    const trial = window.trial = { errors: [], held };
+    RTCDataChannel.prototype.send = function (text) {
+      const message = JSON.parse(text);
+      if (!['tap', 'scroll'].includes(message.type)) return send.call(this, text);
+      if (!held.length) {
+        this.addEventListener('message', event => {
+          const reply = JSON.parse(event.data);
+          if (reply.type === 'error') trial.errors.push(reply.reason);
+        });
+        // Replace only the frame, so an expired gesture cannot fail the picture check instead.
+        trial.release = index => new Promise(resolve => {
+          document.getElementById('video').requestVideoFrameCallback((_, { rtpTimestamp }) => {
+            if (!Number.isInteger(rtpTimestamp) || rtpTimestamp === held[index].frame) return resolve(false);
+            send.call(this, JSON.stringify({ ...held[index], frame: rtpTimestamp }));
+            resolve(true);
+          });
+        });
+      }
+      if (held.length < 2) return void held.push(message);
+      // The third gesture is new, but still points at the picture from before the outage.
+      RTCDataChannel.prototype.send = send;
+      send.call(this, JSON.stringify({ ...message, frame: held[0].frame }));
+    };
+  });
+  await touch(0.5, 45);
+  await touch(0.5);
+  requireStep(await evaluate(() => window.trial.held.map(m => m.type).join() === 'scroll,tap'
+    && window.trial.held.every(m => Number.isInteger(m.frame) && Number.isInteger(m.at))));
+  await delay(3000);
+  for (const [index, kind] of ['scroll', 'tap'].entries()) {
+    stage = 'delayed ' + kind;
+    requireStep(await evaluate(i => window.trial.release(i), index));
+    await waitFor(() => evaluate(i => window.trial.errors[i] === 'stale', index));
+    await delay(80);
+  }
+  stage = 'fresh tap on old picture';
+  await touch(0.5);
+  await waitFor(() => evaluate(() => window.trial.errors[2] === 'stale'));
+  stage = 'fresh tap on current picture';
+  await touch(0.75);
+  metrics.rejected = await evaluate(() => window.trial.errors.length);
+  requireStep(metrics.rejected === 3);
+  // The Rust fixture checks exactly which gestures reached its synthetic target.
+  await stop();
   stage = 'sender exit';
   await waitFor(() => sender.exitCode !== null, 14000);
   requireStep(sender.exitCode === 0);
@@ -213,11 +300,7 @@ try {
   sender = launch('cargo', ['test', '--locked', '-p', 'oink-agent', '--features', 'phone-trial',
     '--lib', 'phone::trial::hosted_sender', '--', '--ignored', '--nocapture'],
     { ...env, MELDOW_TRIAL_INVITE: invitation });
-  const url = await waitFor(async () => {
-    const value = (await readFile(invitation, 'utf8').catch(() => '')).trim();
-    return /^http:\/\/127\.0\.0\.1:\d{1,5}\/#[-\w]{43}$/.test(value) && value;
-  }, 90000);
-  await exercise(url);
+  await exercise(await readInvitation(invitation));
   console.log('Rust to Chromium trial passed', metrics);
 } catch {
   console.error('Rust to Chromium trial failed', { stage, ...metrics, exit: sender?.exitCode });

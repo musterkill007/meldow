@@ -187,8 +187,8 @@ mod platform {
             if !capture::phone_window_focused(window) {
                 return Err("focus");
             }
-            current()?;
-            idle()
+            idle()?;
+            current()
         };
         if let Some(dy) = dy {
             let pixels = -dy.round() as i32;
@@ -249,13 +249,11 @@ mod platform {
                     height: 400.,
                 },
             };
+            // SAFETY: only looks up a symbol in the libraries that are already loaded.
+            let place = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"CGEventGetWindowLocation".as_ptr()) };
+            assert!(!place.is_null());
             // SAFETY: the counterpart of the function in `target`, it takes the event and returns a point.
-            let place = unsafe {
-                std::mem::transmute::<*mut c_void, extern "C-unwind" fn(&CGEvent) -> NSPoint>(libc::dlsym(
-                    libc::RTLD_DEFAULT,
-                    c"CGEventGetWindowLocation".as_ptr(),
-                ))
-            };
+            let place = unsafe { std::mem::transmute::<*mut c_void, extern "C-unwind" fn(&CGEvent) -> NSPoint>(place) };
             for (kind, pressed) in [(CGEventType::LeftMouseDown, true), (CGEventType::LeftMouseUp, false)] {
                 let at = NSPoint::new(120., 180.);
                 let event = CGEvent::new_mouse_event(Some(&source), kind, at, CGMouseButton::Left).unwrap();
@@ -343,7 +341,6 @@ mod platform {
 
     fn deliver(window: &WindowInfo, screen: POINT, dy: Option<f64>, current: impl Fn() -> Delivery) -> Delivery {
         let root = HWND(window.id as i32 as isize as *mut _);
-        current()?;
         idle(root)?;
         let mut pid = 0;
         let mut client = screen;
@@ -367,6 +364,7 @@ mod platform {
             }
             child
         };
+        current()?;
         // SAFETY: only fixed mouse messages with scalar payloads go to the
         // validated child. No pointer or buffer crosses the process boundary.
         let send = |id, flags, at| unsafe { PostMessageW(Some(hit), id, WPARAM(flags), at).map_err(|_| "delivery") };

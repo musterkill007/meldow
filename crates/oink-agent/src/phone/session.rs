@@ -9,6 +9,14 @@ use tokio::time::timeout;
 
 const HANDSHAKE: Duration = Duration::from_secs(22);
 const CHECK: Duration = Duration::from_millis(400);
+const INPUT_LIFETIME: Duration = Duration::from_millis(250);
+
+// Both clocks are monotonic. The phone advances the last host timestamp by the time
+// since it received it. Network delay can only make the resulting input look older.
+fn input_in_time(elapsed: Duration, at: u64) -> bool {
+    let at = Duration::from_millis(at);
+    at <= elapsed + Duration::from_millis(2) && elapsed.saturating_sub(at) < INPUT_LIFETIME
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
@@ -22,12 +30,16 @@ enum Message {
         visible: bool,
     },
     Tap {
+        at: u64,
+        frame: u32,
         x: f64,
         y: f64,
         width: u32,
         height: u32,
     },
     Scroll {
+        at: u64,
+        frame: u32,
         x: f64,
         y: f64,
         width: u32,
@@ -135,8 +147,9 @@ impl Invitation {
             // Consume the QR on first successful proof. Reconnection credentials
             // live only in the authenticated viewer and rotate on every join.
             let next = key()?;
+            let start = Instant::now();
             let welcome = json!({
-                "type": "live", "control": self.source.control(), "key": next,
+                "type": "live", "clock": 0, "control": self.source.control(), "key": next,
                 "title": self.source.title().chars().take(128).collect::<String>()
             });
             if channel.send(&welcome.to_string()).await.is_err() {
@@ -149,7 +162,7 @@ impl Invitation {
             self.live = Some(Live { sender, channel });
             let Live { sender, channel } = self.live.as_ref().unwrap();
             let result = {
-                let live = self.stream(sender, channel);
+                let live = self.stream(sender, channel, start);
                 tokio::pin!(live);
                 loop {
                     tokio::select! {
@@ -176,8 +189,9 @@ impl Invitation {
     }
 
     // true ends the invitation, false gives this browser a short reconnect window.
-    async fn stream(&self, sender: &Arc<PhoneSender>, channel: &PhoneChannel) -> Result<bool> {
+    async fn stream(&self, sender: &Arc<PhoneSender>, channel: &PhoneChannel, start: Instant) -> Result<bool> {
         let mut view = View {
+            start,
             target: None,
             visible: true,
             minimized: false,
@@ -248,10 +262,11 @@ impl Invitation {
                     let Ok(raw) = message else { return Ok(false) };
                     let Ok(message) = serde_json::from_str::<Message>(&raw) else { return Ok(true) };
                     heard = Instant::now();
-                    let tap = match message {
+                    let (tap, at, frame) = match message {
                         Message::Stop | Message::Auth { .. } => return Ok(true),
                         Message::Ping => {
-                            if channel.send(r#"{"type":"pong"}"#).await.is_err() { return Ok(false); }
+                            let pong = json!({"type":"pong", "clock":start.elapsed().as_millis()});
+                            if channel.send(&pong.to_string()).await.is_err() { return Ok(false); }
                             continue;
                         }
                         Message::Visibility { visible } => {
@@ -259,10 +274,12 @@ impl Invitation {
                             view.update_visibility(self, sender);
                             continue;
                         }
-                        Message::Tap {x, y, width, height} => (x, y, width, height, None),
-                        Message::Scroll {x, y, width, height, dy} => (x, y, width, height, Some(dy)),
+                        Message::Tap {x, y, width, height, at, frame} => ((x, y, width, height, None), at, frame),
+                        Message::Scroll {x, y, width, height, dy, at, frame} => {
+                            ((x, y, width, height, Some(dy)), at, frame)
+                        }
                     };
-                    if let Err(reason) = view.apply(self, tap).await {
+                    if let Err(reason) = view.apply(self, sender, tap, at, frame).await {
                         // Record only coarse reason changes. No titles, addresses,
                         // window identifiers, input values or credentials.
                         let changed = view.last_error != Some(reason);
@@ -284,6 +301,7 @@ impl Invitation {
 }
 
 struct View {
+    start: Instant,
     target: Option<(WindowInfo, WindowGeometry)>,
     visible: bool,
     minimized: bool,
@@ -307,7 +325,10 @@ impl View {
     async fn apply(
         &mut self,
         invite: &Invitation,
+        sender: &Arc<PhoneSender>,
         (x, y, w, h, dy): (f64, f64, u32, u32, Option<f64>),
+        at: u64,
+        frame: u32,
     ) -> Result<(), &'static str> {
         if !invite.source.control() {
             return Err("readonly");
@@ -321,6 +342,13 @@ impl View {
         if (w, h) != (geometry.width, geometry.height) {
             return Err("geometry");
         }
+        let start = self.start;
+        let revision = geometry.revision;
+        let sender = Arc::clone(sender);
+        let fresh = move || input_in_time(start.elapsed(), at) && sender.current_picture(frame, revision);
+        if !fresh() {
+            return Err("stale");
+        }
         let now = Instant::now();
         if self
             .touched
@@ -329,14 +357,18 @@ impl View {
             return Err("stale");
         }
         self.touched = Some(now);
+        #[cfg(all(test, feature = "phone-trial"))]
+        if let Source::Fixture(window) = &invite.source {
+            window.deliver(x, dy);
+            return Ok(());
+        }
         let source = invite.source.clone();
         let cancel = invite.cancel.clone();
         let window = window.clone();
         let geometry = *geometry;
         tokio::task::spawn_blocking(move || {
-            input::apply(&window, geometry, x, y, dy, || {
-                !*cancel.borrow() && now.elapsed() < Duration::from_millis(250) && source.allowed()
-            })
+            let allowed = || source.allowed() && !*cancel.borrow() && fresh();
+            input::apply(&window, geometry, x, y, dy, allowed)
         })
         .await
         .unwrap_or(Err("delivery"))
@@ -346,6 +378,17 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_input_budget_includes_network_and_dispatch_time() {
+        let at = 12_345;
+        let after = |ms| input_in_time(Duration::from_millis(at + ms), at);
+        assert!(after(0));
+        assert!(after(249));
+        assert!(!after(250));
+        assert!(!after(3000));
+        assert!(!input_in_time(Duration::from_millis(at), u64::MAX));
+    }
 
     #[test]
     fn accepts_only_the_signaling_peers_address() {
@@ -359,7 +402,8 @@ mod tests {
     fn no_general_desktop_input_or_arbitrary_target_in_channel() {
         for invalid in [
             r#"{"type":"key","code":"KeyA"}"#,
-            r#"{"type":"tap","x":0.2,"y":0.4,"width":800,"height":600,"id":3}"#,
+            r#"{"type":"tap","x":0.2,"y":0.4,"width":800,"height":600,"at":1,"frame":2,"id":3}"#,
+            r#"{"type":"tap","x":0.2,"y":0.4,"width":800,"height":600}"#,
             r#"{"type":"windowList"}"#,
         ] {
             assert!(serde_json::from_str::<Message>(invalid).is_err());

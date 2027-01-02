@@ -155,12 +155,16 @@ enum Source {
         control: bool,
     },
     #[cfg(all(test, feature = "phone-trial"))]
-    Fixture(Arc<std::sync::atomic::AtomicBool>),
+    Fixture(Arc<trial::Window>),
 }
 
 impl Source {
     fn control(&self) -> bool {
-        matches!(self, Self::Desktop { control: true, .. })
+        match self {
+            Self::Desktop { control, .. } => *control,
+            #[cfg(all(test, feature = "phone-trial"))]
+            Self::Fixture(window) => window.control,
+        }
     }
 
     fn title(&self) -> &str {
@@ -212,7 +216,8 @@ impl Source {
                 Ok(capture::window_geometry(&window, revision).map(|geometry| (window, geometry)))
             }
             #[cfg(all(test, feature = "phone-trial"))]
-            Self::Fixture(ready) => Ok(ready
+            Self::Fixture(window) => Ok(window
+                .visible
                 .load(std::sync::atomic::Ordering::Acquire)
                 .then(|| trial::picture(revision))),
         }

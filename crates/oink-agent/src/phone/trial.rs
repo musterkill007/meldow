@@ -2,6 +2,27 @@
 use super::*;
 use oink_foundation::window_share::WindowRect;
 use oink_video::{capture::EncodedFrame, sender::PhoneSender};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Default)]
+pub(super) struct Window {
+    pub(super) visible: AtomicBool,
+    pub(super) control: bool,
+    inputs: Mutex<Vec<&'static str>>,
+}
+
+impl Window {
+    // Distinguish the two legitimate taps from a stale one even if another tap is lost.
+    pub(super) fn deliver(&self, x: f64, dy: Option<f64>) {
+        lock(&self.inputs).push(match dy {
+            Some(dy) if dy > 0. => "up",
+            Some(_) => "down",
+            None if x < 0.4 => "left",
+            None if x > 0.6 => "right",
+            None => "middle",
+        });
+    }
+}
 
 pub(super) fn picture(revision: u64) -> (WindowInfo, WindowGeometry) {
     let rect = WindowRect {
@@ -72,8 +93,16 @@ async fn hosted_sender() -> anyhow::Result<()> {
     assert_eq!(std::env::var("RUNNER_ENVIRONMENT")?, "github-hosted");
     let destination = std::path::PathBuf::from(std::env::var_os("MELDOW_TRIAL_INVITE").unwrap());
     assert!(destination.starts_with(std::env::var("RUNNER_TEMP")?));
-    let visible = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let source = Source::Fixture(visible.clone());
+    exercise(&destination, false).await?;
+    exercise(&destination.with_extension("control"), true).await
+}
+
+async fn exercise(destination: &std::path::Path, control: bool) -> anyhow::Result<()> {
+    let window = Arc::new(Window {
+        control,
+        ..Window::default()
+    });
+    let source = Source::Fixture(window.clone());
     assert!(source.snapshot(1)?.is_none());
     let (active, task) = invitation(Ipv4Addr::LOCALHOST, source)?;
     let url = lock(&active.status).url.clone().unwrap();
@@ -88,11 +117,16 @@ async fn hosted_sender() -> anyhow::Result<()> {
             assert!(lock(&active.status).page_opened);
             assert!(lock(&active.status).url.is_none());
             tokio::time::sleep(Duration::from_secs(2)).await;
-            visible.store(true, std::sync::atomic::Ordering::Release);
+            window.visible.store(true, Ordering::Release);
         };
         tokio::join!(task, restore);
     };
     tokio::time::timeout(Duration::from_secs(90), run).await?;
     assert_eq!(lock(&active.status).state, PhoneState::Ended);
+    if control {
+        assert_eq!(*lock(&window.inputs), ["left", "up", "right"]);
+    } else {
+        assert!(lock(&window.inputs).is_empty());
+    }
     Ok(())
 }

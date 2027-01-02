@@ -8,6 +8,35 @@ const CHANNEL: &str = "meldow-phone";
 const MAX_MESSAGE: usize = 8 * 1024;
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 
+// Remember only metadata, not images. An unchanged document stays current indefinitely.
+// In motion allow a short decode delay, measured from when the next picture was sent.
+#[derive(Default)]
+pub(super) struct Pictures(VecDeque<(u32, u64, Instant)>);
+
+impl Pictures {
+    pub(super) fn sent(&mut self, timestamp: u32, revision: u64, now: Instant) {
+        if self.0.len() == 32 {
+            self.0.pop_front();
+        }
+        self.0.push_back((timestamp, revision, now));
+    }
+
+    fn current(&self, timestamp: u32, revision: u64, now: Instant) -> bool {
+        for &(stamp, rev, sent) in self.0.iter().rev() {
+            if rev != revision {
+                return false;
+            }
+            if stamp == timestamp {
+                return true;
+            }
+            if now.saturating_duration_since(sent) >= Duration::from_millis(250) {
+                break;
+            }
+        }
+        false
+    }
+}
+
 pub struct PhoneChannel {
     channel: Arc<dyn DataChannel>,
     state: Arc<State>,
@@ -86,6 +115,7 @@ impl PhoneSender {
     pub async fn new(peer: SocketAddr, on_error: ErrorCallback) -> Result<(Self, PhoneChannel)> {
         let bind = crate::route::media_bind_address(peer)?;
         let sender = Sender::new(bind, Arc::new(|_| {}), on_error, None).await?;
+        sender.frames.phone_pictures.get_or_init(Default::default);
         let transport = &sender.transport;
         // An interruption ends the connection of a phone. Its page makes a new
         // one, which begins with a picture of now.
@@ -109,6 +139,16 @@ impl PhoneSender {
 
     pub async fn answer(&self, sdp: String) -> Result<()> {
         self.sender.answer(sdp).await
+    }
+
+    /// Match the actual picture presented on the phone, even after RTP timestamp wraparound.
+    pub fn current_picture(&self, timestamp: u32, revision: u64) -> bool {
+        !self.sender.transport.state.closed.load(Ordering::Acquire)
+            && lock(self.pictures()).current(timestamp, revision, Instant::now())
+    }
+
+    fn pictures(&self) -> &Mutex<Pictures> {
+        self.sender.frames.phone_pictures.get().expect("phone sender")
     }
 
     /// Call on a blocking worker only after verifying the browser's first
@@ -184,6 +224,7 @@ impl PhoneSender {
                 return;
             }
             selection.set_visible(&self.sender.frames, visible);
+            lock(self.pictures()).0.clear();
         }
         if let Some(capture) = owner.as_ref() {
             capture.set_window_visible(visible);
@@ -207,6 +248,25 @@ impl PhoneSender {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_still_page_expires_only_when_another_page_replaces_it() {
+        let mut pictures = Pictures::default();
+        let sent = Instant::now();
+        let turn = sent + Duration::from_secs(60);
+        pictures.sent(u32::MAX, 1, sent);
+        assert!(pictures.current(u32::MAX, 1, turn));
+        assert!(!pictures.current(0, 1, turn));
+        pictures.sent(0, 1, turn);
+        assert!(pictures.current(u32::MAX, 1, turn + Duration::from_millis(40)));
+        let recovered = turn + Duration::from_secs(3);
+        assert!(!pictures.current(u32::MAX, 1, recovered));
+        assert!(pictures.current(0, 1, recovered));
+        pictures.sent(1, 2, recovered);
+        assert!(!pictures.current(0, 1, recovered));
+        assert!(!pictures.current(0, 2, recovered));
+        assert!(pictures.current(1, 2, recovered));
+    }
 
     #[test]
     fn only_bounded_utf8_text_is_delivered() {

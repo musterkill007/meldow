@@ -138,15 +138,27 @@
     clearTimeout(s.timeout);
     retryCount = 0;
     deadline = 0;
-    show('live', ready);
+    if (s.control && !Number.isInteger(s.frame)) {
+      s.control = false;
+      show('live', ready);
+      notice(t('此浏览器无法确认当前画面，仅可查看。请用新版 Chrome 打开。', 'View only. Open in an updated Chrome browser to enable touch control.'));
+    } else {
+      show('live', ready);
+    }
   }
 
   function nextFrame(s) {
     cancelFrame();
     s.fresh = false;
-    const presented = () => {
+    s.frame = undefined;
+    const presented = (_, metadata) => {
       if (s !== current || document.hidden || s.paused || !video.videoWidth || !video.videoHeight) return;
-      cancelFrame();
+      s.frame = metadata?.rtpTimestamp;
+      // Keep the picture the user actually sees, including during a video stall.
+      if (video.requestVideoFrameCallback && s.control !== false) {
+        frameId = video.requestVideoFrameCallback(presented);
+      }
+      if (s.fresh) return;
       s.fresh = true;
       s.played = true;
       showPicture(s);
@@ -182,7 +194,7 @@
     ['covered', t('点按位置被其他窗口挡住了。请移开遮挡后重试。', 'Move other windows away from this spot and try again.')],
     ['geometry', t('窗口位置或尺寸已变化。等画面更新后再点。', 'The window moved or resized. Tap again after it updates.')],
     ['permission', t('请在电脑上检查 Meldow 的键鼠控制权限。', 'Check Meldow’s keyboard and mouse access on the computer.')],
-    ['stale', t('操作已过期，请重新点按。', 'This input expired. Please tap again.')],
+    ['stale', t('操作已过期。请等画面更新后重试。', 'Input expired. Wait for the picture to update and try again.')],
     ['delivery', t('电脑未能把操作送到这个窗口。', 'The computer could not deliver input to this window.')],
     ['readonly', t('当前仅可查看。请在电脑上允许触摸操作后重新扫码。', 'View only. Allow touch input on the computer and scan again.')],
   ]);
@@ -215,6 +227,7 @@
       s.control = m.control === true;
       s.authenticated = true;
       s.lastPong = performance.now();
+      s.epoch = s.lastPong - m.clock;
       // A window on another desktop may not have its first sample yet.
       clearTimeout(s.timeout);
       if (!s.fresh) s.timeout = setTimeout(() => {
@@ -234,7 +247,14 @@
         showPicture(s);
       }
     } else if (s.authenticated) {
-      if (m?.type === 'pong') s.lastPong = performance.now();
+      if (m?.type === 'pong') {
+        s.lastPong = performance.now();
+        // A delayed reply must not make new taps look seconds old. Use the faster
+        // of the last two samples, so a sleeping phone can also resynchronize.
+        const sample = s.lastPong - m.clock;
+        s.epoch = Math.min(s.sample ?? s.epoch, sample);
+        s.sample = sample;
+      }
       if (m?.type === 'paused') {
         s.paused = true;
         pause(s);
@@ -408,14 +428,17 @@
       distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
     };
   }
-  function input(type, point, dy) {
+  function input(type, point, event, dy) {
     if (!interactive() || !current.fresh || current.channel.bufferedAmount > 4096) return;
     const rect = video.getBoundingClientRect();
     const x = (point.x - rect.left) / rect.width;
     const y = (point.y - rect.top) / rect.height;
     if (!(x >= 0 && x < 1 && y >= 0 && y < 1)) return;
     if (gesture.width !== video.videoWidth || gesture.height !== video.videoHeight) return;
-    send(current, { type, x, y, width: gesture.width, height: gesture.height, dy });
+    const at = Math.floor(event.timeStamp - current.epoch);
+    const frame = type === 'tap' ? gesture.frame : current.frame;
+    if (!Number.isSafeInteger(at) || at < 0 || !Number.isInteger(frame)) return;
+    send(current, { type, x, y, width: gesture.width, height: gesture.height, dy, at, frame });
   }
   stage.oncontextmenu = event => event.preventDefault();
   stage.onpointerdown = event => {
@@ -424,7 +447,7 @@
     const point = { x: event.clientX, y: event.clientY };
     points.set(event.pointerId, point);
     if (points.size === 1) {
-      gesture = { point, start: performance.now(), width: video.videoWidth, height: video.videoHeight,
+      gesture = { point, start: performance.now(), frame: current.frame, width: video.videoWidth, height: video.videoHeight,
         panX, panY, lastY: point.y, lastScroll: 0 };
     } else if (points.size === 2) {
       gesture = { pinch: pinch(), zoom, panX, panY };
@@ -452,7 +475,7 @@
         panY = g.panY + dy;
         layout();
       } else if (performance.now() - g.lastScroll >= 50 && Math.abs(point.y - g.lastY) >= 3) {
-        input('scroll', g.point, clamp(g.lastY - point.y, -480, 480));
+        input('scroll', g.point, event, clamp(g.lastY - point.y, -480, 480));
         g.lastY = point.y;
         g.lastScroll = performance.now();
       }
@@ -462,7 +485,7 @@
     if (!points.has(event.pointerId)) return;
     const g = gesture;
     if (!g.pinch && !g.moved && performance.now() - g.start < 500
-      && Math.hypot(event.clientX - g.point.x, event.clientY - g.point.y) < 8) input('tap', g.point);
+      && Math.hypot(event.clientX - g.point.x, event.clientY - g.point.y) < 8) input('tap', g.point, event);
     cancelGesture();
   };
   stage.onpointercancel = stage.onlostpointercapture = cancelGesture;
