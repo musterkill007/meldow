@@ -87,9 +87,6 @@ impl PhoneSender {
         let bind = crate::route::media_bind_address(peer)?;
         let sender = Sender::new(bind, Arc::new(|_| {}), on_error, None).await?;
         let transport = &sender.transport;
-        // An interruption ends the connection of a phone. Its page makes a new
-        // one, which begins with a picture of now.
-        transport.state.starts_over.store(true, Ordering::Relaxed);
         // The default in-band channel is ordered and reliable. Its first
         // incoming message also proves that a static first IDR can be received.
         let channel = PhoneChannel {
@@ -244,25 +241,6 @@ mod tests {
         keyframe.geometry.revision = 2;
         selection.push(&frames, keyframe)?;
         assert!(frames.pop().is_some());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_phone_starts_over_after_an_interruption() -> Result<()> {
-        let peer = SocketAddr::from(([127, 0, 0, 1], 9));
-        let (phone, channel) = PhoneSender::new(peer, Arc::new(|_| {})).await?;
-        let state = Arc::clone(&phone.sender.transport.state);
-        let handler = Handler(Arc::clone(&state));
-        handler
-            .on_connection_state_change(RTCPeerConnectionState::Connected)
-            .await;
-        state.check_open()?;
-        handler
-            .on_connection_state_change(RTCPeerConnectionState::Disconnected)
-            .await;
-        assert!(state.check_open().is_err());
-        assert!(channel.recv().await.is_err());
-        phone.close().await;
         Ok(())
     }
 

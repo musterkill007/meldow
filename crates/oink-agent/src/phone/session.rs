@@ -192,7 +192,7 @@ impl Invitation {
         loop {
             tokio::select! {
                 _ = check.tick() => {
-                    if heard.elapsed() > if view.visible { Duration::from_secs(16) } else { RECONNECT } {
+                    if heard.elapsed() > if view.visible { Duration::from_secs(12) } else { RECONNECT } {
                         return Ok(false);
                     }
                     let source = self.source.clone();

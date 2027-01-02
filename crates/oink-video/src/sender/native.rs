@@ -100,8 +100,6 @@ struct State {
     /// Only for a window group, which has a limit of its own. An extended display lasts until the
     /// library gives up, 25 s after it noticed the interruption.
     interrupted_at: Option<watch::Sender<Option<tokio::time::Instant>>>,
-    /// Only for a phone: an interruption ends the connection, and its page makes a new one.
-    starts_over: AtomicBool,
     gathering: watch::Sender<bool>,
     on_error: ErrorCallback,
     /// The receiver's declared H.264 `level_idc`, 0 until negotiated.
@@ -188,8 +186,6 @@ impl PeerConnectionEventHandler for Handler {
                         *at = Some(tokio::time::Instant::now());
                         true
                     });
-                } else if self.0.starts_over.load(Ordering::Relaxed) {
-                    self.0.fail("window video connection was interrupted");
                 }
             }
             RTCPeerConnectionState::Failed => {
@@ -546,7 +542,6 @@ impl Transport {
             cursor_advertised: AtomicBool::new(false),
             connection: connection_state,
             interrupted_at: (streams.len() > 1).then(|| watch::channel(None).0),
-            starts_over: AtomicBool::new(false),
             gathering,
             on_error,
             negotiated_level: AtomicU8::new(0),
@@ -2596,7 +2591,6 @@ mod tests {
             cursor_advertised: AtomicBool::new(false),
             connection: watch::channel(ConnectionState::Pending).0,
             interrupted_at: None,
-            starts_over: AtomicBool::new(false),
             gathering: watch::channel(false).0,
             on_error: Arc::new(|_| {}),
             negotiated_level: AtomicU8::new(0),
