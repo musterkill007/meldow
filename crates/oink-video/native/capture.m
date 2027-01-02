@@ -1361,6 +1361,12 @@ bool oink_vdisplay_is_dedicated(uint32_t displayID) {
     return on_main(2.0, ^{ dedicated = display_dedicated(displayID); }) && dedicated;
 }
 
+// The main thread of a busy Mac can hang for some seconds. An answer that comes too late is no answer.
+bool oink_vdisplay_is_lost(uint32_t displayID) {
+    __block bool dedicated = false;
+    return on_main(2.0, ^{ dedicated = display_dedicated(displayID); }) && !dedicated;
+}
+
 // A cursor snapshot never includes a position on another display, including
 // during a reconfiguration while the source still holds its previous bounds.
 // -1 means unreadable, 0 means hidden, and 1 means the position was written.

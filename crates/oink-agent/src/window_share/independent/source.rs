@@ -1116,14 +1116,14 @@ impl Owner {
                 })
                 .await;
             }
-            let (dedicated, bounds) = {
+            let (lost, bounds) = {
                 let screen = lock(screen);
                 (
-                    screen.verify_binding().is_ok() && capture::is_extended_display(screen.display_id()),
+                    screen.verify_binding().is_err() || capture::extended_display_lost(screen.display_id()),
                     screen.bounds(),
                 )
             };
-            if !dedicated || !request::recording::allowed() {
+            if lost || !request::recording::allowed() {
                 self.close_side(WindowDirection::Source, Some(screen::IDENTITY_LOST.into()), true)
                     .await;
                 return;
@@ -1420,7 +1420,7 @@ impl Owner {
                 && source
                     .screen
                     .as_ref()
-                    .is_some_and(|screen| capture::is_extended_display(lock(screen).display_id()))
+                    .is_some_and(|screen| !capture::extended_display_lost(lock(screen).display_id()))
                 && request::recording::allowed()
             {
                 let sender = Arc::clone(&group.sender);

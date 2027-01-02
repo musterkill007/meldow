@@ -80,6 +80,10 @@ pub fn is_extended_display(id: u32) -> bool {
     target(id).is_ok()
 }
 
+pub fn extended_display_lost(id: u32) -> bool {
+    !is_extended_display(id)
+}
+
 fn rect(target: &Target) -> WindowRect {
     WindowRect {
         x: target.x.into(),

@@ -222,6 +222,7 @@ mod platform {
         fn oink_vdisplay_keeps_awake(handle: *mut c_void) -> bool;
         fn oink_vdisplay_destroy(handle: *mut c_void);
         fn oink_vdisplay_is_dedicated(display: u32) -> bool;
+        fn oink_vdisplay_is_lost(display: u32) -> bool;
         fn oink_vdisplay_return_windows(handle: *mut c_void, moved: *mut u32, left: *mut u32) -> i32;
         fn oink_video_start_window(
             window: u32,
@@ -973,6 +974,12 @@ mod platform {
         // SAFETY: A plain display id; the native side only reads display facts.
         unsafe { oink_vdisplay_is_dedicated(display) }
     }
+    /// Whether what was Oink's own extended display is one no longer. Unknown counts as false here
+    /// too, so a Mac that is busy for some seconds does not lose it.
+    pub fn extended_display_lost(display: u32) -> bool {
+        // SAFETY: A plain display id; the native side only reads display facts.
+        unsafe { oink_vdisplay_is_lost(display) }
+    }
     impl Drop for VirtualDisplay {
         fn drop(&mut self) {
             // SAFETY: This unique owner consumes the native retained handle.
@@ -1182,11 +1189,11 @@ pub(crate) fn start_sender_display(
 pub use platform::observed_window as phone_window;
 #[cfg(target_os = "macos")]
 pub use platform::{
-    CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus, gather_dialog,
-    is_extended_display, leave_full_screen, left_drag_point, monitors, move_window_to_display, observed_window,
-    park_window, resize_window, restore_window, screenshot, shown_window, standing_windows, start_display,
-    start_window, unminimize_window, window_at_point, window_focused, window_geometry, window_info, window_on,
-    window_scale, window_takes, windows,
+    CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus,
+    extended_display_lost, gather_dialog, is_extended_display, leave_full_screen, left_drag_point, monitors,
+    move_window_to_display, observed_window, park_window, resize_window, restore_window, screenshot, shown_window,
+    standing_windows, start_display, start_window, unminimize_window, window_at_point, window_focused, window_geometry,
+    window_info, window_on, window_scale, window_takes, windows,
 };
 #[cfg(target_os = "macos")]
 pub use platform::{phone_window, phone_window_focused};
@@ -1196,10 +1203,11 @@ pub use platform::{phone_window, phone_window_focused};
 mod platform;
 #[cfg(windows)]
 pub use platform::{
-    CaptureSession, VirtualDisplay, absence, application_icon_png, display_key, ensure_window_focus, gather_dialog,
-    is_extended_display, leave_full_screen, left_drag_point, move_window_to_display, observed_window, park_window,
-    resize_window, restore_window, shown_window, start_display, start_window, unminimize_window, window_at_point,
-    window_geometry, window_info, window_on, window_scale, window_takes, windows,
+    CaptureSession, VirtualDisplay, absence, application_icon_png, display_key, ensure_window_focus,
+    extended_display_lost, gather_dialog, is_extended_display, leave_full_screen, left_drag_point,
+    move_window_to_display, observed_window, park_window, resize_window, restore_window, shown_window, start_display,
+    start_window, unminimize_window, window_at_point, window_geometry, window_info, window_on, window_scale,
+    window_takes, windows,
 };
 #[cfg(windows)]
 pub(crate) use platform::{CursorSampler, start_sender_display, start_window_only};
@@ -1715,11 +1723,12 @@ mod tests {
     }
     #[cfg(target_os = "macos")]
     #[test]
-    fn an_unconfirmed_display_is_never_captured() {
+    fn an_unconfirmed_display_is_neither_captured_nor_given_up() {
         // The test harness never services the main queue, so the check times
         // out: unknown counts as not dedicated, and the late block owns its storage.
         assert!(!is_extended_display(1));
         assert!(!is_extended_display(0));
+        assert!(!extended_display_lost(1));
     }
     #[test]
     fn native_return_outcomes_map_to_their_meaning() {
