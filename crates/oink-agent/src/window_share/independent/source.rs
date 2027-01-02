@@ -820,7 +820,12 @@ impl Owner {
             height: monitor.bounds.h,
         });
         let monitors: Vec<_> = monitors.collect();
+        // Those with a home stand on the unseen screen.
+        let placed = known.iter().filter(|(_, home)| home.is_some());
+        let placed: Vec<_> = placed.map(|(window, _)| window.id).collect();
         let found = tokio::task::spawn_blocking(move || {
+            // The viewer shows them all at once.
+            capture::onto_stage(&placed, display);
             let window = capture::window_on(display, |window| home_beside(window, &known, &monitors).is_some())?;
             let (home, shared) = home_beside(&window, &known, &monitors)?;
             Some((window, home, shared))
