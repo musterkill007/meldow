@@ -18,8 +18,8 @@ pub use session::{CaptureSession, start_display, start_window};
 pub(crate) use session::{start_sender_display, start_window_only};
 pub use window::{
     absence, ensure_window_focus, gather_dialog, leave_full_screen, left_drag_point, move_window_to_display,
-    observed_window, park_window, resize_window, restore_window, unminimize_window, window_at_point, window_geometry,
-    window_info, window_info as shown_window, window_on, window_scale, window_takes, windows,
+    observed_window, onto_stage, park_window, resize_window, restore_window, unminimize_window, window_at_point,
+    window_geometry, window_info, window_info as shown_window, window_on, window_scale, window_takes, windows,
 };
 
 use super::{ReturnOutcome, ReturnedWindows};
