@@ -222,6 +222,7 @@ mod platform {
         fn oink_vdisplay_keeps_awake(handle: *mut c_void) -> bool;
         fn oink_vdisplay_destroy(handle: *mut c_void);
         fn oink_vdisplay_is_dedicated(display: u32) -> bool;
+        fn oink_vdisplay_place(display: u32, place: *mut NativeRect) -> i32;
         fn oink_vdisplay_return_windows(handle: *mut c_void, moved: *mut u32, left: *mut u32) -> i32;
         fn oink_video_start_window(
             window: u32,
@@ -973,6 +974,27 @@ mod platform {
         // SAFETY: A plain display id; the native side only reads display facts.
         unsafe { oink_vdisplay_is_dedicated(display) }
     }
+    /// Where Oink's own extended display stands. An error once it is dedicated no longer, and
+    /// nothing while this Mac is too busy to tell.
+    pub fn extended_display_place(display: u32) -> Result<Option<WindowRect>> {
+        let mut r = NativeRect {
+            x: 0.,
+            y: 0.,
+            width: 0.,
+            height: 0.,
+        };
+        // SAFETY: A plain display id, and a rectangle that is written before the call returns.
+        match unsafe { oink_vdisplay_place(display, &mut r) } {
+            0 => bail!("the extended display is dedicated no longer"),
+            1 => Ok(Some(WindowRect {
+                x: r.x,
+                y: r.y,
+                width: r.width,
+                height: r.height,
+            })),
+            _ => Ok(None),
+        }
+    }
     impl Drop for VirtualDisplay {
         fn drop(&mut self) {
             // SAFETY: This unique owner consumes the native retained handle.
@@ -1182,11 +1204,11 @@ pub(crate) fn start_sender_display(
 pub use platform::observed_window as phone_window;
 #[cfg(target_os = "macos")]
 pub use platform::{
-    CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus, gather_dialog,
-    is_extended_display, leave_full_screen, left_drag_point, monitors, move_window_to_display, observed_window,
-    park_window, resize_window, restore_window, screenshot, shown_window, standing_windows, start_display,
-    start_window, unminimize_window, window_at_point, window_focused, window_geometry, window_info, window_on,
-    window_scale, window_takes, windows,
+    CaptureSession, VirtualDisplay, absence, activate_window, application_icon_png, ensure_window_focus,
+    extended_display_place, gather_dialog, is_extended_display, leave_full_screen, left_drag_point, monitors,
+    move_window_to_display, observed_window, park_window, resize_window, restore_window, screenshot, shown_window,
+    standing_windows, start_display, start_window, unminimize_window, window_at_point, window_focused, window_geometry,
+    window_info, window_on, window_scale, window_takes, windows,
 };
 #[cfg(target_os = "macos")]
 pub use platform::{phone_window, phone_window_focused};
@@ -1196,10 +1218,11 @@ pub use platform::{phone_window, phone_window_focused};
 mod platform;
 #[cfg(windows)]
 pub use platform::{
-    CaptureSession, VirtualDisplay, absence, application_icon_png, display_key, ensure_window_focus, gather_dialog,
-    is_extended_display, leave_full_screen, left_drag_point, move_window_to_display, observed_window, park_window,
-    resize_window, restore_window, shown_window, start_display, start_window, unminimize_window, window_at_point,
-    window_geometry, window_info, window_on, window_scale, window_takes, windows,
+    CaptureSession, VirtualDisplay, absence, application_icon_png, display_key, ensure_window_focus,
+    extended_display_place, gather_dialog, is_extended_display, leave_full_screen, left_drag_point,
+    move_window_to_display, observed_window, park_window, resize_window, restore_window, shown_window, start_display,
+    start_window, unminimize_window, window_at_point, window_geometry, window_info, window_on, window_scale,
+    window_takes, windows,
 };
 #[cfg(windows)]
 pub(crate) use platform::{CursorSampler, start_sender_display, start_window_only};
@@ -1715,11 +1738,12 @@ mod tests {
     }
     #[cfg(target_os = "macos")]
     #[test]
-    fn an_unconfirmed_display_is_never_captured() {
+    fn an_unconfirmed_display_is_neither_captured_nor_given_up() {
         // The test harness never services the main queue, so the check times
         // out: unknown counts as not dedicated, and the late block owns its storage.
         assert!(!is_extended_display(1));
         assert!(!is_extended_display(0));
+        assert!(matches!(extended_display_place(1), Ok(None)));
     }
     #[test]
     fn native_return_outcomes_map_to_their_meaning() {

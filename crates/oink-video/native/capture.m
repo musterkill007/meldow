@@ -1361,6 +1361,16 @@ bool oink_vdisplay_is_dedicated(uint32_t displayID) {
     return on_main(2.0, ^{ dedicated = display_dedicated(displayID); }) && dedicated;
 }
 
+// Where the display stands. 1 while it is dedicated and 0 once it is so no longer. -1 is no answer:
+// the main thread of a busy Mac can hang for some seconds.
+int32_t oink_vdisplay_place(uint32_t displayID, OinkRect *place) {
+    __block BOOL dedicated = NO;
+    __block CGRect own = CGRectZero;
+    if (!on_main(2.0, ^{ dedicated = display_dedicated(displayID); own = CGDisplayBounds(displayID); })) return -1;
+    *place = (OinkRect){ own.origin.x, own.origin.y, own.size.width, own.size.height };
+    return dedicated ? 1 : 0;
+}
+
 // A cursor snapshot never includes a position on another display, including
 // during a reconfiguration while the source still holds its previous bounds.
 // -1 means unreadable, 0 means hidden, and 1 means the position was written.

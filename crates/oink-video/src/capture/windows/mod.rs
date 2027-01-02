@@ -80,6 +80,11 @@ pub fn is_extended_display(id: u32) -> bool {
     target(id).is_ok()
 }
 
+/// Where the extended display stands, and an error once it is gone.
+pub fn extended_display_place(id: u32) -> Result<Option<WindowRect>> {
+    Ok(Some(rect(&target(id)?)).filter(|rect| rect.valid()))
+}
+
 fn rect(target: &Target) -> WindowRect {
     WindowRect {
         x: target.x.into(),
