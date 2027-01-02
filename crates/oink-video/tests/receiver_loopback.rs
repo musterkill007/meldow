@@ -530,6 +530,20 @@ async fn sustained_large_pictures_keep_their_frame_order_and_clock() -> Result<(
         counters.assembly.restarts == 0 && counters.keyframe_requests == 0,
         "unexpected recovery: {counters:?}"
     );
+    let place = |picture: &ReceivedFrame| {
+        let units = picture_units(&picture.data);
+        frames.iter().position(|frame| picture_units(frame) == units)
+    };
+    let places: Vec<_> = received.iter().map(place).collect();
+    let jumps: Vec<_> = (1..places.len())
+        .filter(|at| !matches!((places[at - 1], places[*at]), (Some(a), Some(b)) if b == (a + 1) % frames.len()))
+        .map(|at| (at, places[at - 1], places[at]))
+        .collect();
+    let pause = sent.windows(2).map(|pair| pair[1].duration_since(pair[0])).max();
+    eprintln!(
+        "ORDER {} pictures arrived of {} sent, a loop of {}; not one of them: {}; jumps {jumps:?}; longest pause of the feeder {pause:?}; the sender {:?}; the receiver {counters:?}",
+        received.len(), sent.len(), frames.len(), places.iter().filter(|place| place.is_none()).count(), link.sender.counters()
+    );
     let mut durations = Vec::new();
     for (offset, picture) in received.iter().enumerate() {
         ensure!(
