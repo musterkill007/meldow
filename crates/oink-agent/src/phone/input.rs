@@ -81,7 +81,10 @@ mod platform {
         CGScrollEventUnit,
     };
     use objc2_foundation::NSPoint;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::{
+        ffi::c_void,
+        sync::atomic::{AtomicU32, Ordering},
+    };
 
     // Meldow can post HID Null activity to keep a paired desktop awake.
     // Query concrete input kinds so a pulse cannot block the phone.
@@ -127,14 +130,30 @@ mod platform {
         Ok(())
     }
 
-    fn target(event: &CGEvent, id: u32) {
+    /// macOS drops an event for one process unless it names its window and its place inside that
+    /// window. Apple documents neither: the window is field 51, the place has its own function.
+    const EVENT_WINDOW: CGEventField = CGEventField(51);
+
+    fn target(event: &CGEvent, window: &WindowInfo) -> Delivery {
+        // SAFETY: only looks a name up in the libraries that are already loaded.
+        let set_place = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"CGEventSetWindowLocation".as_ptr()) };
+        if set_place.is_null() {
+            return Err("delivery");
+        }
+        // SAFETY: CoreGraphics takes the event and a point there, like CGEventSetLocation.
+        let set_place =
+            unsafe { std::mem::transmute::<*mut c_void, extern "C-unwind" fn(&CGEvent, NSPoint)>(set_place) };
+        let at = CGEvent::location(Some(event));
+        set_place(event, NSPoint::new(at.x - window.rect.x, at.y - window.rect.y));
         CGEvent::set_flags(Some(event), CGEventFlags::empty());
         for field in [
+            EVENT_WINDOW,
             CGEventField::MouseEventWindowUnderMousePointer,
             CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
         ] {
-            CGEvent::set_integer_value_field(Some(event), field, id.into());
+            CGEvent::set_integer_value_field(Some(event), field, window.id.into());
         }
+        Ok(())
     }
 
     fn click(event: &CGEvent, number: i64, pressed: bool) {
@@ -176,7 +195,7 @@ mod platform {
             let wheel = CGEvent::new_scroll_wheel_event2(Some(&source), CGScrollEventUnit::Pixel, 1, pixels, 0, 0)
                 .ok_or("delivery")?;
             CGEvent::set_location(Some(&wheel), at);
-            target(&wheel, window.id);
+            target(&wheel, window)?;
             ready()?;
             CGEvent::post_to_pid(window.pid, Some(&wheel));
         } else {
@@ -185,8 +204,8 @@ mod platform {
             let mouse = |ty| CGEvent::new_mouse_event(Some(&source), ty, at, CGMouseButton::Left).ok_or("delivery");
             let down = mouse(CGEventType::LeftMouseDown)?;
             let up = mouse(CGEventType::LeftMouseUp)?;
-            target(&down, window.id);
-            target(&up, window.id);
+            target(&down, window)?;
+            target(&up, window)?;
             click(&down, number, true);
             click(&up, number, false);
             ready()?;
@@ -199,6 +218,7 @@ mod platform {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use oink_foundation::window_share::WindowRect;
 
         #[test]
         fn idle_pulses_are_not_physical_input() {
@@ -217,12 +237,34 @@ mod platform {
         #[test]
         fn the_private_click_pair_identifies_one_button_and_one_window_without_posting() {
             let source = CGEventSource::new(CGEventSourceStateID::Private).unwrap();
+            let window = WindowInfo {
+                id: 72,
+                pid: 331,
+                app_name: String::new(),
+                title: String::new(),
+                rect: WindowRect {
+                    x: 100.,
+                    y: -50.,
+                    width: 300.,
+                    height: 400.,
+                },
+            };
+            // SAFETY: the counterpart of the function in `target`, it takes the event and returns a point.
+            let place = unsafe {
+                std::mem::transmute::<*mut c_void, extern "C-unwind" fn(&CGEvent) -> NSPoint>(libc::dlsym(
+                    libc::RTLD_DEFAULT,
+                    c"CGEventGetWindowLocation".as_ptr(),
+                ))
+            };
             for (kind, pressed) in [(CGEventType::LeftMouseDown, true), (CGEventType::LeftMouseUp, false)] {
                 let at = NSPoint::new(120., 180.);
                 let event = CGEvent::new_mouse_event(Some(&source), kind, at, CGMouseButton::Left).unwrap();
-                target(&event, 72);
+                assert_eq!(target(&event, &window), Ok(()));
                 click(&event, 3, pressed);
+                assert_eq!(place(&event), NSPoint::new(20., 230.));
+                assert_eq!(CGEvent::location(Some(&event)), at);
                 for (field, value) in [
+                    (EVENT_WINDOW, 72),
                     (CGEventField::MouseEventWindowUnderMousePointer, 72),
                     (
                         CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
